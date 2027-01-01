@@ -160,6 +160,14 @@ export function allArgumentsUnreadable(toolCalls: ReadonlyArray<{ argumentsUnrea
 }
 
 /**
+ * Whether a Stop kept some call of a batch from being run. A final answer sent
+ * beside those calls may say that they were, so a loop does not file it.
+ */
+export function stopLeftCallsUnrun(toolMessages: ReadonlyArray<Pick<ToolMessage, 'rejected'>>): boolean {
+  return toolMessages.some(({ rejected }) => rejected === 'stopped')
+}
+
+/**
  * Whether a reply's calls are something a turn can go on from: one of them can
  * run, or the reply was cut off and the rejections stay in the turn. The calls
  * of a filtered reply, and the ones nobody could read, are the rejections that

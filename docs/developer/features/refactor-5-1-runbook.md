@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 206 of 552 rows have landed; the last is S3.P2 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 207 of 552 rows have landed; the last is S12.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -245,7 +245,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237, L239 | |
+| S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237 (#1613), L239 (#1614) | 2027-01-01 |
 | S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 (#1514) | 2026-12-31 |
 | S12.P7 | A classification that failed is unknown |  | B |  | L233 (#1552), L247 (#1553) | 2026-12-31 |
 | S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | #1444 (L224; fixed by a hand-off on 2026-12-30, and the row stays open for the limit on `getToolDefinitions`) | |
@@ -1128,3 +1128,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S10.P5 landed with no rework. Decided during the run: on disk no names are compared, and the search starts at the place the disk gives for the path, as the listing does, so on a disk that keeps letter case apart `lore` does not find `Lore/`; a hidden folder is searched when the path names it; a one-level listing of a database store names a folder that has files and no row of its own; the first part of a name is no longer a path. What it left is #1605.
 - 2027-01-01 — S7.P2 landed after one rework round. L115 was struck as it was read: a write that fails has thrown since S1.P12, and its test passed before any change; what was left of it, a paste into a turn that had just been cancelled, was real and is fixed (#1609). Decided during the run: everything that may refuse a paste comes before the reply is saved; a profile, character or chat that could not be read refuses the paste, and the turn stays waiting; the chat is paused again when the save fails after the unpause; a blank paste is refused; the cancel unpauses before it deletes; the person is told where a paste was cut by a notice that stays. What it left is #1610.
 - 2027-01-01 — S3.P2 landed with no rework, the first row read by one reader (D26). Decided during the run: posting and withdrawing an Inform run one at a time in a chat, because with the rows stored first another window could withdraw the batch before its record existed; when the record cannot be posted the Informs still deliver, the rows lose the message id, and the route publishes the `chats` hint itself. What it left is #1612.
+- 2027-01-01 — S12.P3 landed with no rework. The door all five tool loops share asks the turn's stop, the run's stop and its caller's signal before each call, a parallel step included. Decided during the run: a call left unrun by the caller's own signal has a sentence of its own; a salvaged answer names its cause (the turn budget, the output limit, or an empty reply); the stop travels through Carina as a new error kind, and `ask_carina` tells the calling model so; the Salon and the help chat do not file a final answer when a Stop left calls beside it unrun. What it left is #1615.

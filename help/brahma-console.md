@@ -24,7 +24,7 @@ The floating Console sits above everything else, including dialogs and forms. If
 
 Hiding the window does not stop a reply that is still arriving. Open the window again and you are back in the same conversation. Reloading the page or losing your connection does not stop it either: Quilltap finishes the answer, and it is in the conversation when you come back to it. If it is still being written when you come back, the conversation says so, and you can ask the next question, or click **Stop**, from there.
 
-To end an answer early, click **Stop**, the button that takes the place of **Send** while the Console is answering. What has been written so far is kept as the answer, and no further model call is made. A query or search already under way finishes first.
+To end an answer early, click **Stop**, the button that takes the place of **Send** while the Console is answering. What has been written so far is kept as the answer, and no further model call is made. A query or search already under way finishes first. If the Console had asked for several at once, the others are not run.
 
 **A workspace tab.** Open **Conversations** and choose **Console**. The Console opens as a tab titled "Console · Brahma", which is more comfortable for a long session. The tab and the floating window each remember their own conversation, so they can hold two different conversations at once. See [The Tabbed Workspace](tabbed-workspace.md).
 
@@ -201,7 +201,7 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 
 **The Console says the connection profile has tool use switched off.** The conversation's profile had **Allow tool use** unticked after the conversation began. Pick another model in the Console's model picker, or tick the box on that profile again.
 
-**The Console stops partway with "what I gathered so far".** It reached the turn cap. Raise **Let the Console take up to N turns** in Settings, under **Games & Tools**, or ask a narrower question.
+**The Console stops partway with "what I gathered so far".** It reached the turn cap. Raise **Let the Console take up to N turns** in Settings, under **Games & Tools**, or ask a narrower question. When you ask `@Brahma` in the Salon, what it gathered is not shown, because the other characters could read it. A message from Prospero says that it ran out of turns.
 
 **The Console says it found nothing.** It searched and the answer is not in your data, or the information is in a place it cannot search (such as a character's memories through general search). Try the lookup you want by name, such as asking it to look up a character's memories.
 

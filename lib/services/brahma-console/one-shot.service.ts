@@ -44,6 +44,7 @@ import { buildTools } from '@/lib/services/chat-message/streaming.service'
 import {
   buildOneShotToolInstructions,
   runOneShotToolLoop,
+  type SalvageCause,
 } from '@/lib/services/agent-loop/one-shot-loop'
 import { buildBrahmaSystemPrompt } from '@/lib/brahma-console/system-prompt-builder'
 import { resolveInlineBrahmaConnectionProfile } from './inline-profile'
@@ -51,6 +52,8 @@ import { resolveBrahmaMaxAgentTurns } from './turn-budget'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { researchOnlyTextBlockToolOptions } from '@/lib/services/chat-message/text-block-tool-options'
 import { openAgentRun } from '@/lib/agent-runs/registry'
+import { currentTurnStopSignal } from '@/lib/chat/turn-control'
+import { currentRunStopSignal } from '@/lib/process/stoppable-runs'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('BrahmaOneShot')
@@ -91,13 +94,34 @@ export function askedFromNote(chat: { id: string; title?: string | null; chatTyp
 export type BrahmaQueryResult =
   /** `endedWithoutReason`: the answer may be missing its ending (see `OneShotLoopResult`). */
   | { ok: true; answer: string; endedWithoutReason?: true }
-  | { ok: false; detail: string }
+  | { ok: false; detail: string; stopped?: never }
+  /** The operator, or a lock, stopped the turn that asked: nothing to post and nothing to report. */
+  | { ok: false; stopped: true }
+
+/**
+ * Why a query that gathered something came back without an answer, worded to
+ * follow "Brahma was unable to respond —". The loop's own salvage text is for
+ * an operator who asked a console: it quotes the last tool result, which may
+ * hold any chat's or character's rows, and this answer is posted in a scene.
+ */
+function noAnswerDetail(cause: SalvageCause | undefined, maxAgentTurns: number): string {
+  switch (cause) {
+    case 'budget':
+      return `it ran out of turns (${maxAgentTurns}) before it wrote an answer`
+    case 'output-limit':
+      return 'the model reached its output limit before it wrote an answer; raise Max Tokens on its connection profile, or choose another model'
+    default:
+      return 'the model stopped without writing an answer'
+  }
+}
 
 /**
  * Run an isolated Brahma Console query and return the final answer text.
- * Returns `{ ok: false, detail }` (never throws) so the Carina caller can route
- * the failure through Prospero — `detail: 'no-profile'` maps to the no-profile
- * error; anything else is an llm-failed detail string.
+ * Returns `{ ok: false, detail }` for a model that gave no answer, so the
+ * Carina caller can route the failure through Prospero — `detail: 'no-profile'`
+ * maps to the no-profile error; anything else is an llm-failed detail string —
+ * and `{ ok: false, stopped: true }` when the turn was stopped. A provider's
+ * own failure is thrown.
  */
 export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<BrahmaQueryResult> {
   const { repos, userId, chatId, question, effectCeiling } = opts
@@ -189,6 +213,12 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
   // the Salon transcript. Nothing is written to the chat's stream; the work is
   // shown through an agent run, which the asking chat's log reads.
   const run = openAgentRun({ scope: chatId, kind: 'brahma', actor: 'Brahma' })
+  // The asking turn's Stop; outside a turn, the run's.
+  const stop = currentTurnStopSignal() ?? currentRunStopSignal()
+  const stoppedResult = (): BrahmaQueryResult => {
+    logger.info('Brahma one-shot stopped; no answer to post', { chatId })
+    return { ok: false, stopped: true }
+  }
   try {
     const result = await runOneShotToolLoop({
       repos,
@@ -205,16 +235,33 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
       controller: run.controller,
       encoder: run.encoder,
       onReasoning: run.reasoning,
+      signal: stop,
       statusContext: { characterName: 'Brahma Console', characterId: '' },
       logLabel: 'Brahma one-shot',
     })
 
+    // Asked of the signal and not of the result: an answer that came whole with
+    // the Stop, or beside calls that the Stop left unrun, is not posted either.
+    if (stop?.aborted) return stoppedResult()
     if (!result.ok) return { ok: false, detail: result.detail }
+    if (result.salvaged) {
+      logger.info('Brahma one-shot gave no answer; its tool results are not handed on', {
+        chatId,
+        cause: result.salvageCause,
+        turns: result.turns,
+        toolsExecuted: result.toolsExecuted,
+      })
+      return { ok: false, detail: noAnswerDetail(result.salvageCause, maxAgentTurns) }
+    }
     return {
       ok: true,
       answer: result.answer,
       ...(result.endedWithoutReason ? { endedWithoutReason: true as const } : {}),
     }
+  } catch (error) {
+    // Outside a turn, a stopped model call throws instead of ending quietly.
+    if (stop?.aborted) return stoppedResult()
+    throw error
   } finally {
     run.end()
   }

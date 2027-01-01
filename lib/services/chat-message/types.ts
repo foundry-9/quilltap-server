@@ -175,10 +175,11 @@ export interface ToolMessage {
   /** Provider-assigned call ID for native tool result formatting */
   callId?: string
   /**
-   * Why the call was answered without being run: its reply was cut off, or its
-   * arguments were not valid JSON. Read by `dropRejectionsOfSilentTurn`; not saved.
+   * Why the call was answered without being run: its reply was cut off, its
+   * arguments were not valid JSON, or a Stop came before it began. Read by
+   * `dropRejectionsOfSilentTurn` and `stopLeftCallsUnrun`; not saved.
    */
-  rejected?: ToolCallCutOff | 'unreadable'
+  rejected?: ToolCallCutOff | 'unreadable' | 'stopped'
   /**
    * Character offset into the assistant turn's prose at which this tool call
    * fired — i.e. the length of the accumulated response text emitted before

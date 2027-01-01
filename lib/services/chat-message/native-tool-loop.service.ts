@@ -56,7 +56,7 @@ import {
 import { detectToolCallsInResponse, processToolCalls } from './tool-execution.service'
 import { buildAssistantTextMessages, buildAssistantToolCallMessages, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
-import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, readRequestedToolCalls, repeatedOpeningLength } from './requested-tool-calls'
+import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, readRequestedToolCalls, repeatedOpeningLength, stopLeftCallsUnrun } from './requested-tool-calls'
 import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 import { addCallUsage } from './turn-usage'
 
@@ -253,6 +253,12 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         for (const tm of siblingResults.toolMessages) { tm.anchorOffset = batchAnchor; tm.seq = siblingSeq }
         toolMessages.push(...siblingResults.toolMessages)
         generatedImagePaths.push(...siblingResults.generatedImagePaths)
+        // The answer may say that the calls were made. As with any stopped
+        // turn, what streamed is the reply.
+        if (stopLeftCallsUnrun(siblingResults.toolMessages)) {
+          logger.info('Final answer not filed: the operator stopped the turn before the calls beside it had run', { chatId, toolIterations })
+          break
+        }
         realWorkIterations++
       }
 

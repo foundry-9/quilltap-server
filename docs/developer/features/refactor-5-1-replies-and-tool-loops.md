@@ -110,9 +110,9 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L234 | medium | A generated standalone prompt cut off at the output limit is returned as finished | `lib/services/external-prompt-generator.service.ts` | traced | P21 |
 | L235 | medium | Summon From Lore cannot assemble a character when the model wraps its system prompts in an object | `lib/services/ai-import.service.ts`, step `system_prompts` | traced | P22 |
 | L236 | medium | The Character Optimizer loses the whole run when its analysis has no pattern list | `lib/services/character-optimizer.service.ts` `analysis.behavioralPatterns` | traced | P22 |
-| L237 | medium | Stop does not halt the remaining tool calls of a batch | `lib/services/chat-message/tool-execution.service.ts` `processToolCalls` | traced | P3 |
+| L237 (#1613) | medium | Stop does not halt the remaining tool calls of a batch | `lib/services/chat-message/tool-execution.service.ts` `processToolCalls` | traced | P3 |
 | L238 | medium | A researched consult cut at the output limit is accepted as finished | `lib/services/agent-loop/one-shot-loop.ts`; `lib/pascal/llm-research.ts` | traced | P25 |
-| L239 | medium | Stopping an inline Brahma query posts its raw tool results in the chat | `lib/services/brahma-console/one-shot.service.ts` `runBrahmaQuery` | traced | P3 |
+| L239 (#1614) | medium | Stopping an inline Brahma query posts its raw tool results in the chat | `lib/services/brahma-console/one-shot.service.ts` `runBrahmaQuery` | traced | P3 |
 | L240 | medium | Carina sends native tool definitions to profiles that cannot use them | `lib/services/carina/carina.service.ts`, `built.tools` | traced | P27 |
 | L241 | medium | At the turn limit, the prose beside an unrun tool call is returned as the answer | `lib/services/agent-loop/tool-loop-core.ts` `runToolLoopCore` | traced | P25 |
 | L242 (#1217) | medium | The help chat drops tool calls sent beside its final answer | `lib/services/help-chat/orchestrator.service.ts` | traced | P4 |
@@ -1278,4 +1278,25 @@ Left:
 - A chat with neither a summary nor a scenario is read only by the scan, so after failures its new messages wait for the scan too.
 - A moderation provider that fails is not followed by the cheap model.
 - A chat put back to Moderated is stored with `isDangerousChat: false` and no message count. The scan passes over it, and the turn's trigger skips a chat with no summary and no scenario, so such a chat is not read again until it has a summary.
+- Items struck: none.
+
+### S12.P3 — 2027-01-01
+
+A Stop halts the rest of a batch, and a stopped inline Brahma posts nothing. L237 and L239 were reproduced and are fixed.
+
+- `processToolCalls` reads the turn's stop, the run's and an optional `signal` before each call, in a parallel step too, and answers a call that it does not start with `Not run: the operator stopped the turn.` and `rejected: 'stopped'`. All five loops go through it. `runToolLoopCore` passes its own `signal` on.
+- `runBrahmaQuery` passes `currentTurnStopSignal() ?? currentRunStopSignal()` to the loop and answers `{ ok: false, stopped: true }` when it has fired, also for an answer that came whole with the Stop. Carina's error kind `stopped` carries that to the markup runner and to `ask_carina`, which have Prospero report nothing. Prospero's writer does not accept the kind, so the compiler names a caller that forgets it.
+- A salvaged answer is `{ ok: false }` with a sentence that names the cause. `OneShotLoopResult` gained `salvageCause` (`budget`, `output-limit`, `empty`).
+
+Departures and choices:
+
+- When only the caller's own signal fired (a closed dialog, a custom tool's time limit), the result says `Not run: the work it was part of had been stopped.`, since no operator stopped a turn.
+- The salvage covers three causes and not only a spent turn budget, so each has its own sentence. §5.7 has Prospero report an empty answer too.
+- An answer in `submit_final_response` beside calls that a Stop left unrun is not filed by the Salon or the help chat, because it may say that the calls were made; what streamed is kept (§5.7). A console shows that answer before it runs the calls, so it keeps it. When every call had run, the answer stands as before.
+- A call that could not be read is answered as not run when the Stop came first.
+
+Left:
+
+- A stopped character answerer still ends as before: what it had written is posted, and with nothing written Prospero reports an empty response. That is P27.
+- A researched custom tool words every salvage as running out of turns. The verdict of P25 replaces that text.
 - Items struck: none.

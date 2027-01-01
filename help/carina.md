@@ -135,6 +135,7 @@ If two characters share a name, an answerer is preferred. Otherwise the oldest m
 - **Its model is your choice.** In Settings, under **Games & Tools**, open the **Brahma Console** card and set **Engine for @Brahma in the Salon**. A project can override this with the **Inline Brahma Engine** setting on its **Model Behavior** card.
 - **Not everyone can ask it.** The line opens for you, for a character you play, and for characters with **system transparency**. For anyone else, it behaves as if no such answerer exists.
 - **Limited turns.** In a turn restricted to looking things up (a Storyteller turn, or a capped turn in an autonomous room), asking Brahma is refused. Other answerers work under the same limit as the turn that asked.
+- **Stop ends the question.** If you press **Stop** while Brahma is working, no answer is posted and no message appears.
 - **Your character wins.** If you have a character named "Brahma", `@Brahma` goes to your character.
 
 See [Brahma Console](brahma-console.md) for more.
@@ -148,6 +149,8 @@ When a Carina question fails, a system message from Prospero (the part of Quillt
 **"Prospero notes that (name) lacks a connection to any LLM provider."** Neither the character nor you have a usable connection profile. Set a default profile in Settings (see [Connection Profiles](connection-profiles.md)).
 
 **"Prospero reports that (name) was unable to respond."** The model call failed or returned nothing. The reason is shown after the message. Try again, or give that character a different default profile.
+
+**"…it ran out of turns (10) before it wrote an answer."** `@Brahma` used all the turns it is allowed. What it found is not shown, because the characters in the chat could read it. In Settings, under **Games & Tools**, open the **Brahma Console** card and raise **Let the Console take up to N turns**, or ask a narrower question.
 
 **"…the reply dissolved into gibberish and was set aside unposted."** The model's answer fell apart partway through into nonsense, with words that switch alphabets in the middle. This usually happens when the profile's **Temperature** is set high (above about 1.0). The bad answer is not posted and the character forms no memory of it. Lower the temperature on the answerer's connection profile, or give the character a different default profile, and ask again. The same message ending with "fell into a loop" means the answer kept repeating the same words. This check applies to character answerers, not to `@Brahma`.
 

@@ -444,6 +444,10 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
     const result = await runBrahmaQuery({ repos, userId, chatId, question, effectCeiling: opts.effectCeiling });
 
     if (!result.ok) {
+      if (result.stopped) {
+        logger.info('[Carina] Brahma query stopped; nothing posted', { context: 'carina', chatId, whisper });
+        return { ok: false, error: { kind: 'stopped', characterName: 'Brahma' } };
+      }
       if (result.detail === 'no-profile') {
         return { ok: false, error: { kind: 'no-profile', characterName: 'Brahma' } };
       }

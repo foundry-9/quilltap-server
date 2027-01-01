@@ -4,11 +4,13 @@
  */
 
 jest.mock('@/lib/services/carina/carina.service', () => ({ runCarinaQuery: jest.fn() }))
+jest.mock('@/lib/services/prospero-notifications/writer', () => ({ postProsperoCarinaError: jest.fn() }))
 
 import { parseFrame } from '@/lib/chat/stream-frames'
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { runCarinaQuery } from '@/lib/services/carina/carina.service'
+import { postProsperoCarinaError } from '@/lib/services/prospero-notifications/writer'
 import { encodeCarinaAnswerEvent } from '@/lib/services/chat-message/streaming.service'
 import { offeredTools } from '@/lib/tools/effects'
 import { ANSWER_MAY_BE_INCOMPLETE_NOTE, formatAskCarinaResults } from '@/lib/tools/handlers/ask-carina-handler'
@@ -30,6 +32,18 @@ describe('ask_carina', () => {
       expect(out.result).toEqual(expected)
     },
   )
+
+  it.each([['stopped', 0], ['llm-failed', 1]])('has Prospero report a failure but not a Stop: %s (L239)', async (kind, reports) => {
+    jest.mocked(postProsperoCarinaError).mockClear()
+    jest.mocked(runCarinaQuery).mockResolvedValue({ ok: false, error: { kind, characterName: 'Brahma' } } as never)
+    const out = await executeToolCallWithContext(
+      { name: 'ask_carina', arguments: { character: 'Brahma', question: 'How many chats are there?' } },
+      { chatId: 'chat-1', userId: 'u1', characterId: 'c-2', toolOffer: offeredTools(['ask_carina']) } as never,
+    )
+    expect(out.success).toBe(false)
+    expect(postProsperoCarinaError).toHaveBeenCalledTimes(reports)
+    if (kind === 'stopped') expect(out.error).toBe('The operator stopped the turn before an answer came. Nothing was posted.')
+  })
 
   it('writes the note after the answer in the text form', () => {
     expect(formatAskCarinaResults({ success: true, answer: 'Paris, wh', note: 'Cut.' })).toBe('Paris, wh\n\n[Cut.]')

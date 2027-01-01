@@ -290,6 +290,29 @@ describe('native-tool-loop.service', () => {
     expect(opts.toolMessages[0]?.toolName).toBe('doc_open_file')
   })
 
+  it('agent mode: a final answer whose calls a Stop left unrun is not filed; what streamed is kept (S12.P3)', async () => {
+    mockDetectToolCalls.mockReturnValueOnce([
+      { name: 'submit_final_response', arguments: { response: 'I have written both files.' }, callId: 'tc-final' },
+      { name: 'doc_write_file', arguments: { path: 'a.md' }, callId: 'tc-1' },
+      { name: 'doc_write_file', arguments: { path: 'b.md' }, callId: 'tc-2' },
+    ])
+    mockProcessToolCalls.mockResolvedValueOnce({
+      toolMessages: [
+        { toolName: 'doc_write_file', content: 'ok', callId: 'tc-1', success: true },
+        { toolName: 'doc_write_file', content: 'Not run: the operator stopped the turn.', callId: 'tc-2', success: false, rejected: 'stopped' },
+      ],
+      generatedImagePaths: [],
+    })
+    const opts = makeBaseOpts({
+      agentMode: { enabled: true, maxTurns: 5, enabledSource: 'chat', flavor: 'research' } as any,
+      streaming: makeStreaming({ fullResponse: 'Writing them now.' }),
+    })
+    await runNativeToolLoop(opts as any)
+    expect(opts.streaming.fullResponse).toBe('Writing them now.')
+    expect(opts.toolMessages.map((m: any) => m.callId)).toEqual(['tc-1', 'tc-2'])
+    expect(streamMessageCalls).toHaveLength(0)
+  })
+
   it('agent mode: submit_final_response with prose and no real tool work preserves the streamed prose (autonomous-room replay guard)', async () => {
     // This is the autonomous-room "every other turn repeats the completion
     // summary" pattern. Old behaviour: streaming.fullResponse gets overwritten

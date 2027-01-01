@@ -131,6 +131,17 @@ describe('runCarinaMarkupQuery', () => {
     });
   });
 
+  it('reports nothing for a stopped query (L239)', async () => {
+    mockParse.mockReturnValue({ characterName: 'Brahma', question: 'q', whisper: false });
+    mockRun.mockResolvedValue({ ok: false, error: { kind: 'stopped', characterName: 'Brahma' } });
+    const onPublicAnswer = jest.fn();
+
+    await runCarinaMarkupQuery({ ...baseOpts(), onPublicAnswer });
+
+    expect(onPublicAnswer).not.toHaveBeenCalled();
+    expect(mockPostError).not.toHaveBeenCalled();
+  });
+
   it('swallows a thrown query (the turn must not fail) and does not route an error', async () => {
     mockParse.mockReturnValue({ characterName: 'Sage', question: 'q', whisper: false });
     mockRun.mockRejectedValue(new Error('network down'));

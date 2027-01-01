@@ -1553,6 +1553,15 @@ describe('runCarinaQuery', () => {
       expect(writerCall.answererId).toBe('char-real-brahma');
     });
 
+    it('posts nothing for a stopped Brahma query, and names it as stopped (L239)', async () => {
+      jest.mocked(runBrahmaQuery).mockResolvedValue({ ok: false, stopped: true });
+      const onPosted = jest.fn();
+      const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Brahma', operatorInitiated: true, onPosted });
+      expect(result).toEqual({ ok: false, error: { kind: 'stopped', characterName: 'Brahma' } });
+      expect(postCarinaResponse).not.toHaveBeenCalled();
+      expect(onPosted).not.toHaveBeenCalled();
+    });
+
     it('maps a no-profile failure from the Brahma engine to a no-profile Carina error', async () => {
       jest.mocked(runBrahmaQuery).mockResolvedValue({ ok: false, detail: 'no-profile' } as never);
       const result = await runCarinaQuery({

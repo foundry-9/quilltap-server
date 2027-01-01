@@ -897,7 +897,7 @@ describe('handleHelpChatMessage', () => {
         yield { content: '', rawResponse: { choices: [{ finish_reason }] } }
       }) as never)
       mockDetectToolCalls.mockReturnValueOnce(calls as never)
-      ;(saveToolMessages as jest.Mock).mockImplementationOnce(async () => { events.push('tool rows saved') })
+      ;(saveToolMessages as jest.Mock).mockImplementation(async () => { events.push('tool rows saved') })
       ;(encodeContentChunk as jest.Mock).mockImplementation((_encoder: unknown, text: string) => {
         events.push(`shown: ${text}`)
         return new TextEncoder().encode(text)
@@ -931,6 +931,16 @@ describe('handleHelpChatMessage', () => {
       const { events } = await run([SUBMIT])
       expect(mockProcessToolCalls).not.toHaveBeenCalled()
       expect(events.at(-1)).toBe('ASSISTANT: I have opened Appearance for you.')
+    })
+
+    it('does not give an answer whose calls a Stop left unrun (S12.P3)', async () => {
+      mockProcessToolCalls.mockImplementationOnce(async () => {
+        void stopActiveTurns('chat-1')
+        return { toolMessages: [{ ...NAVIGATED.toolMessages[0], success: false, content: 'Not run: the operator stopped the turn.', rejected: 'stopped' }], generatedImagePaths: [] } as never
+      })
+      const { events, output } = await run([NAVIGATE, SUBMIT])
+      expect(events).toEqual(['USER: Where is the theme?', 'tool rows saved'])
+      expect(output).not.toContain('"error"')
     })
 
     it('keeps the answer when a call beside it cannot be run', async () => {

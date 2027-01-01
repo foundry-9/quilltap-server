@@ -12,8 +12,10 @@ import type { MessageEvent } from '@/lib/schemas/types';
 /**
  * The failure that prevented a Carina query from being answered. `refused`:
  * the answerer may not be consulted under the asking turn's effect ceiling.
+ * `stopped`: the asking turn was stopped, so there is no answer and nothing to
+ * report. Prospero's writer does not take it, so a caller must set it aside.
  */
-export type CarinaErrorKind = 'not-found' | 'no-profile' | 'llm-failed' | 'refused';
+export type CarinaErrorKind = 'not-found' | 'no-profile' | 'llm-failed' | 'refused' | 'stopped';
 
 export interface CarinaError {
   kind: CarinaErrorKind;

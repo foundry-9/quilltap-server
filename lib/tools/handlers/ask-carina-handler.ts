@@ -43,6 +43,9 @@ export interface AskCarinaToolContext {
 export const ANSWER_MAY_BE_INCOMPLETE_NOTE =
   'The connection closed without saying the answer was finished, so its ending may be missing. If it breaks off, ask again.';
 
+/** The result of a question whose turn was stopped before its answer came. */
+const ASK_STOPPED_MESSAGE = 'The operator stopped the turn before an answer came. Nothing was posted.';
+
 const moduleLogger = logger.child({ module: 'ask-carina-handler' });
 
 /**
@@ -112,6 +115,16 @@ export async function executeAskCarinaTool(
         answer: result.answer,
         ...(result.endedWithoutReason ? { note: ANSWER_MAY_BE_INCOMPLETE_NOTE } : {}),
       };
+    }
+
+    // Whoever pressed Stop knows why there is no answer; only the model that
+    // asked, which reads this row on its next turn, is told.
+    if (result.error.kind === 'stopped') {
+      moduleLogger.debug('ask_carina stopped; nothing posted or reported', {
+        chatId: context.chatId,
+        characterName: result.error.characterName,
+      });
+      return { success: false, answer: '', error: ASK_STOPPED_MESSAGE };
     }
 
     // Post a Prospero error announcement so the operator can see what went wrong.

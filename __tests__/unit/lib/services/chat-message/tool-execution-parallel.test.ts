@@ -11,6 +11,8 @@ import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { parseFrame } from '@/lib/chat/stream-frames'
 import { applyToolCallFrame, EMPTY_AGENT_TOOL_CALL_STATE } from '@/lib/chat/tool-call-fold'
+import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control'
+import { runStoppable } from '@/lib/process/stoppable-runs'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({ info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() })),
@@ -281,5 +283,102 @@ describe('processToolCalls — failures', () => {
       context, controller, encoder,
     )).rejects.toThrow('later')
     expect(finished).toEqual(['slow'])
+  })
+})
+
+describe('processToolCalls — a Stop halts the rest of the batch (L237)', () => {
+  const NOT_RUN = 'Not run: the operator stopped the turn.'
+  const writes = ['a', 'b', 'c', 'd', 'e'].map((q) => ({ name: 'doc_write_file', arguments: { q }, callId: q }))
+  /** An executor whose first `held` calls wait to be released; any later one answers at once. */
+  function holdFirst(held: number) {
+    const started: string[] = []
+    let release: () => void = () => {}
+    const released = new Promise<void>((resolve) => { release = resolve })
+    mockExecute.mockImplementation(async (toolCall) => {
+      started.push(String(toolCall.arguments.q))
+      if (started.length <= held) await released
+      return { toolName: toolCall.name, success: true, result: 'ok' } as never
+    })
+    return { started, release }
+  }
+  const reads = ['a', 'b', 'c', 'd', 'e'].map((q) => ({ name: 'search_web', arguments: { q }, callId: q }))
+
+  it('runs the call the Stop arrived in, and none of the four after it', async () => {
+    const exec = holdFirst(1)
+    const { controller, frames } = sink()
+    const run = runWithTurnControl('chat-1', () => processToolCalls(writes, context, controller, encoder))
+    await tick()
+    const stopping = stopActiveTurns('chat-1')
+    exec.release()
+    const { toolMessages } = await run
+    await stopping
+
+    expect(exec.started).toEqual(['a'])
+    // Every call is answered: providers pair each call with a result.
+    expect(toolMessages.map((m) => [m.callId, m.success, m.rejected])).toEqual([
+      ['a', true, undefined], ['b', false, 'stopped'], ['c', false, 'stopped'], ['d', false, 'stopped'], ['e', false, 'stopped'],
+    ])
+    expect(toolMessages.slice(1).map((m) => m.content)).toEqual([NOT_RUN, NOT_RUN, NOT_RUN, NOT_RUN])
+    // No card is left pending.
+    const fold = frames.reduce(applyToolCallFrame, EMPTY_AGENT_TOOL_CALL_STATE)
+    expect(fold.toolCalls.map((c) => [c.pending, c.success])).toEqual([[false, true], ...Array(4).fill([false, false])])
+  })
+
+  it('starts no further read of a parallel step', async () => {
+    mockSettings.mockResolvedValue({ maxParallelCalls: 2 })
+    const exec = holdFirst(2)
+    const run = runWithTurnControl('chat-1', () => processToolCalls(reads, context, sink().controller, encoder))
+    await tick()
+    const stopping = stopActiveTurns('chat-1')
+    exec.release()
+    const { toolMessages } = await run
+    await stopping
+
+    expect(exec.started).toEqual(['a', 'b'])
+    expect(toolMessages.map((m) => m.success)).toEqual([true, true, false, false, false])
+  })
+
+  it('runs nothing when the Stop came before the batch, an unreadable call included', async () => {
+    const calls = [...writes.slice(0, 1), { ...writes[1], argumentsUnreadable: true as const }]
+    const { toolMessages } = await runWithTurnControl('chat-1', async () => {
+      void stopActiveTurns('chat-1')
+      return processToolCalls(calls, context, sink().controller, encoder)
+    })
+    expect(mockExecute).not.toHaveBeenCalled()
+    expect(toolMessages.map((m) => m.content)).toEqual([NOT_RUN, NOT_RUN])
+  })
+
+  it('reads the stop of a run outside a turn', async () => {
+    const stop = new AbortController()
+    const exec = holdFirst(1)
+    const run = runStoppable('a room turn', () => processToolCalls(writes, context, sink().controller, encoder), { stopOn: stop.signal })
+    await tick()
+    stop.abort()
+    exec.release()
+    const { toolMessages } = await run
+    expect(exec.started).toEqual(['a'])
+    expect(toolMessages.filter((m) => m.rejected === 'stopped')).toHaveLength(4)
+  })
+
+  it('reads the signal of its caller, and blames nobody for it', async () => {
+    const stop = new AbortController()
+    const exec = holdFirst(1)
+    const run = processToolCalls(writes, context, sink().controller, encoder, undefined, { signal: stop.signal })
+    await tick()
+    stop.abort()
+    exec.release()
+    const { toolMessages } = await run
+    expect(exec.started).toEqual(['a'])
+    expect(toolMessages[1].content).toBe('Not run: the work it was part of had been stopped.')
+  })
+
+  it('leaves the batch of another chat alone', async () => {
+    mockExecute.mockImplementation(async (toolCall) => {
+      await stopActiveTurns('chat-2')
+      return { toolName: toolCall.name, success: true, result: 'ok' } as never
+    })
+    const { toolMessages } = await runWithTurnControl('chat-1', () => processToolCalls(writes, context, sink().controller, encoder))
+    expect(mockExecute).toHaveBeenCalledTimes(5)
+    expect(toolMessages.every((m) => m.success)).toBe(true)
   })
 })

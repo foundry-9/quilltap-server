@@ -66,7 +66,7 @@ If no character qualifies, the **Ask** tab says "No eligible help characters. En
 
 ### Stopping a Reply
 
-To end a reply early, click **Stop**, the button that takes the place of **Send** while a help character is answering. What has been written so far is kept. Going back to the list of help chats, or starting another one, stops the reply too. Closing the dialog, reloading the page or losing your connection does not: the reply is finished, and it is in the help chat when you come back to it. If you come back while it is still being written, the help chat shows that, with **Stop**, and **Send** returns when the reply is done.
+To end a reply early, click **Stop**, the button that takes the place of **Send** while a help character is answering. What has been written so far is kept. A tool that is already running finishes, and no other one starts. Going back to the list of help chats, or starting another one, stops the reply too. Closing the dialog, reloading the page or losing your connection does not: the reply is finished, and it is in the help chat when you come back to it. If you come back while it is still being written, the help chat shows that, with **Stop**, and **Send** returns when the reply is done.
 
 ## What a Help Character Can Do
 

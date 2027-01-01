@@ -224,7 +224,7 @@ export interface ToolLoopCoreOptions {
   encoder: TextEncoder
   /** Status-event attribution for `processToolCalls`. */
   statusContext?: { characterName: string; characterId: string }
-  /** Checked between turns and while streaming; an abort ends the loop. */
+  /** Checked between turns, while streaming and before each tool call; an abort ends the loop. */
   signal?: AbortSignal
   /** A label for the core's own debug lines. */
   logLabel: string
@@ -475,6 +475,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
           opts.controller,
           opts.encoder,
           opts.statusContext,
+          { signal },
         )
         toolsExecuted += sideCalls.length
         if (sideResult.toolMessages.length > 0) {
@@ -538,6 +539,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         opts.controller,
         opts.encoder,
         opts.statusContext,
+        { signal },
       )
       toolsExecuted += toolCallsToProcess.filter((tc) => !tc.argumentsUnreadable).length
       researchGuard?.afterToolStep({

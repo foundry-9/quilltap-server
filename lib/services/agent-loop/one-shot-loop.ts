@@ -81,6 +81,9 @@ export interface BuiltTools {
 
 export type OneShotUsage = LoopUsage
 
+/** The turn budget ran out, the model's output allowance did, or it wrote nothing. */
+export type SalvageCause = 'budget' | 'output-limit' | 'empty'
+
 export type OneShotLoopResult =
   | {
       ok: true
@@ -96,6 +99,8 @@ export type OneShotLoopResult =
        * scene — treats that as a failure rather than as the piece.
        */
       salvaged?: true
+      /** Why there was no answer to give, on a salvaged one. */
+      salvageCause?: SalvageCause
       /**
        * The provider never said why the answering reply stopped, though it
        * always does: `answer` may be missing its ending (#1107). Never set on a
@@ -198,7 +203,7 @@ export interface RunOneShotToolLoopOptions {
    * run passes its own, through which its log is read.
    */
   encoder?: TextEncoder
-  /** Checked between turns and while streaming; an abort ends the loop. */
+  /** Checked between turns, while streaming and before each tool call; an abort ends the loop. */
   signal?: AbortSignal
   /** LLM log row type. Defaults to `CHAT_MESSAGE`. */
   logType?: LLMLogType
@@ -329,7 +334,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   const fullResponse = loop.response
 
   let finalAnswer = fullResponse.trim()
-  let salvaged = false
+  let salvageCause: SalvageCause | undefined
 
   // Budget-exhaustion salvage (bug 47). The forced final turn runs no tools, so
   // a model that answers it with another native tool call instead of
@@ -340,19 +345,18 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   // not exhaust its budget, and one cut off at the output-token limit says so.
   if (!finalAnswer && lastToolResultText) {
     const onBudget = agentTurnCount >= maxAgentTurns
-    const truncated = isTruncatedFinishReason(lastFinishReason)
+    salvageCause = onBudget ? 'budget' : isTruncatedFinishReason(lastFinishReason) ? 'output-limit' : 'empty'
     const why = onBudget
       ? `I reached my ${maxAgentTurns}-turn budget before I could compose a final answer.`
-      : truncated
+      : salvageCause === 'output-limit'
         ? `The model ran out of output tokens (the connection profile's maximum) before it wrote an answer, after ${agentTurnCount} of ${maxAgentTurns} turns. Raise the profile's max tokens, or choose another model.`
         : `The model stopped without writing an answer, after ${agentTurnCount} of ${maxAgentTurns} turns.`
     finalAnswer = `${why}\n\nHere is what I gathered before I stopped:\n\n${lastToolResultText}`
-    salvaged = true
     logger.warn(
       onBudget
         ? `${logLabel} exhausted its turn budget without a final response`
         : `${logLabel} ended with an empty answer before its turn budget`,
-      { chatId, runId, maxAgentTurns, turns: agentTurnCount, finishReason: lastFinishReason },
+      { chatId, runId, maxAgentTurns, turns: agentTurnCount, finishReason: lastFinishReason, salvageCause },
     )
   }
 
@@ -361,7 +365,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     return { ok: false, detail: 'empty response' }
   }
 
-  const endedWithoutReason = !salvaged && loop.endedWithoutReason
+  const endedWithoutReason = !salvageCause && loop.endedWithoutReason
   logger.debug(`${logLabel}: finished`, {
     chatId,
     runId,
@@ -377,7 +381,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     toolsExecuted,
     usage,
     turns: agentTurnCount,
-    ...(salvaged ? { salvaged: true as const } : {}),
+    ...(salvageCause ? { salvaged: true as const, salvageCause } : {}),
     ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
   }
 }

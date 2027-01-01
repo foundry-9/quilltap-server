@@ -35,7 +35,7 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { allArgumentsUnreadable, createCutOffRetryRule, cutOffToolResults, keptOfStoppedTextBlockReply, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, createCutOffRetryRule, cutOffToolResults, keptOfStoppedTextBlockReply, readRequestedTextBlockCalls, readRequestedToolCalls, stopLeftCallsUnrun, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantTextMessages,
   buildAssistantToolCallMessages,
@@ -565,6 +565,7 @@ async function processHelpResponse(
         try {
           const beside = await runTools(callsBeside)
           ranCallsBesideAnswer = true
+          stopped = stopLeftCallsUnrun(beside.toolMessages)
           await saveToolMessages(repos, chatId, beside.toolMessages, beside.generatedImagePaths, character.id)
         } catch (error) {
           // A tool that fails comes back as a result; this is the run or the
@@ -576,6 +577,18 @@ async function processHelpResponse(
             error: getErrorMessage(error),
           })
         }
+      }
+
+      // The answer may say that the calls were made. As with any stopped
+      // reply, what streamed is kept.
+      if (stopped) {
+        logger.info('Help chat final answer not given: stopped before the calls beside it had run', {
+          chatId,
+          participantId: participant.id,
+          chars: currentResponse.length,
+        })
+        fullResponse = currentResponse
+        break
       }
 
       if (finalContent && finalContent !== currentResponse) {

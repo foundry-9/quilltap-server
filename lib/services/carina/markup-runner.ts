@@ -74,8 +74,9 @@ export interface CarinaMarkupOptions {
  * Detect Carina markup in `text` and, if present, run the isolated reference
  * query: emit the optional "Consulting…" status, post the answer (surfaced live
  * via `onPosted`), splice a public answer via `onPublicAnswer`, and route any
- * failure through Prospero. Missing markup is a no-op. Never throws — a failed
- * Carina side-effect must not sink the turn that triggered it.
+ * failure through Prospero, except a Stop, which is none. Missing markup is a
+ * no-op. Never throws — a failed Carina side-effect must not sink the turn that
+ * triggered it.
  */
 export async function runCarinaMarkupQuery(opts: CarinaMarkupOptions): Promise<void> {
   const carinaQuery = parseCarinaQuery(opts.text);
@@ -106,6 +107,9 @@ export async function runCarinaMarkupQuery(opts: CarinaMarkupOptions): Promise<v
     if (carinaResult.ok) {
       // Splice a PUBLIC answer into the live turn; whispers stay scoped to the asker.
       if (!carinaQuery.whisper) opts.onPublicAnswer?.(carinaResult.message);
+    } else if (carinaResult.error.kind === 'stopped') {
+      // Whoever pressed Stop knows why there is no answer.
+      logger.debug('Carina query stopped; nothing to report', { chatId: opts.chatId, answerer: carinaQuery.characterName });
     } else {
       await postProsperoCarinaError({
         chatId: opts.chatId,

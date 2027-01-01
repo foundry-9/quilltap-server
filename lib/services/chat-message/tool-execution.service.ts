@@ -15,6 +15,8 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ToolMessage, GeneratedImage, ToolProcessingResult } from './types'
 import { encodeStatusEvent, safeEnqueue } from './streaming.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
+import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 import { planToolCallSteps } from '@/lib/tools/parallel-calls'
 import { unreadableCallMessage, type UnreadableCallForm } from '@/lib/tools/unreadable-call'
 import { readOr } from '@/lib/database/repositories/read-or'
@@ -122,6 +124,11 @@ interface ToolCallOutcome {
   images: GeneratedImage[]
 }
 
+/** The answer to a call that a Stop, or a lock, kept from starting. */
+const NOT_RUN_TURN_STOPPED = 'Not run: the operator stopped the turn.'
+/** The same when only the caller's own signal fired: a closed dialog, a spent time limit. */
+const NOT_RUN_WORK_STOPPED = 'Not run: the work it was part of had been stopped.'
+
 /**
  * Process one model response's tool calls and stream their results.
  *
@@ -135,13 +142,19 @@ interface ToolCallOutcome {
  *
  * A call marked `argumentsUnreadable` (`readRequestedToolCalls`) is answered in
  * its place with a refusal and never reaches the executor.
+ *
+ * A Stop halts the rest of the batch. The turn's stop, the run's and the
+ * caller's `signal` are read before each call, in a parallel step too. A call
+ * already running goes on to its end; one not started is answered as not run
+ * (`rejected: 'stopped'`), because providers need every call answered.
  */
 export async function processToolCalls(
   toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string; argumentsUnreadable?: true; unreadableForm?: UnreadableCallForm }>,
   toolContext: ToolExecutionContext,
   controller: StreamController,
   encoder: TextEncoder,
-  statusContext?: { characterName: string; characterId: string }
+  statusContext?: { characterName: string; characterId: string },
+  options?: { signal?: AbortSignal }
 ): Promise<ToolProcessingResult> {
   // Send tool detection info with tool names for proper UI handling
   safeEnqueue(controller, encodeFrame(encoder, {
@@ -164,15 +177,9 @@ export async function processToolCalls(
   const runCall = async (toolIndex: number): Promise<void> => {
     const toolCall = toolCalls[toolIndex]
 
-    if (toolCall.argumentsUnreadable) {
-      const content = unreadableCallMessage(toolCall.name, toolCall.unreadableForm)
-      logger.debug('Not running a tool call that could not be read', {
-        chatId: toolContext.chatId,
-        toolName: toolCall.name,
-        unreadableForm: toolCall.unreadableForm,
-      })
+    const answerUnrun = (content: string, rejected: 'unreadable' | 'stopped'): void => {
       outcomes[toolIndex] = {
-        message: { toolName: toolCall.name, success: false, content, arguments: toolCall.arguments, callId: toolCall.callId, rejected: 'unreadable' },
+        message: { toolName: toolCall.name, success: false, content, arguments: toolCall.arguments, callId: toolCall.callId, rejected },
         images: [],
       }
       safeEnqueue(controller, encodeFrame(encoder, {
@@ -183,6 +190,28 @@ export async function processToolCalls(
         result: null,
         error: content,
       }))
+    }
+
+    const turnStopped = isCurrentTurnStopped() || isCurrentRunStopped()
+    if (turnStopped || options?.signal?.aborted) {
+      logger.debug('Not running a tool call: stopped before it began', {
+        chatId: toolContext.chatId,
+        toolName: toolCall.name,
+        toolIndex,
+        batchSize: toolCalls.length,
+        by: turnStopped ? 'turn' : 'caller',
+      })
+      answerUnrun(turnStopped ? NOT_RUN_TURN_STOPPED : NOT_RUN_WORK_STOPPED, 'stopped')
+      return
+    }
+
+    if (toolCall.argumentsUnreadable) {
+      logger.debug('Not running a tool call that could not be read', {
+        chatId: toolContext.chatId,
+        toolName: toolCall.name,
+        unreadableForm: toolCall.unreadableForm,
+      })
+      answerUnrun(unreadableCallMessage(toolCall.name, toolCall.unreadableForm), 'unreadable')
       return
     }
 

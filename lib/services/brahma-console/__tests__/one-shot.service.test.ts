@@ -65,6 +65,8 @@ import { resolveInlineBrahmaConnectionProfile } from '../inline-profile'
 import { resolveBrahmaMaxAgentTurns } from '../turn-budget'
 import { listAgentRuns, __resetAgentRunsForTests } from '@/lib/agent-runs/registry'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control'
+import { RunStoppedError, runStoppable } from '@/lib/process/stoppable-runs'
 
 // The agent-run registry is real; only its announcements are stubbed.
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
@@ -189,31 +191,93 @@ describe('runBrahmaQuery', () => {
     expect(result).toEqual({ ok: false, detail: 'empty response' })
   })
 
-  it('salvages a partial answer from tool data when the turn budget is exhausted (Bug 47)', async () => {
+  const CALL = [{ name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'c1' }]
+  const ROWS = { toolMessages: [{ toolName: 'run_sql', success: true, content: 'rows: 7', callId: 'c1' }], generatedImagePaths: [] }
+
+  it('reports a spent turn budget as a failure, without the tool results (L239)', async () => {
     // Budget of 2: turn 1 runs a tool; turn 2 is the forced-final turn (runs no
-    // tools) and the model answers it with another tool call, not a final
-    // response — so the accumulated prose is empty.
-    jest.mocked(resolveBrahmaMaxAgentTurns).mockResolvedValue(2)
+    // tools) and the model answers it with another tool call.
+    jest.mocked(resolveBrahmaMaxAgentTurns).mockResolvedValueOnce(2)
     jest.mocked(streamMessage).mockImplementation(async function* () {
       yield { done: true, rawResponse: { tool: true } }
     } as never)
-    jest.mocked(detectToolCallsInResponse).mockReturnValue(
-      [{ name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'c1' }] as never,
-    )
-    jest.mocked(processToolCalls).mockResolvedValue({
-      toolMessages: [{ toolName: 'run_sql', success: true, content: 'rows: 7', callId: 'c1' }],
-      generatedImagePaths: [],
-    } as never)
+    jest.mocked(detectToolCallsInResponse).mockReturnValue(CALL as never)
+    jest.mocked(processToolCalls).mockResolvedValue(ROWS as never)
 
     const result = await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'q' })
 
-    // Rather than a bare failure after spending real budget, the caller gets an
-    // explanatory answer that folds in the last tool result.
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      expect(result.answer).toContain('2-turn budget')
-      expect(result.answer).toContain('rows: 7')
-    }
+    // The answer would be posted in the scene; raw rows are for the operator.
+    expect(result).toEqual({ ok: false, detail: 'it ran out of turns (2) before it wrote an answer' })
+  })
+
+  it.each([
+    ['end_turn', 'the model stopped without writing an answer'],
+    ['max_tokens', 'the model reached its output limit before it wrote an answer; raise Max Tokens on its connection profile, or choose another model'],
+  ])('names the cause when a reply after a tool is empty: %s (L239)', async (stop_reason, detail) => {
+    jest.mocked(streamMessage)
+      .mockImplementationOnce(async function* () { yield { done: true, rawResponse: { stop_reason: 'tool_use' } } } as never)
+      .mockImplementationOnce(async function* () { yield { done: true, rawResponse: { stop_reason } } } as never)
+    jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(CALL as never)
+    jest.mocked(processToolCalls).mockResolvedValue(ROWS as never)
+
+    const result = await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'q' })
+
+    expect(result).toEqual({ ok: false, detail })
+  })
+
+  describe('a Stop (L239)', () => {
+    const STOPPED = { ok: false, stopped: true }
+    const ask = () => runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'q' })
+
+    it('after a tool result gives no answer, and asks the model nothing more', async () => {
+      // A stopped stream ends quietly with nothing, as the watchdog ends it.
+      jest.mocked(streamMessage)
+        .mockImplementationOnce(async function* () { yield { done: true, rawResponse: { tool: true } } } as never)
+        .mockImplementation(async function* () {} as never)
+      jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(CALL as never)
+      jest.mocked(processToolCalls).mockImplementationOnce(async () => {
+        void stopActiveTurns('c1')
+        return ROWS as never
+      })
+
+      expect(await runWithTurnControl('c1', ask)).toEqual(STOPPED)
+      expect(streamMessage).toHaveBeenCalledTimes(1)
+      expect(listAgentRuns('c1')).toEqual([])
+    })
+
+    it('in the middle of the answer gives no answer', async () => {
+      jest.mocked(streamMessage).mockImplementation(async function* () {
+        yield { content: 'Tables: f' }
+        void stopActiveTurns('c1')
+      } as never)
+      expect(await runWithTurnControl('c1', ask)).toEqual(STOPPED)
+    })
+
+    it('during a call sent beside the final answer gives no answer', async () => {
+      jest.mocked(streamMessage).mockImplementation(async function* () { yield { done: true, rawResponse: {} } } as never)
+      jest.mocked(detectToolCallsInResponse).mockReturnValueOnce([
+        ...CALL, { name: 'submit_final_response', arguments: { response: 'I have filed it.' }, callId: 'c2' },
+      ] as never)
+      jest.mocked(processToolCalls).mockImplementationOnce(async () => {
+        void stopActiveTurns('c1')
+        return ROWS as never
+      })
+      expect(await runWithTurnControl('c1', ask)).toEqual(STOPPED)
+    })
+
+    it('of a run that is no turn is a stop too, not a failure', async () => {
+      const stop = new AbortController()
+      jest.mocked(streamMessage).mockImplementation(async function* () {
+        stop.abort()
+        throw new RunStoppedError()
+      } as never)
+      expect(await runStoppable('a room turn', ask, { stopOn: stop.signal })).toEqual(STOPPED)
+    })
+
+    it('leaves a failure with no Stop a failure', async () => {
+      jest.mocked(streamMessage).mockImplementation(async function* () { throw new Error('connection reset') } as never)
+      await expect(runWithTurnControl('c1', ask)).rejects.toThrow('connection reset')
+    })
   })
 })
 
