@@ -886,7 +886,7 @@
   "  - option \"Always delete memories\" [selected]",
   "  - option \"Always keep memories\"",
   "  - option \"Delete and regenerate\"",
-  "- paragraph: Automatically delete associated memories"
+  "- paragraph: Strike out the memories drawn from the turn; after a swipe, fresh ones are drawn with the new version in its place. Should a deletion cost other lines of the turn theirs, you are asked first all the same"
  ],
  "memory-extraction-grain": [
   "- button \"The Commonplace Book Extraction Grain Choose how often a character's observations of other characters are noted\" [expanded]:",
