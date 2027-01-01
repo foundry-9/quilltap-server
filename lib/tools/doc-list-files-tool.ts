@@ -6,6 +6,7 @@
 
 import type { ToolEffectSpec } from './effect-types';
 import { z } from 'zod';
+import type { UnreadPlace } from '@/lib/mount-index/unread-stores';
 import { zodToOpenAISchema } from './zod-to-openai-schema';
 
 /**
@@ -85,8 +86,10 @@ export interface DocFileInfo {
 export interface DocListFilesOutput {
   files: DocFileInfo[];
   total: number;
-  /** Set when a store in reach could not be read, so files may be missing here. */
+  /** Set when something in reach could not be read, so files may be missing here. */
   incomplete?: true;
+  /** What that was. Left out when everything was read. */
+  unread?: UnreadPlace[];
 }
 
 /** What this tool does to the world: reads, changes nothing. */

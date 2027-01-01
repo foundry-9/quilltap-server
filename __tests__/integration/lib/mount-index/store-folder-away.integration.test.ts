@@ -14,6 +14,7 @@ import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { deleteDocument, renameDocument } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
@@ -170,6 +171,101 @@ describe('a folder-backed store whose folder is not there', () => {
     await plugIn();
     await fs.unlink(path.join(shelfDir, 'Lore/a.md'));
     expect(await copy()).toMatchObject({ success: false, error: 'File not found: Lore/a.md' });
+  });
+
+  describe.each([
+    ['doc_list_files', {}, 'No files found'],
+    ['doc_grep', { query: 'lanterns' }, 'No matches found'],
+  ])('%s', (tool, input, nothing) => {
+    /** A character whose reach is these stores, as a member of their project would have it. */
+    const reaching = (...ids: string[]) => ({
+      userId: 'user-1',
+      characterId: 'char-mirela',
+      mountPool: {
+        characterMountPointId: null, participantMountPointIds: [], groupMountPointIds: [],
+        projectMountPointIds: ids, globalMountPointId: null,
+      },
+    });
+    const ask = (more: object, context: object = reaching(shelf, annex)) =>
+      executeDocEditTool(tool, { ...input, ...more } as never, context as never);
+    const away = () => ({ storeName: `Shelf ${counter}`, at: '', reason: 'store-unreachable' });
+
+    it.each([['the operator', { userId: 'user-1', operatorOverride: true }], ['a character', undefined]])(
+      'fails for %s with the store\'s sentence when that store was asked for', async (_who, context) => {
+        await unplug();
+        for (const more of [{ mount_point: shelf }, { mount_point: shelf, path: 'Lore', folder: 'Lore' }]) {
+          const answer = await ask(more, context ?? reaching(shelf, annex));
+          expect(answer).toMatchObject({ success: false, error: expect.stringContaining("The store's folder") });
+          expect(answer.formattedText).not.toContain(nothing);
+        }
+        await plugIn();
+        expect(await ask({ mount_point: shelf })).toMatchObject({ success: true });
+      });
+
+    it('answers from the other stores, and names the one that is away', async () => {
+      expect((await ask({})).formattedText).not.toContain('Could not be read');
+      await unplug();
+      const answer = await ask({});
+      expect(answer).toMatchObject({ success: true, result: { unread: [away()] } });
+      expect(answer.formattedText).toContain('Tides/d.md');
+      expect(answer.formattedText).toContain(`Could not be read`);
+      expect(answer.formattedText).toContain(`"Shelf ${counter}"`);
+      // Whether an upload stands behind a file, or is in a hidden place, is for the disk to say.
+      expect(answer.formattedText).not.toContain('harbor.webp');
+      expect(answer.formattedText).not.toContain(root);
+    });
+
+    it('asks for the folder of the store first, and looks at nothing in it when it is away', async () => {
+      await unplug();
+      const spy = jest.spyOn(fs, 'readdir');
+      try {
+        expect((await ask({})).result).toMatchObject({ unread: [away()] });
+        const read = spy.mock.calls.map(([folder]) => String(folder));
+        expect(read).toContain(path.join(root, 'annex'));
+        expect(read).not.toContain(shelfDir);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('does not say that nothing is there when it is the only store in reach', async () => {
+      await unplug();
+      const answer = await ask({}, reaching(shelf));
+      expect(answer).toMatchObject({ success: true, result: { unread: [away()] } });
+      expect(answer.formattedText).toContain(`${nothing}`);
+      expect(answer.formattedText).toContain('in what could be read');
+      expect(answer.formattedText).toContain(`"Shelf ${counter}"`);
+    });
+
+    it('says so when the drive goes while the store is being read', async () => {
+      const real = fs.readdir.bind(fs) as (...args: unknown[]) => Promise<unknown>;
+      const spy = jest.spyOn(fs, 'readdir').mockImplementation((async (...args: unknown[]) => {
+        const entries = await real(...args);
+        if (args[0] === shelfDir) await unplug();
+        return entries;
+      }) as never);
+      try {
+        expect(await ask({})).toMatchObject({ success: true, result: { unread: [away()] } });
+        await plugIn();
+        expect(await ask({ mount_point: shelf })).toMatchObject({ success: false, error: expect.stringContaining("The store's folder") });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  it('a listing of Quilltap General by its scope fails the same way', async () => {
+    const { docMountPoints } = getRepositories();
+    const general = (await getGeneralMountPointId())!;
+    const before = (await docMountPoints.findById(general))!;
+    await docMountPoints.update(general, { mountType: 'filesystem', basePath: shelfDir });
+    try {
+      await unplug();
+      const answer = await executeDocEditTool('doc_list_files', { scope: 'general' } as never, { userId: 'user-1', operatorOverride: true } as never);
+      expect(answer).toMatchObject({ success: false, error: expect.stringContaining("The store's folder") });
+    } finally {
+      await docMountPoints.update(general, { mountType: before.mountType, basePath: before.basePath });
+    }
   });
 
   it('still copies and moves an upload kept in the database out', async () => {

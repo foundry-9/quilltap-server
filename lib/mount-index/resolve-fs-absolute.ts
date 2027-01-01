@@ -26,7 +26,7 @@ const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
  * @throws FileOpError('CONFLICT') when the store's folder cannot be reached
  */
 export async function assertStoreFolderReachable(
-  mp: DocMountPoint,
+  mp: Pick<DocMountPoint, 'id' | 'basePath'>,
   relativePath: string,
   refusal = 'Refusing to change a store whose folder cannot be reached',
 ): Promise<void> {

@@ -330,9 +330,11 @@ describe('an upload kept in the database, beside the files of a folder-backed st
     });
   });
 
-  it('is still shown while the folder of the store cannot be reached', async () => {
+  it('is not shown while the folder of the store cannot be reached: only the disk says whether a file is at its path', async () => {
     await fs.rm(root, { recursive: true });
-    expect(await listed()).toEqual(['Maps/', 'Maps/Old/', 'Maps/Old/pier.pdf', 'Maps/harbor.md']);
-    expect(await found('pier')).toEqual(['Maps/Old/pier.pdf']);
+    for (const answer of [await useTool('doc_list_files', {}), await useTool('doc_grep', { query: 'pier' })]) {
+      expect(answer).toMatchObject({ success: false, error: expect.stringContaining("The store's folder") });
+    }
+    expect(await useTool('doc_read_file', { path: 'Maps/harbor.md' })).toMatchObject({ success: true });
   });
 });

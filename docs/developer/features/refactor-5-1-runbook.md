@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 207 of 552 rows have landed; the last is S12.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 208 of 552 rows have landed; the last is S10.P6 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -202,7 +202,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S10.P3 | A new document is made in one step |  | B W |  | L197 (#1585) | 2027-01-01 |
 | S10.P4 | One document, one open row |  | B |  | L188 (#1598) | 2027-01-01 |
 | S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189 (#1603), L190 (#1604) | 2027-01-01 |
-| S10.P6 | Listing and searching say what they could not read |  | B |  | L191, L192 | |
+| S10.P6 | Listing and searching say what they could not read |  | B |  | L191 (#1616), L192 (#1617) | 2027-01-01 |
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
 | S10.P9 | An error names only tools the model has |  | B |  | L194 | |
 | S1.P4 | Stores, names and owners | S1.P1 | B |  | L016 (#1572), L017 (#1573), L024 (#1574), L030 (struck: fixed by S1.P10), L032 (#1575) | 2026-12-31 |
@@ -1129,3 +1129,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S7.P2 landed after one rework round. L115 was struck as it was read: a write that fails has thrown since S1.P12, and its test passed before any change; what was left of it, a paste into a turn that had just been cancelled, was real and is fixed (#1609). Decided during the run: everything that may refuse a paste comes before the reply is saved; a profile, character or chat that could not be read refuses the paste, and the turn stays waiting; the chat is paused again when the save fails after the unpause; a blank paste is refused; the cancel unpauses before it deletes; the person is told where a paste was cut by a notice that stays. What it left is #1610.
 - 2027-01-01 — S3.P2 landed with no rework, the first row read by one reader (D26). Decided during the run: posting and withdrawing an Inform run one at a time in a chat, because with the rows stored first another window could withdraw the batch before its record existed; when the record cannot be posted the Informs still deliver, the rows lose the message id, and the route publishes the `chats` hint itself. What it left is #1612.
 - 2027-01-01 — S12.P3 landed with no rework. The door all five tool loops share asks the turn's stop, the run's stop and its caller's signal before each call, a parallel step included. Decided during the run: a call left unrun by the caller's own signal has a sentence of its own; a salvaged answer names its cause (the turn budget, the output limit, or an empty reply); the stop travels through Carina as a new error kind, and `ask_carina` tells the calling model so; the Salon and the help chat do not file a final answer when a Stop left calls beside it unrun. What it left is #1615.
+- 2027-01-01 — S10.P6 landed after one rework round. Decided during the run: a store asked for by name whose folder is away, or cannot be listed, is a failure, and among several stores it is named as unread while the others answer; a store that is away shows none of the uploads it keeps in the database; whether a character may be told of an unread place goes by the index row and the hiding rules, never by a second look at the failing disk; below a folder that may not be entered the answer names that folder; the store's folder is asked for once more after a walk in which anything failed. Run Tool's file list had the same fault and is fixed with it. What it left is #1618.

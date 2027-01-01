@@ -66,7 +66,7 @@ defineFence({
     'lib/pascal/custom-tools.ts': { reason: 'asks assertStoreMayBeRead on the line before', matches: 1 },
     'lib/photos/album-places.ts': { reason: PLACE, matches: 2 },
     'lib/themes/drafts/location.ts': { reason: PLACE, matches: 1 },
-    'lib/tools/handlers/doc-edit/text-handlers.ts': { reason: ASKED, matches: 7 },
+    'lib/tools/handlers/doc-edit/text-handlers.ts': { reason: ASKED, matches: 6 },
     'packages/quilltap/lib/docker-mounts.js': { reason: 'the folders a container needs, of the stores that may be read (storeMayBeRead)', matches: 3 },
     'packages/quilltap/lib/docs-commands.js': { reason: 'pathOnDisk, which asks the door first, and the line that shows the setting', matches: 2 },
     'packages/quilltap/lib/sync-command.js': { reason: SETTING, matches: 2 },

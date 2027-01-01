@@ -33,6 +33,7 @@ import { listMailbox, letterFileName } from '@/lib/post-office/mailbox';
 import { formatLetterDate } from '@/lib/post-office/instructions';
 import { buildCarinaSection } from '@/lib/tools/handlers/self-inventory/builders';
 import { editableMemoryObject } from '@/lib/tools/handlers/memory-edit-handler';
+import type { UnreadPlace } from '@/lib/mount-index/unread-stores';
 import { handleListFiles } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import {
   actingCharacterIsOpaqueToVaults,
@@ -550,11 +551,11 @@ function loadStores(ctx: FormContext) {
 }
 
 /** Every file and folder the character's `doc_list_files` would list, unfiltered. */
-function loadFiles(ctx: FormContext): Promise<{ files: DocFileInfo[]; incomplete: boolean }> {
+function loadFiles(ctx: FormContext): Promise<{ files: DocFileInfo[]; unread: readonly UnreadPlace[]; incomplete: boolean }> {
   return ctx.once('files', async () => {
     const listed = await handleListFiles({}, docContext(ctx));
     if (!listed.success || !listed.result) throw new Error(listed.error || 'The stores could not be listed');
-    return { files: listed.result.files, incomplete: listed.result.incomplete === true };
+    return { files: listed.result.files, unread: listed.result.unread ?? [], incomplete: listed.result.incomplete === true };
   });
 }
 
@@ -600,15 +601,16 @@ async function fileChoices(
   const store = argString(ctx, source.storeField);
   const scope = argString(ctx, source.scopeField);
   let inStore: DocFileInfo[];
-  // The store that is named may be the one that could not be read.
+  // The store that is named may be the one that could not be read, or have a place in it that could not.
   let storeUnread = listing.incomplete;
+  const isUnreadIn = (name: string | undefined): boolean => listing.unread.some((place) => place.storeName.toLowerCase() === name);
   if (scope === 'general') {
     // `general` is the Quilltap General store (#402); the unfiltered listing
     // shows its files under the store's own name.
     const general = await resolveGeneralStoreMount();
     const name = general?.name.toLowerCase();
     logger.debug('Run Tool: listing the general scope from Quilltap General', { found: !!general });
-    if (general) storeUnread = false;
+    if (general) storeUnread = isUnreadIn(name);
     inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
   } else if (scope === 'project') {
     inStore = files.filter((file) => file.scope === scope && !file.mount_point);
@@ -619,7 +621,7 @@ async function fileChoices(
         ? mounts.find((m) => m.id === selfId)
         : findStoreByRef(store, mounts);
     const name = named?.name.toLowerCase();
-    if (named) storeUnread = false;
+    if (named) storeUnread = isUnreadIn(name);
     inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
   } else {
     return open([], { dependsOn, emptyNote: `Choose a store first to list its ${noun}s — or type a path.` });

@@ -102,8 +102,8 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L188 (#1598) | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
 | L189 (#1603) | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
 | L190 (#1604) | medium | The search tool matches its path as a raw case-sensitive prefix in a database store | `DE/text-handlers.ts` `handleGrep` | traced | S10.P5 |
-| L191 | medium | With a folder store's drive away, listing and searching say there is nothing there | `DE/text-handlers.ts` `walkAndSearch`, `collectFiles` | traced | S10.P6 |
-| L192 | medium | One unreadable subfolder silently ends a whole listing or search | the same two walks | traced | S10.P6 |
+| L191 (#1616) | medium | With a folder store's drive away, listing and searching say there is nothing there | `DE/text-handlers.ts` `walkAndSearch`, `collectFiles` | traced | S10.P6 |
+| L192 (#1617) | medium | One unreadable subfolder silently ends a whole listing or search | the same two walks | traced | S10.P6 |
 | L193 | medium | Document Mode's delete and the delete tools remove a file in use without asking about or clearing its uses | `lib/documents/core/delete.ts` `deleteDocument`; its callers `handleDeleteFile`, `handleDeleteBlob`, `deleteDocumentResponse` | traced | S10.P15 |
 | L194 | low | Errors tell a model to use the listing tool where that tool is withheld | `lib/doc-edit/path-resolver.ts` `resolveDocumentStorePath`; `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P9 |
 | L195 | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
@@ -1044,5 +1044,39 @@ Left as they are:
 - **The prefix of a search by meaning** (`pathPrefix` in `lib/mount-index/document-search.ts`) folds all of Unicode. Quilltap's own callers pass ASCII folder names with a final slash.
 - **Code that looks in a folder of fixed name** compares with a prefix of its own: `listDraftFolders` and `listDraftFiles` (`lib/themes/drafts/store.ts`), `lib/pascal/tool-presets.ts`, `lib/subprompts/subprompts.ts`, `lib/memory/commonplace-file.ts`, `lib/post-office/mailbox.ts` and `isInKeptFolder` in `lib/characters/archive-service.ts`. By reading, not by a test: the first two and `tool-presets.ts` are sensitive to letter case, so theme drafts under `themes/` and tool presets under `tools/` are not seen.
 - **`listToolsFolderFiles`** (`lib/pascal/custom-tools.ts`) lists every level of `Tools/` and drops the lower ones itself.
+
+### S10.P6 — 2027-01-01
+
+L191 (#1616) and L192 (#1617) were reproduced and are fixed. Nothing was struck. On the old code 25 of the first 30 cases of `unreadable-subfolder.integration.test.ts` failed, and all 11 of the first new cases of `store-folder-away.integration.test.ts`; with the cases the rework added, 34 of 40 and 13. What the row leaves is #1618.
+
+Landed as planned: both walks go on after a folder or a file that cannot be read, name it at the end of the answer and return it in `unread`. The store's folder is asked for before a walk. One store that was asked for and is away is a failure with the store's sentence; among several it is named. The gate is in `core-chokepoint.test.ts`.
+
+Departures and additions:
+
+- **Where it is.** `UnreadPlace` is in `lib/mount-index/unread-stores.ts` and what collects it in `DE/unread-places.ts`, until S10.P13 makes `enumerate.ts`. `unread` also holds the stores that reach could not read, under their id.
+- **The gate is wider than an empty `catch`.** A `.catch` handler that does not take its error fails too, and a folder may be read only through `entriesOf`.
+- **A store that is away shows none of its uploads**, as §5.4 says. Until now a listing and a search showed the uploads that it keeps in the database. Only the disk can say whether a file is at an upload's path, or whether that path leads to a hidden place. A case in `held-uploads-in-doc-tools.integration.test.ts` asserted the old answer and was changed. A read of such an upload by its path works as before.
+- **A store whose own folder is there and cannot be listed** is treated like one that is away: a failure when it was asked for, and `store-unreadable` among others. So is the store that `scope: 'general'` or `scope: 'project'` means.
+- **A drive that goes during the walk.** If anything was missing or failed, the store's folder is asked for once more after the walk.
+- **A path asked for below a folder that may not be entered** is answered by naming that folder (`startOf` in `DE/unread-places.ts`), in both tools. A search by a character said flatly that nothing was found there: whether the caller may be told was asked of the file on the same disk, which failed too and counted as closed. It is asked of the row and the hiding rules now. The folder is named, not the path, because silence for a closed file alone would show that it is there. Any other failure names the first place on the way that could not be looked at. A store whose own folder may not be entered fails as one that cannot be listed.
+- **An upload whose link was missed at the first look** is asked about once more by the place that the strict look finds, so that one in a hidden place is not named.
+- **An upload below a path that is now a file** is shown. The disk answers `ENOTDIR`, which says that no file is there, and only `ENOENT` was taken for that.
+- **When nothing was found**, the answer says "in what could be read".
+- **The file list of Run Tool** asks `doc_list_files`, and said of a chosen store that it holds no files. It now says that not all could be read.
+- **One copy of the line search in place of two.** The text of a file on disk is searched by the function for a database document, so that the `catch` holds the read alone.
+
+The five questions:
+
+1. *What changes while it runs?* A file or folder that goes between the listing of its folder and the look at it is left out without a word. A drive that goes is found by the question after the walk.
+2. *What does a failed step leave?* Nothing is written. A read of the index that fails still fails the call.
+3. *Who else reads or keeps a copy?* Run Tool's lists, above. The places left are below.
+4. *Where else does it run?* With no chat and in the job child as here. A project's legacy directory that is not there is an empty one.
+5. *Zero, two, many?* The text names ten places and counts the rest; `unread` has them all. What is in a folder that is named already is not named again.
+
+Left as they are:
+
+- **The research kit's `find_documents`** passes over a file on disk that it could not read (`readFromDisk`, `lib/research/documents.ts`) with a line in the debug log: S10.P12.
+- **A character is not told of a file whose policy could not be read.** It counts as closed, so the log alone has it. So the files of a folder that can be listed and not entered are missing from a character's answer without a word when that folder or one above it is walked, and only its subfolders are named. The help page says so. The same goes for an upload when the disk does not say where its path leads.
+- **A `mount_point` that names no store in reach** still answers that nothing was found: S10.P13.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

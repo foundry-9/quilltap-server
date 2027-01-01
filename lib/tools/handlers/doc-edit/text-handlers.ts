@@ -42,7 +42,6 @@ import { isAutomaticImagePath, isOsCruftName } from '@/lib/files/folder-utils';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
-import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, statDocument, takenByOtherSpelling, uploadedFileAt, writeDocument, type DocumentRead } from '@/lib/documents/core';
@@ -55,7 +54,7 @@ import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.type
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
-import { canonicaliseDocEditPath, isHiddenFromCharacterCaller, PathResolutionError } from '@/lib/doc-edit/path-resolver';
+import { canonicaliseDocEditPath, isCharacterCaller, isHiddenFromCharacterCaller, PathResolutionError } from '@/lib/doc-edit/path-resolver';
 import { resolveInside, isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { compileSafeRegex } from '@/lib/utils/safe-regex';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
@@ -79,6 +78,7 @@ import {
   resolvePathToCreate,
   managedFieldNoteFor,
   characterReadRuleFor,
+  type CharacterReadRule,
   publishedMountPoint,
   answerFileNotFound,
   assertSomethingAt,
@@ -86,6 +86,7 @@ import {
   readOrNotFound,
   noteTextShown,
 } from './shared';
+import { mayBeToldOfEither, UnreadPlaces, type DiskLook, type MayBeTold } from './unread-places';
 import { truncateText } from '@/lib/utils/truncate-text';
 import { insertAtEdge } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -136,10 +137,28 @@ function linkLoopRefusal(at: string, storeName: string | undefined, notDone: 'se
   );
 }
 
-/** An upload the store keeps in the database, and where its path leads on disk. */
-interface HeldUploadEntry {
-  link: DocMountFileLinkWithContent;
-  place: IndexedPlace;
+/** Why an upload cannot be shown: the disk did not say whether a file of its path hides it. */
+interface UploadTrouble {
+  reason: 'file-unreadable' | 'links-in-a-circle';
+  error: unknown;
+  /** Whether the disk said where the path leads, so that it is known not to be a place to hide. */
+  placeKnown: boolean;
+}
+
+/** An upload the store keeps in the database, and where its path leads on disk; null for one in trouble. */
+type HeldUploadEntry =
+  | { link: DocMountFileLinkWithContent; place: IndexedPlace; trouble?: undefined }
+  | { link: DocMountFileLinkWithContent; place: null; trouble: UploadTrouble };
+
+/** Whether the disk says that nothing is at a path. It throws when it cannot say. */
+async function isAbsentOnDisk(absolutePath: string): Promise<boolean> {
+  try {
+    await fs.stat(absolutePath);
+    return false;
+  } catch (error) {
+    if (isNothingThere(error)) return true;
+    throw error;
+  }
 }
 
 /**
@@ -149,6 +168,9 @@ interface HeldUploadEntry {
  * read opens that file, and the walk has already dealt with it. `isLeftOut` is
  * the walk's own rule for what to hide; it is asked about the upload's path, the
  * place that path leads to through a linked folder, and every folder above them.
+ *
+ * One whose place on disk could not be followed or looked at comes back with its
+ * `trouble`: the caller says that it was not read, if it is among what was asked for.
  */
 async function heldUploadsFor(
   store: { id: string; mountType: OfficialProjectMount['mountType']; basePath: string },
@@ -167,26 +189,33 @@ async function heldUploadsFor(
   const folder = { ...openFolder(store.basePath), id: store.id, mountType: store.mountType };
   for (const link of links) {
     if (isHidden(link.relativePath)) continue;
-    let place: IndexedPlace;
-    let entryPath: string;
     try {
-      place = await indexedPlaceOf(folder, link.relativePath);
-      entryPath = await indexedEntryPathAt(folder, link.relativePath);
+      const place = await indexedPlaceOf(folder, link.relativePath);
+      const entryPath = await indexedEntryPathAt(folder, link.relativePath);
+      if (isHidden(place.relativePath) || isHidden(entryPath)) continue;
+      if (await isAbsentOnDisk(place.absolutePath)) uploads.push({ link, place });
     } catch (error) {
-      // A folder on disk now leads out of the store there, or its links go round
-      // in a circle. A read is refused too, and one such path must not cost the
-      // answer every other file in it.
-      if (!isPathOutsideBaseError(error)) {
-        logger.warn('Left out an upload whose place on disk could not be followed', {
-          mountPointId: store.id, relativePath: link.relativePath, error: getErrorMessage(error),
-        });
+      // A folder on disk now leads out of the store there: a read is refused too.
+      if (isPathOutsideBaseError(error)) {
+        logger.debug('Left out an upload whose path leads out of its store', { mountPointId: store.id, relativePath: link.relativePath });
+        continue;
       }
-      continue;
+      // One such path must not cost the answer every other file in it.
+      const loop = isLinkLoop(error);
+      let placeKnown = loop;
+      if (!loop) {
+        try {
+          // The look above may have missed a link that this one finds.
+          if (isHidden(await diskPathOf(folder, link.relativePath, { strict: true }))) continue;
+          placeKnown = true;
+        } catch (unknownPlace) {
+          logger.debug('The disk does not say where the path of an upload leads', {
+            mountPointId: store.id, relativePath: link.relativePath, error: getErrorMessage(unknownPlace),
+          });
+        }
+      }
+      uploads.push({ link, place: null, trouble: { reason: loop ? 'links-in-a-circle' : 'file-unreadable', error, placeKnown } });
     }
-    if (isHidden(place.relativePath) || isHidden(entryPath)) continue;
-    const absent = await fs.stat(place.absolutePath).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
-    if (!absent) continue;
-    uploads.push({ link, place });
   }
   logger.debug('Found the uploads a folder-backed store keeps in the database', {
     mountPointId: store.id, held: links.length, shown: uploads.length,
@@ -197,20 +226,15 @@ async function heldUploadsFor(
 /**
  * An upload's own bytes as text, as `doc_read_file` answers them, for one with no
  * extracted text on record: an `.svg` never has any. Null when it has no text of
- * its own, or cannot be read.
+ * its own. Throws when it cannot be read.
  */
 async function ownTextOfUpload(mountPointId: string, relativePath: string): Promise<string | null> {
   if (!detectNativeText(relativePath)) return null;
-  try {
-    // The caller has already left out what it may not read.
-    const resolved = await resolveDocEditPath('document_store', relativePath, { mountPoint: mountPointId, operatorOverride: true });
-    const read = await readDocument(resolved);
-    logger.debug('doc_grep: read an upload by its own bytes', { mountPointId, relativePath, source: read.source });
-    return read.source === 'blob-bytes' ? read.content : null;
-  } catch (error) {
-    logger.warn('doc_grep: could not read an upload to search it', { mountPointId, relativePath, error: getErrorMessage(error) });
-    return null;
-  }
+  // The caller has already left out what it may not read.
+  const resolved = await resolveDocEditPath('document_store', relativePath, { mountPoint: mountPointId, operatorOverride: true });
+  const read = await readDocument(resolved);
+  logger.debug('doc_grep: read an upload by its own bytes', { mountPointId, relativePath, source: read.source });
+  return read.source === 'blob-bytes' ? read.content : null;
 }
 
 // --- doc_read_file ---
@@ -897,16 +921,6 @@ export async function handleInsertText(
 
 // --- doc_grep ---
 
-/** What a listing or a search says at its end of the stores it could not read; empty when it read them all. */
-function unreadNoteOf(unreadStores: readonly string[], projectStoreUnread: boolean): string {
-  const lines = [
-    unreadStoresNote(unreadStores),
-    // Named by its id already when it is among the stores in reach.
-    projectStoreUnread && unreadStores.length === 0 ? '(The project\'s own document store could not be looked up, so what it holds may be missing here.)' : '',
-  ].filter(Boolean);
-  return lines.length > 0 ? `\n${lines.join('\n')}` : '';
-}
-
 export function handleGrep(
   rawInput: DocGrepInput,
   context: DocEditToolContext
@@ -939,7 +953,7 @@ async function grepDocuments(
   const quoted: GivenFile[] = [];
   /** The store being searched; undefined in the legacy project directory. */
   let searchedStoreId: string | undefined;
-  let unreadStores: string[] = [];
+  const unread = new UnreadPlaces('doc_grep', 'searched');
 
   // Build search pattern
   let searchPattern: RegExp;
@@ -959,91 +973,35 @@ async function grepDocuments(
     return { success: false, error: `Invalid regex pattern: ${toolFailureText(err, 'doc_grep')}` };
   }
 
-  // Helper to search a single file
+  // Helper to search a single file on disk
   const searchFile = async (
     absolutePath: string,
     displayPath: string,
+    look: DiskLook,
+    mayBeTold: boolean,
     mountPointName?: string,
     makeUri?: (relPath: string) => string,
     storePath: string = displayPath,
   ): Promise<void> => {
     if (matches.length >= maxResults) return;
     if (!isTextFile(absolutePath)) return;
-
+    let text: string;
     try {
-      // An item file's glyph SVG is never searched or shown (line for line).
-      const content = hideGlyphSvg(storePath, await fs.readFile(absolutePath, 'utf-8'));
-      const found = matches.length;
-
-      // For diacritics normalization, we need custom matching
-      if (input.normalize_diacritics !== false && !input.is_regex) {
-        const normalizedMatches = findAllMatches(content, input.query, {
-          caseSensitive: input.case_sensitive ?? false,
-          normalizeDiacritics: true,
-          // A literal search is a search for the words, not for the file's
-          // punctuation: `Veyra-5's` finds `Veyra-5’s` (bug 109). The
-          // regex path is deliberately left alone — there the caller is
-          // spelling the pattern themselves.
-          foldTypography: true,
-        });
-
-        const lines = content.split('\n');
-        for (const match of normalizedMatches) {
-          if (matches.length >= maxResults) break;
-          const lineNum = getLineNumber(content, match.index);
-          const lineIdx = lineNum - 1;
-
-          const grepMatch: DocGrepMatch = {
-            path: displayPath,
-            mount_point: mountPointName,
-            uri: makeUri?.(displayPath),
-            line_number: lineNum,
-            match: lines[lineIdx] || '',
-          };
-
-          if (contextLines > 0) {
-            grepMatch.context_before = lines.slice(Math.max(0, lineIdx - contextLines), lineIdx);
-            grepMatch.context_after = lines.slice(lineIdx + 1, lineIdx + 1 + contextLines);
-          }
-
-          matches.push(grepMatch);
-        }
-      } else {
-        // Regex-based search
-        const lines = content.split('\n');
-        for (let i = 0; i < lines.length && matches.length < maxResults; i++) {
-          if (searchPattern.test(lines[i])) {
-            searchPattern.lastIndex = 0; // Reset for global regex
-
-            const grepMatch: DocGrepMatch = {
-              path: displayPath,
-              mount_point: mountPointName,
-              uri: makeUri?.(displayPath),
-              line_number: i + 1,
-              match: lines[i],
-            };
-
-            if (contextLines > 0) {
-              grepMatch.context_before = lines.slice(Math.max(0, i - contextLines), i);
-              grepMatch.context_after = lines.slice(i + 1, i + 1 + contextLines);
-            }
-
-            matches.push(grepMatch);
-          }
-          searchPattern.lastIndex = 0; // Reset for next line test
-        }
-      }
-      if (matches.length > found) quoted.push({ mountPointId: searchedStoreId, relativePath: storePath, text: content });
-    } catch {
-      // Skip files that can't be read
+      text = await fs.readFile(absolutePath, 'utf-8');
+    } catch (error) {
+      look.note(storePath, 'file-unreadable', error, mayBeTold);
+      return;
     }
+    searchContent(text, displayPath, mountPointName, makeUri, storePath);
   };
 
   // The path to search as the disk has it, which is where the search starts. A walk
   // does not enter a linked folder: what is in one is found where it really is,
-  // so a path through one is followed there first. Null when it leaves the store
-  // or its links go round in a circle.
-  const searchedPlaceOnDisk = async (baseDir: string, mountPointName?: string): Promise<string | null> => {
+  // so a path through one is followed there first. Null when it leaves the store,
+  // its links go round in a circle or the disk does not say where it leads.
+  const searchedPlaceOnDisk = async (
+    baseDir: string, look: DiskLook, mayBeTold: MayBeTold, mountPointName?: string,
+  ): Promise<string | null> => {
     if (!searchedPath) return '';
     try {
       const onDisk = await diskPathOf(openFolder(baseDir), searchedPath);
@@ -1051,13 +1009,20 @@ async function grepDocuments(
       return onDisk;
     } catch (error) {
       const reason = isLinkLoop(error) ? 'link-loop' : isPathOutsideBaseError(error) ? error.reason : null;
-      if (reason === null) throw error;
+      const told = mayBeToldOfEither(mayBeTold, searchedPath);
+      if (reason === null) {
+        look.note(searchedPath, 'folder-unreadable', error, told);
+        return null;
+      }
       logger.warn('doc_grep: a path to search leads nowhere in its store', {
         mountPoint: mountPointName, path: searchedPath, reason,
       });
       // Named with its store, the path is a mistake worth saying; otherwise the
       // other stores may still have it.
-      if (!input.mount_point) return null;
+      if (!input.mount_point) {
+        if (reason === 'link-loop') look.note(searchedPath, 'links-in-a-circle', error, told);
+        return null;
+      }
       if (reason === 'link-loop') throw linkLoopRefusal(searchedPath, mountPointName, 'searched');
       throw new PathResolutionError(
         `The path "${searchedPath}" is not inside the document store "${mountPointName}"; nothing was searched.`,
@@ -1070,68 +1035,79 @@ async function grepDocuments(
   // the one file it names. The search starts at that place and compares no names, as
   // it is for the disk to say what a path leads to. `isBlocked` drops files hidden
   // from characters by character_read:false (keyed by mount-relative path), those the
-  // store does not index included. Answers the place searched, or null when the
-  // path leads to none in the store.
+  // store does not index included. What cannot be read is noted in `look`, and the
+  // walk goes on; `mayBeTold` is whether the caller may know of such a place. Answers
+  // the place searched, or null when the path leads to none in the store.
   const walkAndSearch = async (
     baseDir: string,
     displayPrefix: string,
+    look: DiskLook,
+    mayBeTold: MayBeTold,
     mountPointName?: string,
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => Promise<boolean>
   ): Promise<string | null> => {
-    const searchedOnDisk = await searchedPlaceOnDisk(baseDir, mountPointName);
+    const searchedOnDisk = await searchedPlaceOnDisk(baseDir, look, mayBeTold, mountPointName);
     if (searchedOnDisk === null) return null;
     const searchFileAt = async (fullPath: string): Promise<void> => {
       const relativePath = path.relative(baseDir, fullPath);
       if (isBlocked && await isBlocked(relativePath)) return;
       const displayPath = displayPrefix ? `${displayPrefix}/${relativePath}` : relativePath;
-      await searchFile(fullPath, displayPath, mountPointName, makeUri, relativePath);
+      await searchFile(fullPath, displayPath, look, mayBeTold(relativePath, 'file'), mountPointName, makeUri, relativePath);
     };
-    try {
-      const walkRecursive = async (dir: string): Promise<void> => {
+    const walkRecursive = async (dir: string): Promise<void> => {
+      if (matches.length >= maxResults) return;
+
+      const at = path.relative(baseDir, dir);
+      for (const entry of await look.entriesOf(fs.readdir(dir, { withFileTypes: true }), at, mayBeTold(at, 'folder'))) {
         if (matches.length >= maxResults) return;
 
-        const entries = await fs.readdir(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (matches.length >= maxResults) return;
+        const fullPath = path.join(dir, entry.name);
 
-          const fullPath = path.join(dir, entry.name);
-
-          if (entry.isDirectory()) {
-            // Skip hidden directories, except one the path itself names or is in
-            if (entry.name.startsWith('.')) continue;
-            await walkRecursive(fullPath);
-          } else if (entry.isFile()) {
-            await searchFileAt(fullPath);
-          }
+        if (entry.isDirectory()) {
+          // Skip hidden directories, except one the path itself names or is in
+          if (entry.name.startsWith('.')) continue;
+          await walkRecursive(fullPath);
+        } else if (entry.isFile()) {
+          await searchFileAt(fullPath);
         }
-      };
+      }
+    };
 
-      const start = path.join(baseDir, searchedOnDisk);
-      if (searchedOnDisk !== '' && (await fs.lstat(start)).isFile()) await searchFileAt(start);
-      else await walkRecursive(start);
-    } catch {
+    if (searchedOnDisk === '') {
+      await walkRecursive(baseDir);
+      return searchedOnDisk;
     }
+    const start = path.join(baseDir, searchedOnDisk);
+    const found = await look.startOf((rel) => fs.lstat(path.join(baseDir, rel)), searchedOnDisk, mayBeTold);
+    if (found === null) return searchedOnDisk;
+    if (found.isFile()) await searchFileAt(start);
+    else await walkRecursive(start);
     return searchedOnDisk;
   };
 
-  // Helper to search a blob of in-memory content (used for DB-backed stores
-  // where bytes come from doc_mount_documents rather than the filesystem).
+  // Helper to search a text: a document or an upload the database keeps, or what
+  // `searchFile` read.
   const searchContent = (
     rawContent: string,
     displayPath: string,
     mountPointName?: string,
-    makeUri?: (relPath: string) => string
+    makeUri?: (relPath: string) => string,
+    storePath: string = displayPath,
   ): void => {
     if (matches.length >= maxResults) return;
     // An item file's glyph SVG is never searched or shown (line for line).
-    const content = hideGlyphSvg(displayPath, rawContent);
+    const content = hideGlyphSvg(storePath, rawContent);
     const found = matches.length;
     if (input.normalize_diacritics !== false && !input.is_regex) {
       const normalizedMatches = findAllMatches(content, input.query, {
         caseSensitive: input.case_sensitive ?? false,
         normalizeDiacritics: true,
-        foldTypography: true, // see searchFile above
+        // A literal search is a search for the words, not for the file's
+        // punctuation: `Veyra-5's` finds `Veyra-5’s` (bug 109). The regex
+        // path is deliberately left alone — there the caller is spelling the
+        // pattern themselves.
+        foldTypography: true,
       });
       const lines = content.split('\n');
       for (const match of normalizedMatches) {
@@ -1172,7 +1148,7 @@ async function grepDocuments(
         searchPattern.lastIndex = 0;
       }
     }
-    if (matches.length > found) quoted.push({ mountPointId: searchedStoreId, relativePath: displayPath, text: content });
+    if (matches.length > found) quoted.push({ mountPointId: searchedStoreId, relativePath: storePath, text: content });
   };
 
   // Search document store mount points. Translate the reserved self-token to
@@ -1187,7 +1163,7 @@ async function grepDocuments(
     // character must not SEE the vaults or core files she would then be
     // refused (bug 153). Derived from the one helper the context builders use.
     const guardOwnVault = await actingCharacterIsOpaqueToVaults(context);
-    const unread: string[] = [];
+    const unreadStores: string[] = [];
     const mountPoints = await getAccessibleMountPoints({
       projectId: context.projectId,
       characterId: context.characterId,
@@ -1195,13 +1171,13 @@ async function grepDocuments(
       guardOwnVault,
       mountPool: context.mountPool,
       operatorOverride: context.operatorOverride,
-    }, unread);
+    }, unreadStores);
 
     // The one store the filter means, if any (`matchStoreRef`: its name, its
     // id, or a name it used to carry). A filter that names none lists nothing.
     const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
     // One that could not be read may be the store the filter means, unless that was found.
-    if (!filteredStore) unreadStores = unread;
+    if (!filteredStore) unread.storesNotRead(unreadStores);
     for (const mp of mountPoints) {
       if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
@@ -1236,22 +1212,37 @@ async function grepDocuments(
         }
         continue;
       }
-      const searchedOnDisk = await walkAndSearch(mp.basePath, '', mp.name, makeUri,
+      const look = await unread.lookAtStore(mp, filteredStore !== null);
+      if (look === null) continue;
+      // By its row and the rules alone: a file that cannot be looked at cannot be asked.
+      const mayBeTold: MayBeTold = (rel, kind) =>
+        !isHiddenFromCharacterCaller(rel, context) && !isOwnVaultCore(rel, kind) && !(kind === 'file' && isClosed(rel));
+      const searchedOnDisk = await walkAndSearch(mp.basePath, '', look, mayBeTold, mp.name, makeUri,
         async (rel) => isBlocked(rel) || isClosedOnDisk(rel));
-      if (searchedOnDisk === null || matches.length >= maxResults) continue;
+      if (!(await look.wasThere()) || searchedOnDisk === null || matches.length >= maxResults) continue;
       // Then the uploads the store keeps in the database, which no walk meets.
       const uploads = (await heldUploadsFor(mp, (rel, kind) =>
         isHiddenFromCharacterCaller(rel, context) || (kind === 'file' ? isBlocked(rel) : isOwnVaultCore(rel, kind))
       )).filter(({ link, place }) => {
-        const within = pathWithin(link.relativePath, searchedOnDisk) ?? pathWithin(place.relativePath, searchedOnDisk);
+        const within = pathWithin(link.relativePath, searchedOnDisk) ?? (place && pathWithin(place.relativePath, searchedOnDisk));
         // The walk enters no hidden folder below the place it starts at.
         return within !== null && !foldersAlong(within).some((dir) => path.posix.basename(dir).startsWith('.'));
       });
       if (uploads.length === 0) continue;
       const texts = new Map((await listDatabaseBlobTexts(mp.id)).map((blob) => [blob.relativePath, blob.content]));
-      for (const { link } of uploads) {
+      for (const { link, trouble } of uploads) {
         if (matches.length >= maxResults) break;
-        const text = texts.get(link.relativePath) ?? await ownTextOfUpload(mp.id, link.relativePath);
+        if (trouble) {
+          look.note(link.relativePath, trouble.reason, trouble.error, trouble.placeKnown || !isCharacterCaller(context));
+          continue;
+        }
+        let text: string | null;
+        try {
+          text = texts.get(link.relativePath) ?? await ownTextOfUpload(mp.id, link.relativePath);
+        } catch (error) {
+          look.note(link.relativePath, 'file-unreadable', error, true);
+          continue;
+        }
         if (text !== null) searchContent(text, link.relativePath, mp.name, makeUri);
       }
     }
@@ -1265,7 +1256,6 @@ async function grepDocuments(
   // directory would either duplicate matches or, post-migration, search a
   // stale snapshot. We only walk the legacy fs for projects that haven't
   // been migrated to a database-backed official store yet.
-  let projectStoreUnread = false;
   if (!input.mount_point && context.projectId) {
     // Only a project that names no official store has a legacy directory to
     // search; one whose store is missing has nothing here (#425).
@@ -1277,7 +1267,7 @@ async function grepDocuments(
     } catch (error) {
       // The other stores have been searched; the answer says what is missing.
       if (!isUnreadableError(error)) throw error;
-      projectStoreUnread = true;
+      unread.projectStoreNotRead();
       logger.warn('doc_grep: the project\'s store could not be looked up; answering with the others', {
         projectId: context.projectId, error: getErrorMessage(error),
       });
@@ -1289,12 +1279,7 @@ async function grepDocuments(
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
       searchedStoreId = undefined;
-      try {
-        await fs.access(projectDir);
-        await walkAndSearch(projectDir, '[project]');
-      } catch {
-        // Project dir doesn't exist, skip
-      }
+      await walkAndSearch(projectDir, '[project]', unread.lookAtProjectFiles(), (rel) => !isHiddenFromCharacterCaller(rel, context));
     }
   }
 
@@ -1307,18 +1292,20 @@ async function grepDocuments(
   }
   await noteFileText(quoted.filter((file) => !isHiddenFromCharacterCaller(file.relativePath, context)), 'doc_grep');
 
+  const unreadPlaces = unread.result();
   const result: DocGrepOutput = {
     matches,
     total_matches: matches.length,
+    ...(unreadPlaces ? { unread: unreadPlaces } : {}),
   };
 
   // Format for LLM
-  const unreadNote = unreadNoteOf(unreadStores, projectStoreUnread);
+  const unreadNote = unread.note();
   if (matches.length === 0) {
     return {
       success: true,
       result,
-      formattedText: `No matches found for "${input.query}"${unreadNote}`,
+      formattedText: `No matches found for "${input.query}"${unreadPlaces ? ' in what could be read.' : ''}${unreadNote}`,
     };
   }
 
@@ -1386,7 +1373,7 @@ async function listFiles(
   const uriResolver = await buildDocStoreUriResolver();
 
   const files: DocFileInfo[] = [];
-  let unreadStores: string[] = [];
+  const unread = new UnreadPlaces('doc_list_files', 'listed');
   const recursive = input.recursive !== false;
 
   // `pattern` is a real glob over the store-relative path (bug 261): a bare
@@ -1394,22 +1381,30 @@ async function listFiles(
   // spans folders, the root included.
   const matchesPattern = input.pattern ? compilePathGlob(input.pattern) : null;
 
+  /** Whether the answer has a place for this path: OS clutter never, automatic images when they are asked for. */
+  const isWanted = (relativePath: string): boolean =>
+    !isOsCruftName(path.posix.basename(relativePath)) && (!!input.includeAutomaticImages || !isAutomaticImagePath(relativePath));
+
   /** The folder as the disk spells it, where `onDisk` is that folder and not one a link leads to. */
   const folderSpelledBy = (onDisk: string): string =>
     folder && foldDiskPath(onDisk) !== foldDiskPath(folder) ? folder : onDisk;
 
-  // Walk directory and collect file info. `isBlocked` drops files hidden from
+  // Walk directory and collect file info. `readRule` drops files hidden from
   // characters by character_read:false (keyed by mount-relative path). Answers
-  // false when the folder asked for is a link that goes round in a circle, so
-  // this place has nothing to list and the others still do.
+  // false when the folder asked for is a link that goes round in a circle, or
+  // the disk does not say where it leads, so this place has nothing to list and
+  // the others still do. What cannot be read is noted in `look`.
   const collectFiles = async (
     baseDir: string,
+    look: DiskLook,
     scope: DocFileInfo['scope'],
     mountPointName?: string,
     makeUri?: (relPath: string) => string,
-    isBlocked?: (relativePath: string) => Promise<boolean>,
+    readRule?: CharacterReadRule,
     isHiddenEntry?: (relativePath: string, kind: 'file' | 'folder') => boolean
   ): Promise<boolean> => {
+    const mayBeTold: MayBeTold = (rel, kind) =>
+      !isHiddenFromCharacterCaller(rel, context) && !isHiddenEntry?.(rel, kind) && !(kind === 'file' && readRule?.isClosed(rel));
     // The walk starts at the base or at the folder inside it — placed there by
     // the containment rule, symlinks resolved, never by joining the two.
     let startDir = baseDir;
@@ -1427,10 +1422,12 @@ async function listFiles(
           logger.warn('doc_list_files: a folder to list is a link that goes round in a circle', {
             scope, mountPoint: mountPointName, folder,
           });
-          if (!input.mount_point) return false;
-          throw linkLoopRefusal(folder, mountPointName, 'listed');
+          if (input.mount_point) throw linkLoopRefusal(folder, mountPointName, 'listed');
         }
-        if (!isPathOutsideBaseError(error)) throw error;
+        if (!isPathOutsideBaseError(error)) {
+          look.note(folder, isLinkLoop(error) ? 'links-in-a-circle' : 'folder-unreadable', error, mayBeToldOfEither(mayBeTold, folder));
+          return false;
+        }
         logger.warn('doc_list_files: refused a folder outside its base directory', {
           scope,
           mountPoint: mountPointName,
@@ -1448,58 +1445,54 @@ async function listFiles(
       const onDisk = path.join(startOnDisk, path.relative(startDir, fullPath));
       for (const p of new Set([path.relative(baseDir, fullPath), onDisk])) {
         if (isHiddenFromCharacterCaller(p, context) || isHiddenEntry?.(p, kind)) return true;
-        if (kind === 'file' && await isBlocked?.(p)) return true;
+        if (kind === 'file' && await readRule?.isClosedOnDisk(p)) return true;
       }
       return false;
     };
 
-    try {
-      const walkRecursive = async (dir: string): Promise<void> => {
-        const entries = await fs.readdir(dir, { withFileTypes: true });
-        for (const entry of entries) {
-          const fullPath = path.join(dir, entry.name);
-          const relativePath = path.relative(baseDir, fullPath);
+    const walkRecursive = async (dir: string, mayBeTold: boolean): Promise<void> => {
+      for (const entry of await look.entriesOf(fs.readdir(dir, { withFileTypes: true }), path.relative(baseDir, dir), mayBeTold)) {
+        const fullPath = path.join(dir, entry.name);
+        const relativePath = path.relative(baseDir, fullPath);
 
-          if (entry.isDirectory()) {
-            if (entry.name.startsWith('.')) continue; // Skip hidden dirs
-            if (await isLeftOut(fullPath, 'folder')) continue;
-            // Add folder entry
+        if (entry.isDirectory()) {
+          if (entry.name.startsWith('.')) continue; // Skip hidden dirs
+          if (await isLeftOut(fullPath, 'folder')) continue;
+          // Add folder entry
+          files.push({
+            path: relativePath,
+            mount_point: mountPointName,
+            uri: makeUri?.(relativePath),
+            scope,
+            size: 0,
+            modified: 0,
+            kind: 'folder',
+          });
+          if (recursive) await walkRecursive(fullPath, true);
+        } else if (entry.isFile()) {
+          if (matchesPattern && !matchesPattern(relativePath)) continue;
+          if (await isLeftOut(fullPath, 'file')) continue;
+
+          try {
+            const stat = await fs.stat(fullPath);
             files.push({
               path: relativePath,
               mount_point: mountPointName,
               uri: makeUri?.(relativePath),
               scope,
-              size: 0,
-              modified: 0,
-              kind: 'folder',
+              size: stat.size,
+              modified: stat.mtime.getTime(),
+              kind: 'file',
             });
-            if (recursive) await walkRecursive(fullPath);
-          } else if (entry.isFile()) {
-            if (matchesPattern && !matchesPattern(relativePath)) continue;
-            if (await isLeftOut(fullPath, 'file')) continue;
-
-            try {
-              const stat = await fs.stat(fullPath);
-              files.push({
-                path: relativePath,
-                mount_point: mountPointName,
-                uri: makeUri?.(relativePath),
-                scope,
-                size: stat.size,
-                modified: stat.mtime.getTime(),
-                kind: 'file',
-              });
-            } catch {
-              // Skip files we can't stat
-            }
+          } catch (error) {
+            look.note(relativePath, 'file-unreadable', error, isWanted(relativePath));
           }
         }
-      };
+      }
+    };
 
-      await walkRecursive(startDir);
-    } catch {
-      // Directory doesn't exist or can't be read
-    }
+    if (startOnDisk !== '' && await look.startOf((rel) => fs.lstat(path.join(baseDir, rel)), startOnDisk, mayBeTold) === null) return true;
+    await walkRecursive(startDir, !(await isLeftOut(startDir, 'folder')));
     return true;
   };
 
@@ -1509,6 +1502,7 @@ async function listFiles(
   // upload has is listed too, or nothing would lead to it; one on disk has been.
   const collectHeldUploads = async (
     store: Pick<OfficialProjectMount, 'id' | 'name' | 'mountType' | 'basePath'>,
+    look: DiskLook,
     scope: DocFileInfo['scope'],
     makeUri: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean,
@@ -1532,7 +1526,7 @@ async function listFiles(
     };
 
     const foldersSeen = new Set<string>();
-    for (const { link } of uploads) {
+    for (const { link, trouble } of uploads) {
       const at = inFolder(link.relativePath);
       if (at === null) continue;
       const { shownIn, below } = at;
@@ -1540,6 +1534,12 @@ async function listFiles(
       const foldersBelow = foldersAlong(below);
       if (foldersBelow.some((dir) => path.posix.basename(dir).startsWith('.'))) continue;
       const relativePath = shownAs(below);
+      if (trouble) {
+        if ((!recursive && foldersBelow.length > 0) || (matchesPattern && !matchesPattern(relativePath))) continue;
+        const told = isWanted(relativePath) && (trouble.placeKnown || !isCharacterCaller(context));
+        look.note(relativePath, trouble.reason, trouble.error, told);
+        continue;
+      }
 
       for (const [depth, dir] of foldersBelow.entries()) {
         if (!recursive && depth > 0) break;
@@ -1549,8 +1549,14 @@ async function listFiles(
         if (isLeftOut(folderPath, 'folder')) continue;
         const ownNames = link.relativePath.split('/');
         const ownPath = ownNames.slice(0, ownNames.length - foldersBelow.length + depth).join('/');
-        const onDisk = await resolveInside(store.basePath, ownPath, { realpath: true }).catch(() => null);
-        if (onDisk === null || (await fs.stat(onDisk).then(() => true, () => false))) continue;
+        try {
+          // One on disk has been listed by the walk.
+          if (!(await isAbsentOnDisk(await resolveInside(store.basePath, ownPath, { realpath: true })))) continue;
+        } catch (error) {
+          // The place of the upload itself was looked at, so this is its folder's own failure.
+          look.note(folderPath, 'folder-unreadable', error, true);
+          continue;
+        }
         files.push({
           path: folderPath, mount_point: store.name, uri: makeUri(folderPath), scope, size: 0, modified: 0, kind: 'folder',
         });
@@ -1592,7 +1598,7 @@ async function listFiles(
     // See doc_grep: the listing must not advertise what resolution will refuse
     // (bug 153).
     const guardOwnVault = await actingCharacterIsOpaqueToVaults(context);
-    const unread: string[] = [];
+    const unreadStores: string[] = [];
     const mountPoints = await getAccessibleMountPoints({
       projectId: context.projectId,
       characterId: context.characterId,
@@ -1600,12 +1606,12 @@ async function listFiles(
       guardOwnVault,
       mountPool: context.mountPool,
       operatorOverride: context.operatorOverride,
-    }, unread);
+    }, unreadStores);
     // The one store the filter means, if any (`matchStoreRef`: its name, its
     // id, or a name it used to carry). A filter that names none lists nothing.
     const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
     // One that could not be read may be the store the filter means, unless that was found.
-    if (!filteredStore) unreadStores = unread;
+    if (!filteredStore) unread.storesNotRead(unreadStores);
     for (const mp of mountPoints) {
       if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
@@ -1616,7 +1622,8 @@ async function listFiles(
       }
       const mpScope = groupMountIds.has(mp.id) ? 'group' : 'document_store';
       // Hide character_read:false documents from characters (operator unaffected).
-      const { isClosed, isClosedOnDisk } = await characterReadRuleFor(mp.id, context);
+      const readRule = await characterReadRuleFor(mp.id, context);
+      const { isClosed } = readRule;
       // The core of an opaque character's own vault: root files, core folders
       // and their contents are left out of the listing entirely.
       const isOwnVaultCore = ownVaultEntryFilter(mp);
@@ -1647,8 +1654,11 @@ async function listFiles(
         }
         continue;
       }
-      if (!(await collectFiles(mp.basePath, mpScope, mp.name, makeUri, isClosedOnDisk, isOwnVaultCore))) continue;
-      await collectHeldUploads(mp, mpScope, makeUri, isClosed, isOwnVaultCore);
+      const look = await unread.lookAtStore(mp, filteredStore !== null);
+      if (look === null) continue;
+      const listed = await collectFiles(mp.basePath, look, mpScope, mp.name, makeUri, readRule, isOwnVaultCore);
+      if (!(await look.wasThere()) || !listed) continue;
+      await collectHeldUploads(mp, look, mpScope, makeUri, isClosed, isOwnVaultCore);
     }
   }
 
@@ -1658,7 +1668,8 @@ async function listFiles(
   // scope has already emitted the store in the document-store branch above.
   const listScopeStore = async (mount: OfficialProjectMount, scope: 'project' | 'general'): Promise<void> => {
     const makeScopeUri = (relPath: string) => uriResolver.uriForScope(scope, relPath);
-    const { isClosed, isClosedOnDisk } = await characterReadRuleFor(mount.id, context);
+    const readRule = await characterReadRuleFor(mount.id, context);
+    const { isClosed } = readRule;
     logger.debug('doc_list_files: listing a store under its scope', { scope, mountPointId: mount.id, folder: folder ?? '' });
     if (mount.mountType === 'database') {
       const dbEntries = await listDatabaseFiles(mount.id, { folder, recursive });
@@ -1675,9 +1686,12 @@ async function listFiles(
           kind: entry.kind as 'file' | 'folder' | undefined,
         });
       }
-    } else if (mount.basePath) {
-      if (!(await collectFiles(mount.basePath, scope, mount.name, makeScopeUri, isClosedOnDisk))) return;
-      await collectHeldUploads(mount, scope, makeScopeUri, isClosed);
+    } else {
+      const look = await unread.lookAtStore(mount, true);
+      if (look === null) return;
+      const listed = await collectFiles(mount.basePath, look, scope, mount.name, makeScopeUri, readRule);
+      if (!(await look.wasThere()) || !listed) return;
+      await collectHeldUploads(mount, look, scope, makeScopeUri, isClosed);
     }
   };
 
@@ -1690,7 +1704,6 @@ async function listFiles(
   // entries the document-store branch already emitted — we route through
   // the official mount when one exists.
   // Roster-gated: a character off the project roster lists no project files.
-  let projectStoreUnread = false;
   if (shouldIncludeProject && context.projectId) {
     let projectStore: Awaited<ReturnType<typeof resolveProjectStore>> | null = null;
     try {
@@ -1701,7 +1714,7 @@ async function listFiles(
       // Asked for by its scope, it is the answer. Otherwise the other stores
       // have been listed, and one named by `mount_point` needs nothing of it.
       if (input.scope === 'project' || !isUnreadableError(error)) throw error;
-      projectStoreUnread = !input.mount_point;
+      if (!input.mount_point) unread.projectStoreNotRead();
       logger.warn('doc_list_files: the project\'s store could not be looked up; listing the others', {
         projectId: context.projectId, mountPoint: input.mount_point, error: getErrorMessage(error),
       });
@@ -1729,7 +1742,7 @@ async function listFiles(
       });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
-      await collectFiles(projectDir, 'project', undefined, (relPath) =>
+      await collectFiles(projectDir, unread.lookAtProjectFiles(), 'project', undefined, (relPath) =>
         uriResolver.uriForScope('project', relPath)
       );
     }
@@ -1748,22 +1761,15 @@ async function listFiles(
     if (isHiddenFromCharacterCaller(entry.path, context)) {
       return false;
     }
-    const segments = entry.path.split('/');
-    const basename = segments[segments.length - 1] ?? '';
-    if (isOsCruftName(basename)) {
-      return false;
-    }
-    if (!input.includeAutomaticImages && isAutomaticImagePath(entry.path)) {
-      return false;
-    }
-    return true;
+    return isWanted(entry.path);
   });
 
-  const unreadNote = unreadNoteOf(unreadStores, projectStoreUnread);
+  const unreadNote = unread.note();
+  const unreadPlaces = unread.result();
   const result: DocListFilesOutput = {
     files: filteredFiles,
     total: filteredFiles.length,
-    ...(unreadNote ? { incomplete: true as const } : {}),
+    ...(unreadPlaces ? { incomplete: true as const, unread: unreadPlaces } : {}),
   };
 
   // Format for LLM
@@ -1771,7 +1777,7 @@ async function listFiles(
     return {
       success: true,
       result,
-      formattedText: `No files found.${unreadNote}`,
+      formattedText: `No files found${unreadPlaces ? ' in what could be read' : ''}.${unreadNote}`,
     };
   }
 

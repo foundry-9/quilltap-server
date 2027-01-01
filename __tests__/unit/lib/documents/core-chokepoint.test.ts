@@ -72,6 +72,46 @@ describe('document core chokepoint', () => {
     expect(offenders).toEqual([])
   })
 
+  /**
+   * A listing or a search that catches a failure and does nothing says that nothing
+   * is there (L191, L192). Caught without a name is no better: nobody can tell
+   * "gone" from "could not be read".
+   */
+  const swallowedFailures = (rel: string, text: string): string[] => {
+    const source = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true)
+    const found: string[] = []
+    const visit = (node: ts.Node): void => {
+      const isEmptyCatch = ts.isCatchClause(node) && node.block.statements.length === 0
+      const handler = ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'catch'
+        ? node.arguments[0] : undefined
+      const ignoresItsError = handler !== undefined && (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) && handler.parameters.length === 0
+      if (isEmptyCatch || ignoresItsError) found.push(`${rel}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`)
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return found
+  }
+  const WALKS = ['lib/tools/handlers/doc-edit/text-handlers.ts', 'lib/tools/handlers/doc-edit/unread-places.ts']
+
+  it('a listing and a search swallow no failure', () => {
+    const files = scan(WALKS)
+    expect(files.map(({ rel }) => rel).sort()).toEqual(WALKS)
+    expect(files.flatMap(({ rel, text }) => swallowedFailures(rel, text))).toEqual([])
+    // A folder is read only through `entriesOf`, which says what it could not read.
+    const readings = files.flatMap(({ text }) => code(text).match(/.{0,15}\breaddir\b/g) ?? [])
+    expect(readings.length).toBeGreaterThan(0)
+    expect(readings.filter((reading) => !reading.endsWith('entriesOf(fs.readdir'))).toEqual([])
+  })
+
+  it('and would see one that does', () => {
+    const swallows = (text: string) => swallowedFailures('sample.ts', text)
+    expect(swallows('try { await walk() } catch {\n  // Directory does not exist\n}')).toEqual(['sample.ts:1'])
+    expect(swallows('try { await walk() } catch (error) {}')).toEqual(['sample.ts:1'])
+    expect(swallows('const at = await place().catch(() => null)')).toEqual(['sample.ts:1'])
+    expect(swallows('try { await walk() } catch (error) { look.note(at, error) }')).toEqual([])
+    expect(swallows('await place().catch((error) => { throw error })')).toEqual([])
+  })
+
   it('the core itself never touches the filesystem; disk goes through the doc-edit backend', () => {
     const files = scan(['lib/documents/core'])
     expect(files.length).toBeGreaterThan(0)

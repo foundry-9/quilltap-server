@@ -6,6 +6,7 @@
 
 import type { ToolEffectSpec } from './effect-types';
 import { z } from 'zod';
+import type { UnreadPlace } from '@/lib/mount-index/unread-stores';
 import { zodToOpenAISchema } from './zod-to-openai-schema';
 import { llmNumber, zeroAsLeftOut } from './llm-number';
 
@@ -99,6 +100,8 @@ export interface DocGrepMatch {
 export interface DocGrepOutput {
   matches: DocGrepMatch[];
   total_matches: number;
+  /** What could not be read, so matches may be missing here. Left out when everything was read. */
+  unread?: UnreadPlace[];
 }
 
 /** What this tool does to the world: reads, changes nothing. */

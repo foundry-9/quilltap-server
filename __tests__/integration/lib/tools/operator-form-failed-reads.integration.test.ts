@@ -9,6 +9,10 @@ jest.unmock('@/lib/embedding/vector-store');
 jest.unmock('@/lib/file-storage/character-vault-bridge');
 
 import '../../../helpers/real-instance-mocks';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { sqliteError } from '../../../helpers/sqlite-fault';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -121,6 +125,35 @@ it('offers what is there when the reads are good', async () => {
   expect((await form('doc_read_file')).mount_point!.unreadNote).toBeUndefined();
   expect((await form('whisper')).target).toMatchObject({ allowCustom: false, options: [{ value: 'Peregrine' }] });
   expect((await form('edit_memory')).about_character_id!.options).toHaveLength(2);
+});
+
+describe('a store in a folder that cannot be read', () => {
+  const NAME = 'Lamp Shelf';
+  let root: string;
+  let unlink: () => Promise<unknown>;
+  beforeAll(async () => {
+    root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'operator-form-shelf-')));
+    const shelf = await repos().docMountPoints.create({
+      name: NAME, basePath: path.join(root, 'shelf'), mountType: 'filesystem', storeType: 'documents',
+      includePatterns: [], excludePatterns: [], enabled: true,
+      lastScannedAt: null, scanStatus: 'idle', lastScanError: null, conversionStatus: 'idle', conversionError: null,
+      fileCount: 0, chunkCount: 0, totalSizeBytes: 0,
+    } as never);
+    const projectId = (await repos().chats.findById(chatId))!.projectId!;
+    await repos().projectDocMountLinks.link(projectId, shelf.id);
+    unlink = () => repos().projectDocMountLinks.unlink(projectId, shelf.id);
+  });
+  afterAll(async () => {
+    await unlink();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('is not said to hold nothing when it is the one chosen', async () => {
+    const choose = async () => (await form('doc_read_file', { scope: 'document_store', mount_point: NAME })).path;
+    expect(await choose()).toMatchObject({ options: [], emptyNote: expect.stringMatching(/could be read/) });
+    await fs.mkdir(path.join(root, 'shelf'));
+    expect(await choose()).toMatchObject({ options: [], emptyNote: expect.stringMatching(/holds no files yet/) });
+  });
 });
 
 describe('one store of several that is damaged', () => {
