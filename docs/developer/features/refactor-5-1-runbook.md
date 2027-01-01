@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 209 of 552 rows have landed; the last is S7.P8 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 210 of 552 rows have landed; the last is S7.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -231,7 +231,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P4 | Pausing a room |  | B |  | L121 (#1567), L142 (#1568), L149 (#1569), L153 (#1570) | 2026-12-31 |
 | S7.P5 | A room's turn that is still working counts |  | B W |  | L119 (#1577) | 2026-12-31 |
 | S7.P6 | Seats, small fixes |  | B |  | #1342 (L127), #1343 (L133), #1344 (L146), #1345 (L147) | 2026-12-29 |
-| S7.P7 | Who a Staff line is for |  | B W |  | L117, L131, L132 | |
+| S7.P7 | Who a Staff line is for |  | B W |  | L117 (#1622), L131 (#1623), L132 (#1624) | 2027-01-01 |
 | S7.P8 | Two people with one name, two projects |  | B |  | L141 (#1619), L145 (#1620) | 2027-01-01 |
 | S7.P9 | After a round, after a reply |  | B |  | L118, L154 | |
 | S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
@@ -1131,3 +1131,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S12.P3 landed with no rework. The door all five tool loops share asks the turn's stop, the run's stop and its caller's signal before each call, a parallel step included. Decided during the run: a call left unrun by the caller's own signal has a sentence of its own; a salvaged answer names its cause (the turn budget, the output limit, or an empty reply); the stop travels through Carina as a new error kind, and `ask_carina` tells the calling model so; the Salon and the help chat do not file a final answer when a Stop left calls beside it unrun. What it left is #1615.
 - 2027-01-01 — S10.P6 landed after one rework round. Decided during the run: a store asked for by name whose folder is away, or cannot be listed, is a failure, and among several stores it is named as unread while the others answer; a store that is away shows none of the uploads it keeps in the database; whether a character may be told of an unread place goes by the index row and the hiding rules, never by a second look at the failing disk; below a folder that may not be entered the answer names that folder; the store's folder is asked for once more after a walk in which anything failed. Run Tool's file list had the same fault and is fixed with it. What it left is #1618.
 - 2027-01-01 — S7.P8 landed with no rework. One door, `findReceivingSeat` (`lib/characters/outward/receiving-seat.ts`), answers who a hand-over by name means for `inventory_give`, the inventory-give route and `wardrobe_create`. Decided during the run: an archived character is left out when another goes by the name, as the giver is; one character on two seats is not two people; `wardrobe_create` takes a character id, which Run Tool sends when two share a name; `whisper` leaves the caller out the same way; remove-chat answers 409 also for a chat in no project. What it left is #1621.
+- 2027-01-01 — S7.P7 landed with no rework. Decided during the run: the audience of an announcement is named only when an announcing character is given, so posting an announcement and sending an Inform no longer read names they do not use; the operator's part in a whisper is judged by the single user's id; the sweep of an untargeted row of the kind is in `sweepPriorWhispers` itself; a private custom tool run or its error with no seat behind it goes to the operator alone, as Carina's answer does. Rows stored before the change stay as they were. What it left is #1625.

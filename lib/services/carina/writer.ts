@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withClosedFileMark } from '@/lib/process/closed-file-text';
+import { seatsOrOperator } from '@/lib/schemas/chat.types';
 import type { MessageEvent } from '@/lib/schemas/types';
 
 export interface PostCarinaResponseParams {
@@ -31,7 +32,7 @@ export interface PostCarinaResponseParams {
   participantId: string | null;
   /** True when the original query used `?` (whisper to the asker only). */
   whisper: boolean;
-  /** Participant id of the asker — the whisper target when `whisper` is true. */
+  /** Participant id of the asker — the whisper target when `whisper` is true; with none, the operator is. */
   askerParticipantId: string | null;
 }
 
@@ -49,8 +50,7 @@ export async function postCarinaResponse(
     const messageId = randomUUID();
     const now = new Date().toISOString();
 
-    const targetParticipantIds =
-      params.whisper && params.askerParticipantId ? [params.askerParticipantId] : null;
+    const targetParticipantIds = params.whisper ? seatsOrOperator([params.askerParticipantId]) : null;
 
     // Marked here and not only by the write: the asker's turn goes on with this object.
     const message: MessageEvent = withClosedFileMark({
@@ -78,6 +78,7 @@ export async function postCarinaResponse(
       messageId,
       answererId: params.answererId,
       whispered: Boolean(targetParticipantIds),
+      toOperatorAlone: params.whisper && !params.askerParticipantId,
     });
 
     return message;

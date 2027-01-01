@@ -14,6 +14,7 @@ import { sweepPriorWhispers } from '@/lib/chat/whisper-sweep'
 import { isInWhisperScope } from '@/lib/schemas/chat.types'
 import { createTurnTranscript, minutesSinceLastHostTimestamp } from '@/lib/chat/context/turn-transcript'
 import { getRepositories } from '@/lib/repositories/factory'
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import type { ChatEvent } from '@/lib/schemas/types'
 
 const mockedGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
@@ -66,6 +67,25 @@ describe('sweepPriorWhispers', () => {
     expect(removed).toBe(1)
     expect(chats.getMessages).toHaveBeenCalledWith('chat')
     expect(chats.deleteMessagesByIds).toHaveBeenCalledWith('chat', ['old-p1'])
+  })
+
+  it('takes an untargeted whisper of the kind too, left from when the recipient had the chat alone', async () => {
+    const repos = useFakeRepositories({
+      chats: {
+        getMessages: async () => [whisper('public', 'consolidated', null), ...events],
+        deleteMessagesByIds: async (_chat, ids) => ids.length,
+      },
+    })
+
+    await sweepPriorWhispers({
+      chatId: 'chat',
+      keepId: 'new-p1',
+      targetParticipantId: 'p1',
+      isSameKind: m => m.systemKind !== 'relevant-conversations',
+      logTag: '[Test]',
+    })
+
+    expect(repos.mocks.chats.deleteMessagesByIds).toHaveBeenCalledWith('chat', ['public', 'old-p1'])
   })
 
   it('swallows a failure', async () => {

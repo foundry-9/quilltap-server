@@ -24,7 +24,7 @@ Public answers (`@Name:`) appear in the chat for everyone to see:
 @Archivist: What were the main clauses of the Treaty of Westphalia?
 ```
 
-Private answers (`@Name?`) are whispered to you alone. Other characters in the chat do not see them:
+Private answers (`@Name?`) are whispered to you alone, also when you play no character in the chat. Other characters in the chat do not see them:
 
 ```
 @Archivist? What were the main clauses of the Treaty of Westphalia?
@@ -142,7 +142,7 @@ See [Brahma Console](brahma-console.md) for more.
 
 ## If something goes wrong
 
-When a Carina question fails, a system message from Prospero (the part of Quilltap that runs tools and turns) appears in the chat. A public question gets a public message. A private question gets a private one.
+When a Carina question fails, a system message from Prospero (the part of Quilltap that runs tools and turns) appears in the chat. A public question gets a public message. A private question gets a private one, which only the asker and you can see.
 
 **"Prospero regrets to inform you that no answerer by that name is currently on duty."** There is no character by that name, or the line is closed because neither you nor the character is an answerer, or (for `@Brahma`) the asker is not allowed. Check the spelling, then turn on **Can answer @-queries (Carina)** for the character. (If a character called the `ask_carina` tool, it sees the plainer text "No answerer by that name is on duty.")
 

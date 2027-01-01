@@ -115,7 +115,8 @@ export interface RunCarinaQueryOptions {
   /**
    * Participant id of the asker — the user's participant for `@Name?` markup, or
    * the calling character's participant for `ask_carina`. Used as the whisper
-   * target. null when no participant context is available (answer goes public).
+   * target. null when nobody asked from a seat (a private answer then goes to
+   * the operator alone).
    */
   askerParticipantId: string | null;
   /**

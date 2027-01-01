@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { ToastService } from '../../ui/toast.service';
 import { clearBody } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
@@ -240,6 +241,18 @@ describe('who sees what', () => {
     session.impersonatingParticipantIds.set([]);
     expect(shown()).toEqual(['m-1']);
     expect(overheard()).toEqual(['m-2']);
+  });
+
+  it('shows an operator who plays nobody the private answer to their own question', async () => {
+    new SalonServer(
+      [
+        message('m-1', 'ASSISTANT', 'In 1648.', { participantId: null, systemSender: 'carina', systemKind: 'carina-response', targetParticipantIds: [SINGLE_USER_ID] }),
+        message('m-2', 'ASSISTANT', 'Ask the miller.', { participantId: null, systemSender: 'carina', systemKind: 'carina-response', targetParticipantIds: ['seat-inez'] }),
+      ],
+      { participants: [seat('seat-percival', 'Percival Quoin'), seat('seat-inez', 'Inez Marrow')] },
+    );
+    const { session } = await openSalon(BareSalon);
+    expect(session.renderMessages().map((m) => m.id)).toEqual(['m-1']);
   });
 
   it('knows a chat where the operator plays nobody', async () => {

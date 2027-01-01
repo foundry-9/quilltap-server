@@ -1,3 +1,4 @@
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Message } from './types'
 
 type SystemSender = NonNullable<Message['systemSender']>
@@ -131,6 +132,8 @@ interface WhisperAudience extends OperatorSeats {
  * - A line they typed (`role: 'USER'`, filed under whichever seat they spoke
  *   from) is theirs for good, also after a taken-over seat is released (#881).
  * - Anything from or to a seat they own is theirs.
+ * - So is anything addressed to their own id, which is no seat's: a private row
+ *   with no seat to receive it (`seatsOrOperator`).
  * - A character's whisper from or to a seat they have taken over is theirs
  *   while they hold it. Staff whispers to that seat are not: the seat was the
  *   model's until now, and its whole backlog of recall whispers would appear.
@@ -140,6 +143,7 @@ export function isOperatorPartyToWhisper(
   { userParticipantIds, takenOverParticipantIds }: OperatorSeats,
 ): boolean {
   if (msg.role === 'USER' && !msg.systemSender) return true
+  if (msg.targetParticipantIds?.includes(SINGLE_USER_ID)) return true
 
   const isPartyThrough = (seats: ReadonlySet<string>): boolean =>
     (!!msg.participantId && seats.has(msg.participantId)) ||

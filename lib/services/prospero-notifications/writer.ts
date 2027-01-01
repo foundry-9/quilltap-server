@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { resolveGroupMountPointIdsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
 import { formatDocStoreUri, formatScopedUri, formatSelfUri } from '@/lib/doc-edit/qtap-uri';
+import { seatsOrOperator } from '@/lib/schemas/chat.types';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 import { drainWindowSkips, type WindowSkip } from '@/lib/llm/window-skips';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -780,7 +781,7 @@ export interface ProsperoCarinaErrorAnnouncement {
   detail?: string | null;
   /** True when the original query was a `@Name?` whisper. */
   whisper: boolean;
-  /** Participant id of the asker — the whisper target when `whisper` is true. */
+  /** Participant id of the asker — the whisper target when `whisper` is true; with none, the operator is. */
   askerParticipantId?: string | null;
 }
 
@@ -789,7 +790,7 @@ export async function postProsperoCarinaError(
 ): Promise<MessageEvent | null> {
   const content = buildCarinaErrorContent(params.kind, params.characterName ?? null, params.detail);
   const opaqueContent = buildCarinaErrorOpaqueContent(params.kind, params.characterName ?? null, params.detail);
-  const targets = params.whisper && params.askerParticipantId ? [params.askerParticipantId] : null;
+  const targets = params.whisper ? seatsOrOperator([params.askerParticipantId]) : null;
   return postProsperoMessage(params.chatId, content, opaqueContent, 'carina-error', targets);
 }
 
@@ -817,7 +818,7 @@ export interface ProsperoCustomToolErrorAnnouncement {
   reason: string;
   /** True when the run was private — the failure is whispered to the caller alone. */
   whisper: boolean;
-  /** Participant id of the caller — the whisper target when `whisper` is true. */
+  /** Participant id of the caller — the whisper target when `whisper` is true; with none, the operator is. */
   callerParticipantId?: string | null;
 }
 
@@ -827,7 +828,7 @@ export async function postProsperoCustomToolError(
   const reason = params.reason.trim().replace(/[.\s]+$/, '') || 'the table would not deal';
   const content = buildCustomToolErrorContent(params.toolName, reason);
   const opaqueContent = buildCustomToolErrorOpaqueContent(params.toolName, reason);
-  const targets = params.whisper && params.callerParticipantId ? [params.callerParticipantId] : null;
+  const targets = params.whisper ? seatsOrOperator([params.callerParticipantId]) : null;
 
   return postProsperoMessage(params.chatId, content, opaqueContent, 'custom-tool-error', targets);
 }

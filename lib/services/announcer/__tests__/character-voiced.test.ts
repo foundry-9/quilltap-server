@@ -7,10 +7,6 @@
  * guard on that refactor: the composed messages must not drift.
  */
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(),
-}))
-
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
   executeCheapLLMTask: jest.fn(),
 }))
@@ -39,12 +35,11 @@ jest.mock('@/lib/chat/context/system-prompt-builder', () => ({
 }))
 
 import { generateCharacterVoicedAnnouncement } from '@/lib/services/announcer/character-voiced'
-import { getRepositories } from '@/lib/repositories/factory'
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { searchMemories } from '@/lib/memory/recall/search'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
 
-const mockRepos = getRepositories as jest.Mock
 const mockExecute = executeCheapLLMTask as jest.Mock
 const mockRecall = searchMemories as jest.Mock
 const mockBuildSystemPrompt = buildSystemPrompt as jest.Mock
@@ -73,10 +68,25 @@ const NAMES: Record<string, string> = {
   'char-aurora': 'Aurora',
 }
 
-function primeRepos() {
-  mockRepos.mockReturnValue({
-    chats: { findById: jest.fn(async () => CHAT) },
-    characters: { findById: jest.fn(async (id: string) => ({ id, name: NAMES[id] })) },
+/** Jeeves goes about as Count Orlov. */
+const JEEVES_DISGUISED = {
+  id: 'row-1', chatId: 'chat-1', participantId: 'seat-jeeves', characterId: 'char-jeeves', kind: 'on', entryIndex: 0,
+  effectiveAt: '2026-12-02T10:00:00.000Z', createdAt: '2026-12-02T10:00:00.000Z',
+  disguiseId: 'disguise-1', disguiseName: 'Count Orlov', announcement: 'swap', knownTo: [], outfitEntryBefore: null,
+  snapshot: { disguiseId: 'disguise-1', name: 'Count Orlov', aliases: [], physicalPrompts: {}, takenAt: '2026-12-02T10:00:00.000Z' },
+}
+
+let repos: FakeRepositories
+
+function primeRepos(rows: unknown[] = []) {
+  const named = (id: string) => ({ id, name: NAMES[id], aliases: [] })
+  repos = useFakeRepositories({
+    chats: { findById: (async () => CHAT) as never },
+    characters: {
+      findById: (async (id: string) => named(id)) as never,
+      findByIds: (async (ids: string[]) => ids.map(named)) as never,
+    },
+    disguiseTimeline: { findByChatId: (async () => rows) as never },
   })
 }
 
@@ -138,5 +148,19 @@ describe('generateCharacterVoicedAnnouncement', () => {
     const result = await run()
     expect(result.success).toBe(true)
     expect(JSON.stringify(mockExecute.mock.calls[0][1])).not.toContain('RECALL<')
+  })
+
+  it('lists a disguised seat by the disguise', async () => {
+    primeRepos([JEEVES_DISGUISED])
+    await run()
+    const asked = JSON.stringify(mockExecute.mock.calls[0][1])
+    expect(asked).toContain('- Bertie (active)\\n- Count Orlov (silent)')
+    expect(asked).not.toContain('Jeeves')
+  })
+
+  it('asks no model when the disguises cannot be read', async () => {
+    repos.failReads('disguiseTimeline', 'findByChatId')
+    expect(await run()).toMatchObject({ success: false, proposedMarkdown: '' })
+    expect(mockExecute).not.toHaveBeenCalled()
   })
 })

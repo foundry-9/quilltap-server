@@ -29,7 +29,7 @@ import type { Character, ConnectionProfile } from '@/lib/schemas/types'
 import { selectionFromProfile } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
-import { readOr } from '@/lib/database/repositories/read-or'
+import { loadAnnouncerCast, nameInCast } from './audience'
 import {
   executeVoiceRewrite,
   formatNameList,
@@ -65,7 +65,8 @@ const LOG_CONTEXT = '[CharacterVoicedAnnouncement]'
  * Build the present-roster block from a chat's participants. Includes only
  * participants whose status is 'active' or 'silent' (not 'absent' or
  * 'removed'). The off-scene speaking character is filtered out in case they
- * also appear as a participant.
+ * also appear as a participant. Each is named as the speaking character knows
+ * them (`loadAnnouncerCast`), and a room that cannot be read throws.
  */
 async function buildRoster(
   chatId: string,
@@ -83,15 +84,14 @@ async function buildRoster(
 
   if (rosterParticipants.length === 0) return ''
 
-  const rosterEntries = await Promise.all(
-    rosterParticipants.map(async p => {
-      const character = await readOr(null, () => repos.characters.findById(p.characterId), 'the roster lists one of those present without a name')
-      const name = character?.name?.trim() || 'Someone'
-      return `- ${name} (${p.status})`
-    }),
-  )
-
-  return rosterEntries.join('\n')
+  const cast = await loadAnnouncerCast(chat, speakingCharacterId)
+  logger.debug(`${LOG_CONTEXT} Listed those present for the announcer`, {
+    chatId,
+    characterId: speakingCharacterId,
+    viewer: cast.viewer.kind,
+    present: rosterParticipants.length,
+  })
+  return rosterParticipants.map(p => `- ${nameInCast(cast, p.id)} (${p.status})`).join('\n')
 }
 
 export async function generateCharacterVoicedAnnouncement(

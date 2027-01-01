@@ -9,16 +9,18 @@
  *
  * Shared by the post action (which refuses unknown ids) and the preview action
  * (which uses the resolved names to tell the character who they are addressing).
+ * Those names go to a model, and its line to the room, so they come from the
+ * outward door.
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCast, type OutwardCastChat } from '@/lib/characters/outward';
 
 export interface ResolvedAnnouncementAudience {
   /** Ids to persist — null when the announcement is public. */
   targetParticipantIds: string[] | null;
-  /** Display names of the resolved targets, in the order requested. */
+  /** Names of the resolved targets, in the order requested. Empty when no announcer was given. */
   targetNames: string[];
   /** Requested ids that are not current participants of this chat. */
   unknownIds: string[];
@@ -31,6 +33,22 @@ const PUBLIC: ResolvedAnnouncementAudience = {
 };
 
 /**
+ * The room as the announcing character knows it: through its own seat when it
+ * has one, as the room does when it has none.
+ *
+ * @throws RepositoryReadError when the room cannot be read
+ */
+export function loadAnnouncerCast(chat: OutwardCastChat, announcerCharacterId: string): Promise<OutwardCast> {
+  const seat = chat.participants.find(p => p.characterId === announcerCharacterId && p.status !== 'removed');
+  return loadOutwardCast(chat, seat ? seatViewer(seat.id) : ROOM_VIEWER);
+}
+
+/** A seat's name in that cast. One whose character cannot be read is still there, without a name. */
+export function nameInCast(cast: OutwardCast, participantId: string): string {
+  return cast.seat(participantId)?.outward.name.trim() || 'Someone';
+}
+
+/**
  * Resolve a requested audience against a chat's participants.
  *
  * Duplicates collapse and order is preserved. A removed participant is not a
@@ -38,10 +56,16 @@ const PUBLIC: ResolvedAnnouncementAudience = {
  * dangling case this guards against. Callers decide what to do with
  * `unknownIds` — the post action rejects, the preview action ignores them and
  * carries on with whatever resolved.
+ *
+ * With `announcerCharacterId`, the targets are named as that character knows
+ * them ({@link loadAnnouncerCast}). Without it no name is read.
+ *
+ * @throws RepositoryReadError when they are to be named and the room cannot be read
  */
 export async function resolveAnnouncementAudience(
   chatId: string,
   requested: string[] | null | undefined,
+  announcerCharacterId?: string,
 ): Promise<ResolvedAnnouncementAudience> {
   if (!requested || requested.length === 0) {
     return PUBLIC;
@@ -69,26 +93,10 @@ export async function resolveAnnouncementAudience(
     }
   }
 
-  const targetNames = await Promise.all(
-    targetParticipantIds.map(async id => {
-      const participant = byId.get(id)!;
-      if (!participant.characterId) return 'Someone';
-      try {
-        const character = await repos.characters.findById(participant.characterId);
-        return character?.name?.trim() || 'Someone';
-      } catch (error) {
-        // A character whose vault is unavailable still has a valid participant
-        // row; the whisper is deliverable, we just can't name them.
-        logger.warn('[Announcer] Could not resolve audience name', {
-          context: 'announcer',
-          chatId,
-          participantId: id,
-          error: getErrorMessage(error),
-        });
-        return 'Someone';
-      }
-    }),
-  );
+  const cast = announcerCharacterId && targetParticipantIds.length > 0
+    ? await loadAnnouncerCast(chat, announcerCharacterId)
+    : null;
+  const targetNames = cast ? targetParticipantIds.map(id => nameInCast(cast, id)) : [];
 
   logger.debug('[Announcer] Resolved announcement audience', {
     context: 'announcer',
@@ -96,6 +104,7 @@ export async function resolveAnnouncementAudience(
     requestedCount: requested.length,
     resolvedCount: targetParticipantIds.length,
     unknownCount: unknownIds.length,
+    namedFor: cast?.viewer.kind ?? null,
   });
 
   return {

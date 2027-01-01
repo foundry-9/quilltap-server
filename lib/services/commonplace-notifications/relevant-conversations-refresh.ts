@@ -25,6 +25,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isParticipantPresent } from '@/lib/schemas/types';
+import { whisperScopeOf } from '@/lib/schemas/chat.types';
 import { sweepPriorWhispers } from '@/lib/chat/whisper-sweep';
 import { rampLimit } from '@/lib/memory/recall/recap';
 import {
@@ -77,9 +78,6 @@ export async function refreshRelevantConversationsOnFold(
     );
     if (presentParticipants.length === 0) return;
 
-    // Match the consolidated whisper's targeting: untargeted (public) in a
-    // single-present-character chat, targeted per participant otherwise.
-    const isMultiCharacter = presentParticipants.length > 1;
     const limit = rampLimit(
       maxContext,
       RELEVANT_CONVERSATIONS_MIN,
@@ -105,7 +103,9 @@ export async function refreshRelevantConversationsOnFold(
         const llmContent = buildCommonplaceLLMContext({ relevantConversations: block });
         if (!personaContent) continue;
 
-        const targetParticipantId = isMultiCharacter ? participant.id : null;
+        // The list comes from this character's own vault, so it is addressed as
+        // the turn addresses its whispers (`resolveCast`): every seat counts.
+        const targetParticipantId = whisperScopeOf(chat.participants, participant.id);
         const posted = await postCommonplaceWhisper({
           chatId,
           targetParticipantId,
@@ -114,9 +114,16 @@ export async function refreshRelevantConversationsOnFold(
           kind: 'relevant-conversations',
         });
         if (!posted) continue;
+        logger.debug('[RelevantConversationsRefresh] Posted the recalled conversations', {
+          context: 'commonplace-notifications.relevant-conversations-refresh',
+          chatId,
+          targetParticipantId,
+          seats: chat.participants.length,
+          conversations: matches.length,
+        });
 
-        // Sweep the character's prior relevant-conversations whisper(s) so only
-        // the freshest one survives.
+        // Sweep the character's prior relevant-conversations whisper(s), and one
+        // left for the whole room, so only the freshest one survives.
         await sweepPriorWhispers({
           chatId,
           keepId: posted.id,

@@ -38,7 +38,7 @@ export async function handleAnnouncementPreview(
   // Nothing is persisted here, so an unresolvable target is not worth failing
   // the rehearsal over — it simply doesn't contribute a name to the audience.
   // The post action is the gate that refuses dangling ids.
-  const audience = await resolveAnnouncementAudience(chatId, validated.targetParticipantIds);
+  const audience = await resolveAnnouncementAudience(chatId, validated.targetParticipantIds, validated.characterId);
 
   const result = await generateCharacterVoicedAnnouncement({
     chatId,

@@ -73,7 +73,7 @@ If you chose an off-scene character and a connection profile, the button reads *
 
 Nothing is posted until you click the post button. The preview is private.
 
-The model is given the character's identity and a recall from their long-term memories (the Commonplace Book) matching your seed. It also gets the list of who is in the chat as the audience. It is told that the character stands outside the conversation and may speak to the people in it. It is not told that it is making an announcement. For a whisper it is told that the line is private and who will hear it, and it sees only those names rather than the whole room. If you change the audience after a proposal has appeared, you need to run the preview again.
+The model is given the character's identity and a recall from their long-term memories (the Commonplace Book) matching your seed. It also gets the list of who is in the chat as the audience. It is told that the character stands outside the conversation and may speak to the people in it. It is not told that it is making an announcement. For a whisper it is told that the line is private and who will hear it, and it sees only those names rather than the whole room. Someone in disguise is named by the disguise. If you change the audience after a proposal has appeared, you need to run the preview again.
 
 A related setting is **Impersonated lines in the character's own words**, which rewrites lines you type while impersonating a character. See [Impersonation Voice](impersonation-voice.md).
 

@@ -84,7 +84,7 @@ Facts the design rests on, checked on HEAD:
 | L114 (#1315) | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
 | L115 (what was left: #1609) | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | struck as read: S1.P12 made the write throw; see §9 | S7.P2 |
 | L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
-| L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
+| L117 (#1622) | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
 | L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
 | L119 (#1577) | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
 | L120 | medium | Taking a character in a running room leaves the old turn to post into the new ordinary chat | `lib/services/chat-message/autonomous-room.service.ts` `convertAutonomousRoomForOperator` | traced | S7.P28 |
@@ -98,8 +98,8 @@ Facts the design rests on, checked on HEAD:
 | L128 | medium | A newcomer can take a turn before being dressed, prepared and welcomed | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction` | traced | S7.P21 |
 | L129 (#1606) | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L130 (#1581) | medium | Deleting an earlier line of a turn never mentions the memories it fed | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
-| L131 | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
-| L132 | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
+| L131 (#1623) | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
+| L132 (#1624) | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
 | L133 (#1343) | medium | The notice that a room became an ordinary chat gives a disguised character's real name | `actions/participants.ts` `announceRoomConverted` | traced | S7.P6 |
 | L134 | medium | Courier delta mode never shows lines added while a turn was parked | `lib/services/chat-message/courier-transport.service.ts` `buildCourierDeltaEvents` | traced | S7.P3 (#1538) |
 | L135 | medium | Regenerating brings back a line deleted meanwhile, or restores its old speaker | `lib/services/chat-message/regenerate-swipe.service.ts` `regenerateMessageAsSwipe` | traced | S7.P23 |
@@ -1017,3 +1017,17 @@ Two people with one name, two projects. L141 and L145 failed before the fix and 
 - Left, the same rule in other places, where a name picks the first match or the oldest: `{{name}}` in an image prompt (`lib/image-gen/prompt-expansion.ts`, the room and then the workspace), `aboutCharacter` in `search` (`search-scriptorium-handler.ts`), and `lib/services/character-resolver.ts` (`send_mail`, the log filter, Carina), where the oldest wins by its own documented rule.
 - Left: Run Tool's `whisper` form offers two namesakes by one name, which the tool refuses, because `whisper` takes no id. The **Give to…** menu sends an id, but shows two namesakes with the same label.
 - Items struck: none.
+
+### S7.P7 — 2027-01-01
+
+Who a Staff line is for. L117, L131 and L132 are closed; each test failed on the old code. Items struck: none.
+- The audience and the roster of an announcement composed in character are named through `loadAnnouncerCast` (`lib/services/announcer/audience.ts`): `loadOutwardCast`, seen by the announcing character's seat, or by the room when it has none. A read of the disguises that fails fails the preview, and no model is asked.
+- Two small functions in `lib/schemas/chat.types.ts` hold the two rules. `seatsOrOperator` is the one §5.10 names: S7.P29 takes it into the post door. `whisperScopeOf` is the turn's rule for its own whispers; `resolveCast` and the refresh after a fold both ask it.
+- Departure: `resolveAnnouncementAudience` takes the announcing character's id and names nobody without one. Posting an announcement and sending an Inform only check the ids, so they no longer read names that they do not use, and a failed read of the disguises does not refuse them.
+- Departure: `isOperatorPartyToWhisper` compares with the fixed id of the one user (`lib/auth/single-user-id.ts`), as the Lantern's and the Librarian's notes to the operator already do. So nothing in `web/` had to change but a test.
+- Departure: the sweep of an untargeted row is in `sweepPriorWhispers` itself, so the turn's own recall whispers, left untargeted from when the chat had one seat, go too.
+- Added: a custom tool's error and the outcome of a private run fell to the whole room in the same way when nobody rolled from a seat. They use `seatsOrOperator` too.
+- Seen by the operator: the recalled conversations of a chat with one model seat are now a whisper, so they show only with All Whispers, as they already did in a chat with two.
+- Left: an untargeted list of recalled conversations stays until the next one is posted for a seat. A fold that finds no related conversation posts none, so it sweeps none. A seat that joins a chat that had one seat can read that seat's list until then.
+- Left: a private question asked from a seat taken over with **Speak as** is answered to that seat, and Staff whispers to such a seat stay behind All Whispers (#881), so the operator does not see the answer at once.
+- Left for S7.P29 and S7.P30: the other writers that take a list of seats still store an empty one as public.

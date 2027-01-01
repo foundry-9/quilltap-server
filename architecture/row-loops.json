@@ -130,8 +130,6 @@
     "lib/research/pictures.ts": 1,
     "lib/scene-close/service.ts": 9,
     "lib/search-replace/character-plan.ts": 2,
-    "lib/services/announcer/audience.ts": 1,
-    "lib/services/announcer/character-voiced.ts": 1,
     "lib/services/chat-message/autonomous-room.service.ts": 1,
     "lib/services/chat-message/context-builder.service.ts": 1,
     "lib/services/chat-message/message-finalizer.service.ts": 2,

@@ -34,6 +34,7 @@ import type {
   ConnectionProfile,
   TimestampConfig,
 } from '@/lib/schemas/types'
+import { whisperScopeOf } from '@/lib/schemas/chat.types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
@@ -533,7 +534,7 @@ export function calculateContextBudget(
  */
 function resolveCast(options: BuildContextOptions, speakerNames: SpeakerNames): HistoryCast | undefined {
   const { respondingParticipant, allParticipants, participantCharacters, messagesWithParticipants } = options
-  if (!respondingParticipant || !allParticipants || allParticipants.length <= 1) return undefined
+  if (!respondingParticipant || !allParticipants || whisperScopeOf(allParticipants, respondingParticipant.id) === null) return undefined
   if (!participantCharacters || !messagesWithParticipants) return undefined
   // A caller that names no cut gets the seat's own: never more history than it may have.
   const historyCut = options.historyCut === undefined ? historyCutFor(respondingParticipant, []) : options.historyCut

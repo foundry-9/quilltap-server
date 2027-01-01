@@ -1,4 +1,5 @@
 import { isMessageVisibleToOperator, isOperatorAuthoredAnnouncement, isOperatorPartyToWhisper, resolveWhisperTargetLabel } from '@/lib/ui/salon/whisper-visibility'
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Message } from '@/lib/ui/salon/types'
 
 const USER_PARTICIPANT = 'user-participant-id'
@@ -199,6 +200,22 @@ describe('a seat the operator has taken over', () => {
   it('shows nothing of what others whisper to each other', () => {
     const elsewhere = message({ participantId: CHARACTER_B, targetParticipantIds: ['character-c-id'] })
     expect(isMessageVisibleToOperator(elsewhere, held)).toBe(false)
+  })
+})
+
+// A private row with no seat to receive it is addressed to the operator's own id.
+describe('a whisper addressed to the operator, who has no seat', () => {
+  const seatless = { showAllWhispers: false, userParticipantIds: new Set<string>() }
+
+  it.each([['carina', 'carina-response'], ['prospero', 'carina-error']] as const)('shows %s/%s', (systemSender, systemKind) => {
+    const row = message({ systemSender, systemKind, participantId: null, targetParticipantIds: [SINGLE_USER_ID] })
+    expect(isOperatorPartyToWhisper(row, seatless)).toBe(true)
+    expect(isMessageVisibleToOperator(row, seatless)).toBe(true)
+  })
+
+  it('leaves an answer whispered to a character behind the toggle', () => {
+    const row = message({ systemSender: 'carina', systemKind: 'carina-response', participantId: null, targetParticipantIds: [CHARACTER_A] })
+    expect(isMessageVisibleToOperator(row, seatless)).toBe(false)
   })
 })
 

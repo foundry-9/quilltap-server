@@ -14,23 +14,7 @@ import {
   type AnnouncerSender,
 } from '@/lib/services/announcer/writer'
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience'
-
-jest.mock('@/lib/logger', () => ({
-  logger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  },
-}))
-
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(),
-}))
-
-const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
-  getRepositories: jest.Mock
-}
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111'
 const ALICE_PARTICIPANT = '22222222-2222-4222-8222-222222222222'
@@ -40,45 +24,55 @@ const STRANGER_PARTICIPANT = '55555555-5555-4555-8555-555555555555'
 
 const STAFF_SENDER: AnnouncerSender = { kind: 'staff', staffId: 'host' }
 
-const addMessage = jest.fn()
+const ANNOUNCER = 'char-off-scene'
+
+const NAMES: Record<string, string> = {
+  'char-alice': 'Alice',
+  'char-bob': 'Bob',
+  'char-gone': 'Gone',
+}
+
+const seat = (id: string, characterId: string, over: Record<string, unknown> = {}) => ({
+  id, characterId, type: 'CHARACTER', status: 'active', controlledBy: 'llm', displayOrder: 0, removedAt: null, ...over,
+})
+
+/** Bob goes about as Count Orlov. */
+const BOB_DISGUISED = {
+  id: 'row-1', chatId: CHAT_ID, participantId: BOB_PARTICIPANT, characterId: 'char-bob', kind: 'on', entryIndex: 0,
+  effectiveAt: '2026-12-02T10:00:00.000Z', createdAt: '2026-12-02T10:00:00.000Z',
+  disguiseId: 'disguise-1', disguiseName: 'Count Orlov', announcement: 'swap', knownTo: [], outfitEntryBefore: null,
+  snapshot: { disguiseId: 'disguise-1', name: 'Count Orlov', aliases: [], physicalPrompts: {}, takenAt: '2026-12-02T10:00:00.000Z' },
+}
+
+let repos: FakeRepositories
 
 /** A chat with Alice and Bob present and one participant already removed. */
-function mockChat() {
-  const characters: Record<string, string> = {
-    'char-alice': 'Alice',
-    'char-bob': 'Bob',
-    'char-gone': 'Gone',
-  }
-  addMessage.mockReset()
-  addMessage.mockResolvedValue(undefined)
-  getRepositories.mockReturnValue({
+function primeChat(rows: unknown[] = [], readable: Record<string, string> = NAMES) {
+  const named = (id: string) => ({ id, name: readable[id], aliases: [] })
+  repos = useFakeRepositories({
     chats: {
-      findById: jest.fn().mockResolvedValue({
+      findById: (async () => ({
         id: CHAT_ID,
         participants: [
-          { id: ALICE_PARTICIPANT, characterId: 'char-alice', status: 'active', removedAt: null },
-          { id: BOB_PARTICIPANT, characterId: 'char-bob', status: 'silent', removedAt: null },
-          {
-            id: GONE_PARTICIPANT,
-            characterId: 'char-gone',
-            status: 'removed',
-            removedAt: '2026-01-01T00:00:00.000Z',
-          },
+          seat(ALICE_PARTICIPANT, 'char-alice'),
+          seat(BOB_PARTICIPANT, 'char-bob', { status: 'silent' }),
+          seat(GONE_PARTICIPANT, 'char-gone', { status: 'removed', removedAt: '2026-01-01T00:00:00.000Z' }),
         ],
-      }),
-      addMessage,
+      })) as never,
+      addMessage: (async () => undefined) as never,
     },
     characters: {
-      findById: jest.fn().mockImplementation(async (id: string) =>
-        characters[id] ? { id, name: characters[id] } : null,
-      ),
+      findById: (async (id: string) => (readable[id] ? named(id) : null)) as never,
+      // As the repository behaves: a character whose vault cannot be read is left out of a batch.
+      findByIds: (async (ids: string[]) => ids.filter(id => readable[id]).map(named)) as never,
     },
+    disguiseTimeline: { findByChatId: (async () => rows) as never },
   })
 }
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockChat()
+  primeChat()
 })
 
 describe('resolveAnnouncementAudience', () => {
@@ -94,7 +88,7 @@ describe('resolveAnnouncementAudience', () => {
     const resolved = await resolveAnnouncementAudience(CHAT_ID, [
       ALICE_PARTICIPANT,
       BOB_PARTICIPANT,
-    ])
+    ], ANNOUNCER)
     expect(resolved.targetParticipantIds).toEqual([ALICE_PARTICIPANT, BOB_PARTICIPANT])
     expect(resolved.targetNames).toEqual(['Alice', 'Bob'])
     expect(resolved.unknownIds).toEqual([])
@@ -124,27 +118,40 @@ describe('resolveAnnouncementAudience', () => {
   })
 
   it('names a character it cannot read rather than dropping the target', async () => {
-    getRepositories.mockReturnValue({
-      chats: {
-        findById: jest.fn().mockResolvedValue({
-          id: CHAT_ID,
-          participants: [
-            { id: ALICE_PARTICIPANT, characterId: 'char-alice', status: 'active', removedAt: null },
-          ],
-        }),
-      },
-      characters: {
-        findById: jest.fn().mockRejectedValue(new Error('vault unavailable')),
-      },
-    })
-    const resolved = await resolveAnnouncementAudience(CHAT_ID, [ALICE_PARTICIPANT])
+    primeChat([], { 'char-bob': 'Bob' })
+    const resolved = await resolveAnnouncementAudience(CHAT_ID, [ALICE_PARTICIPANT], ANNOUNCER)
     expect(resolved.targetParticipantIds).toEqual([ALICE_PARTICIPANT])
     expect(resolved.targetNames).toEqual(['Someone'])
+  })
+
+  it('names a disguised seat by the disguise', async () => {
+    primeChat([BOB_DISGUISED])
+    const resolved = await resolveAnnouncementAudience(CHAT_ID, [ALICE_PARTICIPANT, BOB_PARTICIPANT], ANNOUNCER)
+    expect(resolved.targetParticipantIds).toEqual([ALICE_PARTICIPANT, BOB_PARTICIPANT])
+    expect(resolved.targetNames).toEqual(['Alice', 'Count Orlov'])
+  })
+
+  it('looks through the seat of an announcer who has one', async () => {
+    primeChat([BOB_DISGUISED])
+    const resolved = await resolveAnnouncementAudience(CHAT_ID, [BOB_PARTICIPANT], 'char-bob')
+    expect(resolved.targetNames).toEqual(['Bob'])
+  })
+
+  it('names nobody when the disguises cannot be read', async () => {
+    repos.failReads('disguiseTimeline', 'findByChatId')
+    await expect(resolveAnnouncementAudience(CHAT_ID, [BOB_PARTICIPANT], ANNOUNCER)).rejects.toMatchObject({ code: 'READ_FAILED' })
+  })
+
+  it('reads no names for a caller that only checks the ids', async () => {
+    repos.failReads('disguiseTimeline', 'findByChatId')
+    const resolved = await resolveAnnouncementAudience(CHAT_ID, [BOB_PARTICIPANT])
+    expect(resolved).toEqual({ targetParticipantIds: [BOB_PARTICIPANT], targetNames: [], unknownIds: [] })
+    expect(repos.mocks.characters.findByIds).not.toHaveBeenCalled()
   })
 })
 
 describe('postAdhocAnnouncement', () => {
-  const postedMessage = () => addMessage.mock.calls[0][1] as Record<string, unknown>
+  const postedMessage = () => repos.mocks.chats.addMessage.mock.calls[0][1] as unknown as Record<string, unknown>
 
   it('posts publicly when no audience is given', async () => {
     await postAdhocAnnouncement({

@@ -36,7 +36,6 @@
     "lib/research/pictures.ts": 2,
     "lib/research/records.ts": 2,
     "lib/services/ai-import.service.ts": 1,
-    "lib/services/announcer/character-voiced.ts": 1,
     "lib/services/character-optimizer.service.ts": 1,
     "lib/services/character-wizard.service.ts": 1,
     "lib/services/chat-enrichment.service.ts": 16,

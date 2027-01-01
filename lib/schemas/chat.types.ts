@@ -17,6 +17,7 @@ import {
 import { TimestampConfigSchema } from './settings.types';
 import { SystemSenderEnum, type SystemSender } from './system-sender.types';
 import { ControlledByEnum } from './character.types';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { isParticipantPresent, isUserDrivenSeat } from './participant-seats';
 import { ChatTurnModeSchema, StorytellerBidRecordSchema } from './storyteller.types';
 
@@ -870,6 +871,26 @@ export function isInWhisperScope(
 ): boolean {
   if (targetParticipantId === null) return !hasWhisperTargets(message);
   return Array.isArray(message.targetParticipantIds) && message.targetParticipantIds.includes(targetParticipantId);
+}
+
+/**
+ * The scope a Staff whisper to one seat is posted to: the seat, or `null` (the
+ * whole room) when it is the only seat the chat has ever had. Every seat
+ * counts, whoever plays it and whatever its status: with a second one there is
+ * somebody the whisper is kept from.
+ */
+export function whisperScopeOf(participants: readonly unknown[], participantId: string): string | null {
+  return participants.length > 1 ? participantId : null;
+}
+
+/**
+ * The targets of a private Staff row: the seats it is for, or the operator
+ * alone when it has none. Never empty, because a row without targets is public.
+ * The operator's own id is no seat, so it reaches no character's context but the writer's own.
+ */
+export function seatsOrOperator(seatIds: ReadonlyArray<string | null | undefined> | null | undefined): [string, ...string[]] {
+  const [first, ...rest] = (seatIds ?? []).filter((id): id is string => !!id);
+  return first ? [first, ...rest] : [SINGLE_USER_ID];
 }
 
 /**

@@ -70,7 +70,7 @@ import { loadInventoryContext, type LoadedInventoryContext } from '@/lib/invento
 import { resolveStateCascade, type GroupScope, type StateCascadeResult } from '@/lib/state/state-cascade';
 import { asToolCall } from '@/lib/process/tool-call';
 import { buildPascalResultContent, notAppliedText, postPascalResult, type PascalMeta } from '@/lib/services/pascal/writer';
-import type { ChatMetadata, MessageEvent } from '@/lib/schemas/chat.types';
+import { seatsOrOperator, type ChatMetadata, type MessageEvent } from '@/lib/schemas/chat.types';
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control';
 import { isIntervenable } from '@/lib/pascal/intervention/eligibility';
 import { hold } from '@/lib/pascal/intervention/registry';
@@ -112,7 +112,7 @@ export interface RunCustomToolParams {
    * already holds it. Absent with a `characterId` → read here.
    */
   characterName?: string | null;
-  /** Who the whisper goes to when the run is private. null → the post is not targeted. */
+  /** The seats the whisper goes to when the run is private. None → it goes to the operator alone. */
   whisperTargetIds: string[] | null;
   /** Provenance for pascalMeta. */
   invokedBy: 'llm' | 'user' | 'trigger';
@@ -254,7 +254,7 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
   }
 
   const whispered = result.visibility === 'whisper';
-  const targetParticipantIds = whispered && params.whisperTargetIds?.length ? params.whisperTargetIds : null;
+  const targetParticipantIds = whispered ? seatsOrOperator(params.whisperTargetIds) : null;
 
   // The applier never throws. `characterId` null → metadata, progress and
   // wardrobe effects skip.

@@ -32,6 +32,7 @@ jest.mock('@/lib/services/pascal/writer', () => ({
   postPascalResult: jest.fn(),
 }));
 
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { runCustomTool, type RunCustomToolParams } from '@/lib/pascal/run-service';
 import { QtapCustomToolSchema } from '@/lib/pascal/custom-tool.types';
 import type { DiscoveredCustomTool } from '@/lib/pascal/custom-tools';
@@ -151,6 +152,11 @@ describe('runCustomTool', () => {
     expect(postMock.mock.calls[0][0].targetParticipantIds).toEqual([PARTICIPANT_ID]);
     await runCustomTool(params({ private: false, whisperTargetIds: [PARTICIPANT_ID] }));
     expect(postMock.mock.calls[1][0].targetParticipantIds).toBeNull();
+  });
+
+  it.each([[null], [[]]])('whispers a private run with no seat to hear it (%j) to the operator', async (whisperTargetIds) => {
+    await runCustomTool(params({ private: true, whisperTargetIds }));
+    expect(postMock.mock.calls[0][0].targetParticipantIds).toEqual([SINGLE_USER_ID]);
   });
 
   describe('the rolling character', () => {

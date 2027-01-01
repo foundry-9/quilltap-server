@@ -9,7 +9,9 @@
  * none at all.
  *
  * The recipient is a whisper scope (`isInWhisperScope`): the participant the
- * whisper was addressed to, or `null` for an untargeted one. The chat is read
+ * whisper was addressed to, or `null` for an untargeted one. A sweep for a
+ * participant takes the untargeted ones of the kind as well: they are left from
+ * when the chat had one seat, and every seat reads them. The chat is read
  * fresh, after the post, so a whisper an overlapping build posted is swept
  * too and at most one stands per recipient. A sweep is
  * best-effort — a stale whisper left standing is untidy, a thrown turn is not —
@@ -35,8 +37,8 @@ export interface SweepPriorWhispersParams {
 }
 
 /**
- * Delete every whisper of the kept one's kind in its scope, except the kept
- * one. Returns how many were removed (0 on failure).
+ * Delete every whisper of the kept one's kind in its scope, and every
+ * untargeted one, except the kept one. Returns how many were removed (0 on failure).
  */
 export async function sweepPriorWhispers(params: SweepPriorWhispersParams): Promise<number> {
   const { chatId, keepId, targetParticipantId, isSameKind, logTag } = params
@@ -48,7 +50,7 @@ export async function sweepPriorWhispers(params: SweepPriorWhispersParams): Prom
     const events = await repos.chats.getMessages(chatId)
     const stale = events
       .filter((m): m is MessageEvent => m.type === 'message')
-      .filter(m => m.id !== keepId && isSameKind(m) && isInWhisperScope(m, targetParticipantId))
+      .filter(m => m.id !== keepId && isSameKind(m) && (isInWhisperScope(m, targetParticipantId) || isInWhisperScope(m, null)))
       .map(m => m.id)
     if (stale.length === 0) return 0
 
