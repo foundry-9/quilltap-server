@@ -21,6 +21,10 @@ function characterMap(entries: Array<[string, { id: string; name: string; pronou
   return new Map(entries) as unknown as Map<string, Character>
 }
 
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
 jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/pascal/trigger-runner', () => ({
   runTriggeredCustomTools: jest.fn().mockResolvedValue([]),

@@ -18,6 +18,7 @@ const row = (id: string, role: string, second: number, swipeIndex?: number) => (
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: async () => ({ id: 'chat-1', title: 'A chat', participants: [], createdAt: '2026-01-01T10:00:00.000Z', updatedAt: '2026-01-01T10:00:00.000Z' }),
       getMessages: async () => [row('a', 'USER', 1), row('b', 'ASSISTANT', 2, 0), row('c', 'ASSISTANT', 2, 1), row('d', 'USER', 3)],

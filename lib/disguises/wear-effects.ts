@@ -25,7 +25,11 @@ import type { WearRoom } from './wear-room'
 
 const CONTEXT = 'disguises'
 
-/** `{{user}}` follows the operator's seat's face: recompile every other seat's stack when it changed. */
+/**
+ * `{{user}}` follows the operator's seat's face: recompile every other seat's
+ * stack when it changed. One that cannot be compiled is dropped by the
+ * compiler, because it names the old face; the turn then builds its own.
+ */
 export async function recompileIfOperatorSeat(room: WearRoom, bindsUser: boolean): Promise<void> {
   if (!bindsUser) return
   try {
@@ -35,7 +39,7 @@ export async function recompileIfOperatorSeat(room: WearRoom, bindsUser: boolean
     await compileAllIdentityStacks(fresh)
     logger.debug('[Disguises] Recompiled identity stacks after the operator\'s seat changed face', { context: CONTEXT, chatId: room.chat.id })
   } catch (error) {
-    logger.warn('[Disguises] Could not recompile identity stacks after a change of face', { context: CONTEXT, chatId: room.chat.id, error: getErrorMessage(error) })
+    logger.warn('[Disguises] Could not recompile identity stacks after a change of face; the turns build their own', { context: CONTEXT, chatId: room.chat.id, error: getErrorMessage(error) })
   }
 }
 

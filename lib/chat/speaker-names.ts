@@ -53,8 +53,11 @@ export type SpeakerNamesChat = Pick<ChatMetadata, 'id' | 'participants'>
  * so the persona resolves exactly the way an LLM seat does; there is no special
  * case for it.
  *
- * Never throws: a failed character read simply leaves the seat unnamed, and
+ * A failed character read simply leaves the seat unnamed, and
  * {@link speakerLabel} falls back to a role label.
+ *
+ * @throws RepositoryReadError when the disguise ledger cannot be read: the
+ *   names in hand by then are the real ones
  */
 export async function loadSpeakerNames(
   chat: SpeakerNamesChat,
@@ -120,14 +123,19 @@ export function seatIdForCharacter(
  * {@link loadSpeakerNames} — or undefined when the seat cannot be named (the
  * caller falls back to the character's own name). For a writer naming one
  * seat outside a turn; a reader that already holds the turn's names asks
- * `nameInForce` directly. Never throws.
+ * `nameInForce` directly.
+ *
+ * @throws RepositoryReadError when the disguise ledger cannot be read. A caller
+ *   that goes on then names nobody, never the character. Never throws with the
+ *   `ledger` in hand
  */
 export async function nameOfSeatNow(
   chat: SpeakerNamesChat,
   participantId: string | null | undefined,
+  options: { ledger?: DisguiseLedger } = {},
 ): Promise<string | undefined> {
   if (!participantId) return undefined
-  const name = nameInForce(await loadSpeakerNames(chat), participantId)
+  const name = nameInForce(await loadSpeakerNames(chat, options), participantId)
   logger.debug('Seat named by the name in force', {
     context: 'chat.speaker-names',
     chatId: chat.id,

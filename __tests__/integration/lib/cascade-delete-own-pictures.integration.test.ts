@@ -33,6 +33,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { executeCascadeDelete, getCascadeDeletePreview } from '@/lib/cascade-delete';
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger';
 import { uploadChatFile } from '@/lib/chat-files';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { countIndexedChatMessages, rebuildChatMessageFtsIndex } from '@/lib/database/backends/sqlite/chat-message-fts';
@@ -1030,7 +1031,7 @@ describe('Continue Elsewhere', () => {
     const upload = await uploadInComposer(chat);
     await say(chat, [upload], fileForLine);
     const next = await makeChat([hesper, await makeCharacter('Tobiah')]);
-    expect(await applyChatContinuation({ newChatId: next, sourceChatId: chat, userId: SINGLE_USER_ID, repos: repos() }))
+    expect(await applyChatContinuation({ newChatId: next, sourceChatId: chat, sourceLedger: EMPTY_DISGUISE_LEDGER, userId: SINGLE_USER_ID, repos: repos() }))
       .toMatchObject({ newChatGone: false });
     const carried = async () => (await repos().chats.getMessages(next)).flatMap((row) => (row.type === 'message' ? row.attachments ?? [] : []));
     expect(await carried()).toEqual([upload]);

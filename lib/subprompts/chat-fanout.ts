@@ -11,8 +11,8 @@
  * - **delete** — strip the id from those seats' selections first (so the
  *   record never points at a file that no longer exists), then recompile.
  *
- * Everything fails soft: a chat that cannot be recompiled logs and is left to
- * the read-through fallback, exactly as the compiler itself behaves.
+ * Everything fails soft: the compiler keeps no stack that it could not compile
+ * anew, and a turn without one builds its own from the files.
  *
  * @module subprompts/chat-fanout
  */

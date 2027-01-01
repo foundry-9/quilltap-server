@@ -57,6 +57,7 @@ const makeRepos = (chat: Record<string, unknown> | null) => {
   const updates: Array<Record<string, unknown>> = []
   const messages: Array<{ chatId: string; message: Record<string, unknown> }> = []
   const repos = {
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       getOpeningState: jest.fn(async () => ({ state: 'done', phase: null, plan: null })),
       findById: jest.fn(async () => (chat ? { ...chat } : null)),
@@ -257,6 +258,7 @@ describe('reconcileAutonomousRunsAtStartup', () => {
   const makeReconcileRepos = (chats: Array<Record<string, unknown>>) => {
     const updates: Array<{ id: string; patch: Record<string, unknown> }> = []
     const repos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         getOpeningState: jest.fn(async () => ({ state: 'done', phase: null, plan: null })),
         findAll: jest.fn(async () => chats.map((c) => ({ ...c }))),

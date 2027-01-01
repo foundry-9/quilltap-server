@@ -164,6 +164,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -201,6 +202,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -237,6 +239,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -273,6 +276,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -311,6 +315,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -346,6 +351,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -387,6 +393,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -424,6 +431,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -454,6 +462,7 @@ describe('executeWhisperTool', () => {
 
   it('returns error when chat not found', async () => {
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(null),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -482,6 +491,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -520,6 +530,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -547,6 +558,7 @@ describe('executeWhisperTool', () => {
   it('handles uncaught exceptions gracefully', async () => {
     const mockError = new Error('Unexpected database error')
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockRejectedValue(mockError),
         addMessage: jest.fn().mockResolvedValue('msg-1'),
@@ -575,6 +587,7 @@ describe('executeWhisperTool', () => {
     }
 
     const mockRepos = {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn().mockResolvedValue(mockChat),
         addMessage: jest.fn().mockResolvedValue('msg-1'),

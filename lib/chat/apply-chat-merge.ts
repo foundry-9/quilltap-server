@@ -35,9 +35,9 @@ import {
   postHostMergeFromAnnouncement,
   postHostMergeToAnnouncement,
 } from '@/lib/services/host-notifications/writer';
-import { seatArrival } from '@/lib/chat/opening/arrival';
+import { readArrivalDisguises, seatArrival } from '@/lib/chat/opening/arrival';
 import { liveProfileOrDefault, loadJoiningCharacter } from '@/lib/chat/seats/joining';
-import { stillThere } from '@/lib/database/repository-errors';
+import { isUnreadableError, stillThere } from '@/lib/database/repository-errors';
 
 type Repos = RepositoryContainer;
 
@@ -77,6 +77,8 @@ export interface ApplyChatMergeResult {
 /**
  * Add the source chat's missing characters into the target chat, then post the
  * recap and back-link bubbles. See module header for the full contract.
+ *
+ * @throws UnreadableError when no character came across and a read failed
  */
 export async function applyChatMerge(
   params: ApplyChatMergeParams,
@@ -149,6 +151,8 @@ export async function applyChatMerge(
   const tagsToMerge = new Set<string>();
 
   let displayOrder = targetChat.participants.filter((p) => p.status !== 'removed').length;
+  /** The first read that failed. */
+  let unread: Error | undefined;
 
   for (const sourceParticipant of incoming) {
     const characterId = sourceParticipant.characterId as string;
@@ -160,6 +164,9 @@ export async function applyChatMerge(
         continue;
       }
       const { character } = joining;
+
+      // Read anew for each seat: the ones before it may have come in disguise.
+      const disguises = await readArrivalDisguises(targetChatId, sourceChatId);
 
       // The profile they used in the source chat, while it is still there.
       const connectionProfileId = await liveProfileOrDefault(sourceParticipant.connectionProfileId, repos);
@@ -203,7 +210,7 @@ export async function applyChatMerge(
         // What the source chat's cast knew does not travel (D47).
         disguiseSelection: disguiseSelections.find((s) => s.characterId === characterId),
         redress: true,
-      }, { source: 'merge', userId, sourceChatId });
+      }, { source: 'merge', userId, sourceChatId, disguises });
 
       logger.info('[ChatMerge] Merged character into chat', {
         targetChatId,
@@ -213,6 +220,7 @@ export async function applyChatMerge(
         outfitMode: selection?.mode ?? 'default rule',
       });
     } catch (error) {
+      if (isUnreadableError(error)) unread ??= error;
       logger.error('[ChatMerge] Failed to merge character', {
         targetChatId,
         sourceChatId,
@@ -221,6 +229,10 @@ export async function applyChatMerge(
       });
     }
   }
+
+  // Nobody came across because something could not be read: that is a failure to
+  // try again, not a merge with nothing to do.
+  if (unread && result.mergedCharacterIds.length === 0) throw unread;
 
   // Fold merged characters' tags into the chat's tag set (one update).
   if (tagsToMerge.size > 0) {

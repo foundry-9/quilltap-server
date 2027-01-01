@@ -4,7 +4,9 @@
  * location that publishes `disguises` on every write and never on a read.
  */
 
-import { defineFence, hitAt } from '../../../helpers/fence'
+import ts from 'typescript'
+
+import { defineFence, hitAt, type FenceFile, type Hit } from '../../../helpers/fence'
 
 const SOURCE = ['lib', 'server', 'web/src', 'packages'] as const
 const SEES = ['lib/disguises/vault-writes.ts', 'server/main.ts', 'web/src/app/app.ts'] as const
@@ -179,4 +181,55 @@ defineFence({
   find: /buildOutwardCast\(/,
   catches: ['const cast = buildOutwardCast(characters, ledger)'],
   passes: ['const cast = await loadOutwardCast(chatId)'],
+})
+
+/** The arguments of `call` that answer for a failure: a `.catch()` handler, the second of a `.then()`, the fallback of `readOr`. */
+function answersForFailure(call: ts.CallExpression): readonly ts.Expression[] {
+  const { expression, arguments: args } = call
+  if (ts.isIdentifier(expression)) return expression.text === 'readOr' ? args.slice(0, 1) : []
+  if (!ts.isPropertyAccessExpression(expression)) return []
+  if (expression.name.text === 'catch') return args
+  return expression.name.text === 'then' ? args.slice(1) : []
+}
+
+/** Each `EMPTY_DISGUISE_LEDGER`, or a ledger built from no rows, inside a catch clause or an answer for a failure. */
+function emptyLedgersInCatches(file: FenceFile): Hit[] {
+  if (!file.code.includes('EMPTY_DISGUISE_LEDGER') && !file.code.includes('buildDisguiseLedger')) return []
+  const hits: Hit[] = []
+  const visit = (node: ts.Node, caught: boolean): void => {
+    const empty =
+      (ts.isIdentifier(node) && node.text === 'EMPTY_DISGUISE_LEDGER') ||
+      (ts.isCallExpression(node) && /^buildDisguiseLedger\(\s*\[\s*\]\s*\)$/.test(node.getText()))
+    if (caught && empty) hits.push(hitAt(file, node.getStart(), node.getWidth()))
+    const answers = ts.isCallExpression(node) ? answersForFailure(node) : []
+    ts.forEachChild(node, (child) =>
+      visit(child, caught || ts.isCatchClause(node) || answers.includes(child as ts.Expression)))
+  }
+  visit(file.ast(), false)
+  return hits
+}
+
+// A chat whose disguises could not be read is not a chat without any (L004).
+defineFence({
+  name: 'an empty ledger answered from a catch',
+  door: 'nothing: loadDisguiseLedger throws, and so does whoever asked it',
+  roots: SOURCE,
+  sees: ['lib/disguises/ledger-loader.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: emptyLedgersInCatches,
+  catches: [
+    'try { return await read() } catch (error) { logger.warn("no"); return EMPTY_DISGUISE_LEDGER }',
+    'const ledger = await loadDisguiseLedger(id).catch(() => EMPTY_DISGUISE_LEDGER)',
+    'try { ledger = await read() } catch { ledger = buildDisguiseLedger([]) }',
+    "const ledger = await readOr(EMPTY_DISGUISE_LEDGER, () => loadDisguiseLedger(id), 'nobody is disguised')",
+    "const ledger = await readOr(buildDisguiseLedger([]), read, 'nobody is disguised')",
+    'loadDisguiseLedger(id).then((ledger) => ledger, () => EMPTY_DISGUISE_LEDGER)',
+    'read().then(undefined, () => buildDisguiseLedger([]))',
+  ],
+  passes: [
+    'if (!chatId) return EMPTY_DISGUISE_LEDGER',
+    'try { return EMPTY_DISGUISE_LEDGER } catch (error) { throw error }',
+    'casting.then(() => EMPTY_DISGUISE_LEDGER)',
+    "readOr(null, async () => cast(EMPTY_DISGUISE_LEDGER), 'the notice is not posted')",
+    'try { await read() } catch { ledger = buildDisguiseLedger(rowsInHand) }',
+  ],
 })

@@ -186,6 +186,8 @@ export function repositories() {
       findAllOrThrow: jest.fn(async () => allMounts()),
       findById: jest.fn(async (id: string) => (state.missingMounts.has(id) ? null : { id, name: id })),
     },
+    // Nobody wears a disguise.
+    disguiseTimeline: { findByChatId: async () => [] },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => state.characters.get(id) ?? null),
       findById: jest.fn(async (id: string) => state.characters.get(id) ?? null),

@@ -24,6 +24,9 @@
  *   4. Post a Host bubble at the tail of the source chat linking to the new
  *      chat.
  *
+ * The travelling seats' disguises are carried by `carryDisguises`, which casting
+ * calls first; replayed lines keep the names they were spoken under.
+ *
  * The create handler then runs the rest of init (Prospero project context,
  * Host scenario announcement, Host adds for additional LLMs, Aurora opening
  * outfit whispers, avatar generation triggers) — but skips the auto-generated
@@ -39,6 +42,7 @@
  */
 
 import { loadOutwardCast, outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
+import { buildDisguiseLedger, type DisguiseLedger } from '@/lib/disguises/ledger';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -69,6 +73,8 @@ type Repos = RepositoryContainer;
 export interface ApplyChatContinuationParams {
   newChatId: string;
   sourceChatId: string;
+  /** The source chat's disguises as casting read them ({@link ContinuationSource}). */
+  sourceLedger: DisguiseLedger;
   userId: string;
   repos: Repos;
 }
@@ -86,32 +92,46 @@ export interface ApplyChatContinuationResult {
   newChatGone: boolean;
 }
 
-/** Copy the travelling seats' disguise ledger rows into the new chat. Never throws. */
-async function copyDisguiseLedger(
+/** A continuation's source chat as casting read it, before there was a new chat. */
+export interface ContinuationSource {
+  chat: Pick<ChatMetadata, 'id' | 'participants'>;
+  ledger: DisguiseLedger;
+}
+
+/**
+ * Travelling seats keep their disguises and what they know (D46): the ledger
+ * rows come along, participant ids remapped, and a seat left behind drops out
+ * of every `knownTo`. Casting calls this before `applyChatContinuation`, with
+ * the ledger in hand: one that cannot be read has to stop the cast while there
+ * is no chat for the seats to arrive in as themselves. Answers the new chat's
+ * ledger. Never throws: a failed write is logged.
+ */
+export async function carryDisguises(
   repos: Repos,
-  sourceChatId: string,
-  newChatId: string,
-  participantMap: Map<string, string>,
-): Promise<void> {
+  source: ContinuationSource,
+  newChat: Pick<ChatMetadata, 'id' | 'participants'>,
+): Promise<DisguiseLedger> {
+  const newChatId = newChat.id;
+  const participantMap = buildParticipantIdMap(source.chat.participants, newChat.participants);
+  const copied = source.ledger.rows
+    .filter((row) => participantMap.has(row.participantId))
+    .map((row) => ({
+      ...row,
+      id: randomUUID(),
+      chatId: newChatId,
+      participantId: participantMap.get(row.participantId)!,
+      knownTo: row.knownTo === 'everyone'
+        ? ('everyone' as const)
+        : row.knownTo.map((id) => participantMap.get(id)).filter((id): id is string => !!id),
+      hostMessageId: null,
+      // An index into the SOURCE chat's wardrobe history, which does not
+      // travel: here it would offer a "Change back" to an unrelated outfit.
+      outfitEntryBefore: null,
+      source: 'continuation' as const,
+    }));
+  const ledger = buildDisguiseLedger(copied);
+  if (copied.length === 0) return ledger;
   try {
-    const rows = await repos.disguiseTimeline.findByChatId(sourceChatId);
-    const copied = rows
-      .filter((row) => participantMap.has(row.participantId))
-      .map((row) => ({
-        ...row,
-        id: randomUUID(),
-        chatId: newChatId,
-        participantId: participantMap.get(row.participantId)!,
-        knownTo: row.knownTo === 'everyone'
-          ? ('everyone' as const)
-          : row.knownTo.map((id) => participantMap.get(id)).filter((id): id is string => !!id),
-        hostMessageId: null,
-        // An index into the SOURCE chat's wardrobe history, which does not
-        // travel: here it would offer a "Change back" to an unrelated outfit.
-        outfitEntryBefore: null,
-        source: 'continuation' as const,
-      }));
-    if (copied.length === 0) return;
     const written = await repos.disguiseTimeline.upsertRows(copied);
     logger.debug('[ChatContinuation] Carried the travelling seats\' disguises', { newChatId, rows: copied.length, written });
   } catch (err) {
@@ -120,6 +140,7 @@ async function copyDisguiseLedger(
       error: getErrorMessage(err),
     });
   }
+  return ledger;
 }
 
 /**
@@ -159,6 +180,7 @@ function buildParticipantIdMap(
  */
 async function findLeftBehindCharacters(
   sourceChat: ChatMetadata,
+  sourceLedger: DisguiseLedger,
   newChat: ChatMetadata,
   userId: string,
   repos: Repos,
@@ -181,7 +203,7 @@ async function findLeftBehindCharacters(
   const personaId = isUserPersonaInRoom(newChat, identity) ? identity.characterId : undefined;
 
   // Whoever was left is described as the room knew them.
-  const sourceRoom = await loadOutwardCast(sourceChat, ROOM_VIEWER);
+  const sourceRoom = await loadOutwardCast(sourceChat, ROOM_VIEWER, { ledger: sourceLedger });
   const cards: OffSceneCharacterCard[] = [];
   for (const characterId of leftBehindIds) {
     if (characterId === personaId) {
@@ -537,11 +559,6 @@ export async function applyChatContinuation(
     });
   }
 
-  // Travelling seats keep their disguises and what they know (D46): the
-  // ledger rows come along, participant ids remapped, and a seat left behind
-  // drops out of every `knownTo`. Replayed lines keep their names.
-  await copyDisguiseLedger(repos, sourceChatId, newChatId, participantMap);
-
   // 2. Post the Host link bubble in the new chat first, so the carryover
   //    appears beneath it.
   const linkBubble = await postHostContinuationFromAnnouncement({
@@ -640,7 +657,7 @@ export async function applyChatContinuation(
   //     does not introduce them again.
   let leftBehindCharacterIds: string[] = [];
   try {
-    const leftBehind = await findLeftBehindCharacters(sourceChat, filledChat, params.userId, repos);
+    const leftBehind = await findLeftBehindCharacters(sourceChat, params.sourceLedger, filledChat, params.userId, repos);
     if (leftBehind.length > 0) {
       const notice = await postHostOffSceneCharactersAnnouncement({
         chatId: newChatId,

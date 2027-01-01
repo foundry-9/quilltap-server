@@ -137,6 +137,7 @@ function primeRepos(over: { participants?: AnyRecord[]; messages?: AnyRecord[] }
   }
 
   mockRepos.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => over.messages ?? buildMessages()),

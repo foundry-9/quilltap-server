@@ -53,6 +53,14 @@ import * as inventorySection from '@/lib/inventory/prompt-section'
 import * as narrationAnchor from '@/lib/chat/context/user-narration-anchor'
 
 // Pass-through by default; the bug-199 tests stand in a fixed recall text.
+// The ledger is read from the container of the case that has one; nobody wears a disguise in the others.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async (chatId: string) => {
+    const { EMPTY_DISGUISE_LEDGER, buildDisguiseLedger } = jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger')
+    const timeline = getRepositories()?.disguiseTimeline
+    return timeline ? buildDisguiseLedger(await timeline.findByChatId(chatId)) : EMPTY_DISGUISE_LEDGER
+  },
+}))
 jest.mock('@/lib/services/commonplace-notifications/writer', () => {
   const actual = jest.requireActual('@/lib/services/commonplace-notifications/writer')
   return { ...actual, buildCommonplaceLLMContext: jest.fn(actual.buildCommonplaceLLMContext) }

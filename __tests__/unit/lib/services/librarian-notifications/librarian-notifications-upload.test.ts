@@ -29,6 +29,7 @@ function makeRepos(opts: {
   addMessage?: jest.Mock
 }) {
   return {
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn().mockResolvedValue(opts.chat ?? { id: 'c1' }),
       addMessage: opts.addMessage ?? jest.fn().mockResolvedValue(undefined),

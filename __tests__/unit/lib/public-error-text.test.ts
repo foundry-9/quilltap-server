@@ -3,7 +3,13 @@ import { z } from 'zod'
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { errorResponse, serverError, serverFailure } from '@/lib/api/responses'
 import { publicJob } from '@/lib/background-jobs/public-job'
+import { DatabaseUnavailableError, RepositoryReadError } from '@/lib/database/repository-errors'
+import { HistoryDocumentUnreadableError } from '@/lib/history/store'
+import { ImageGuidanceUnreadableError } from '@/lib/image-gen/guidance-error'
+import { ReachUnreadableError } from '@/lib/mount-index/unread-tier'
+import { toolFailureText } from '@/lib/tool-failure'
 import {
+  DATABASE_UNAVAILABLE_TEXT,
   PATH_STAND_IN,
   publicErrorMessage,
   systemErrorCode,
@@ -131,6 +137,27 @@ it('publicErrorMessage reads any caught value; systemErrorCode only a system cod
   expect(systemErrorCode(Object.assign(new Error('x'), { code: 'ENOSPC' }))).toBe('ENOSPC')
   expect(systemErrorCode(Object.assign(new Error('x'), { code: 'NOT_FOUND' }))).toBeNull()
   expect(systemErrorCode(undefined)).toBeNull()
+})
+
+describe('a read that failed, as an answer and as a tool tells it (S1.P8)', () => {
+  const cause = new Error('disk I/O error')
+  it.each([
+    ['a repository', new RepositoryReadError('chat_disguise_timeline', "Error finding a chat's disguise ledger rows", { cause }), 'Something this needs could not be read just now. Try again in a moment.'],
+    ['a database that is not open', new DatabaseUnavailableError('Mount index database is in degraded mode', { cause }), DATABASE_UNAVAILABLE_TEXT],
+    ['a reach', new ReachUnreadableError("look through the project's shelves", [{ tier: 'project' }] as never), /^Could not look through the project's shelves: .*Nothing was changed; try again in a moment\.$/],
+    ['the guidance for a picture', new ImageGuidanceUnreadableError("the project's style notes", { cause }), /^The easel stands idle: the project's style notes could not be read/],
+    ["a history's file", new HistoryDocumentUnreadableError('Knowledge/Standing.md', { cause }), "The history's file Knowledge/Standing.md could not be read"],
+  ])('%s', (_what, error, said) => {
+    for (const text of [publicErrorMessage(error, 'It failed'), toolFailureText(error, 'a tool', 'It failed')]) {
+      if (typeof said === 'string') expect(text).toBe(said)
+      else expect(text).toMatch(said)
+    }
+  })
+
+  it('a database that is not open is not said to be worth another try', () => {
+    expect(DATABASE_UNAVAILABLE_TEXT).toMatch(/Restart Quilltap/)
+    expect(DATABASE_UNAVAILABLE_TEXT).not.toMatch(/in a moment|degraded|SQLite/)
+  })
 })
 
 describe('what an answer is built from', () => {

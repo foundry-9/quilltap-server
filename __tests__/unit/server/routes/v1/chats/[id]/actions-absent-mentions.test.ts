@@ -8,6 +8,10 @@
 const mockFind = jest.fn()
 const mockResolveAvatar = jest.fn()
 
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
 jest.mock('@/lib/logger', () => ({ logger: { debug: jest.fn(), warn: jest.fn(), info: jest.fn(), error: jest.fn() } }))
 jest.mock('@/lib/chat/absent-mentions', () => ({
   findAbsentMentions: (...a: unknown[]) => mockFind(...a),

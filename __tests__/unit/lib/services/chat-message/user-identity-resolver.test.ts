@@ -1,6 +1,10 @@
 import { resolveUserIdentity, isUserPersonaInRoom, ResolvedUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
     debug: jest.fn(),

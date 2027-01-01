@@ -14,7 +14,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 import { getRepositories } from '@/lib/repositories/factory'
-import { isInvalidRowError } from '@/lib/database/repository-errors'
+import { isInvalidRowError, isReadFailure } from '@/lib/database/repository-errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { pauseForStop } from './stop-pause'
@@ -121,7 +121,9 @@ export function describeStreamError(error: unknown): { errorType: string; errorM
         : 'Response validation failed',
     }
   }
-  if (isInvalidRowError(error)) return { errorType: error.name, errorMessage: publicErrorMessage(error) }
+  if (error instanceof Error && (isInvalidRowError(error) || isReadFailure(error))) {
+    return { errorType: error.name, errorMessage: publicErrorMessage(error) }
+  }
   if (error instanceof Error) return { errorType: error.name, errorMessage: error.message }
   return { errorType: 'unknown', errorMessage: 'Unknown error' }
 }

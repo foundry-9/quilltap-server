@@ -90,6 +90,7 @@ function buildCtx(project: Record<string, unknown> | null) {
   const projectsFindById = jest.fn(async () => project);
   jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } } as never);
   const repos = {
+    disguiseTimeline: { findByChatId: async () => [] },
     connections: {
       findById: jest.fn(async (id: string) => profile(id)),
       findAll: jest.fn(async () => []),

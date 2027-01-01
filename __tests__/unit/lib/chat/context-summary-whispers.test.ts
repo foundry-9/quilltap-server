@@ -146,6 +146,7 @@ function primeRepos(messages: Row[], over: AnyRecord = {}) {
   const update = jest.fn(async () => undefined)
 
   mockRepos.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => messages),

@@ -25,6 +25,7 @@ import { seatIdForCharacter } from '@/lib/chat/speaker-names';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import { readLetter, resolveMailPath } from './mailbox';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 const logger = createServiceLogger('PostOffice:Address');
 
@@ -69,6 +70,9 @@ async function originalLetter(sender: SenderRow, inReplyTo: string | null | unde
  *   2. Otherwise, the disguise the sender's seat is wearing in the chat the
  *      letter is sent from.
  *   3. Otherwise, the character.
+ *
+ * @throws UnreadableError when the letter, the chat or its disguises cannot be
+ *   read: nothing is sent, since the wearer's own name would be on it
  */
 export async function postalIdentityFor(
   chatId: string | null | undefined,
@@ -81,7 +85,7 @@ export async function postalIdentityFor(
     return { name: original.frontmatter.forDisguiseName, postalId: original.frontmatter.forDisguiseId, disguiseId: original.frontmatter.forDisguiseId };
   }
   if (chatId) {
-    const chat = await getRepositories().chats.findById(chatId);
+    const chat = await withStrictRepositoryFailures(() => getRepositories().chats.findById(chatId));
     // The sender's seat there, present first; a seat that has left signs nothing.
     const seatId = chat ? seatIdForCharacter(chat.participants, sender.id, { excludeRemoved: true }) : null;
     if (seatId) {
@@ -190,7 +194,8 @@ export async function resolveMailRecipient(
 
 /**
  * Before a character's mail check in a chat: release any letters held for a
- * disguise its seat is wearing there. Never throws.
+ * disguise its seat is wearing there. Never throws: when the ledger cannot be
+ * read they stay held, and the next mail check asks again.
  */
 export async function releaseHeldMailForSeat(
   chatId: string,

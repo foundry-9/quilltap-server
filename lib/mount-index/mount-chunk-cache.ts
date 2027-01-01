@@ -26,8 +26,6 @@ import { getRepositories } from '@/lib/repositories/locator'
 import { logger } from '@/lib/logger'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { getErrorMessage } from '@/lib/error-utils'
-import { isUnreadableError } from '@/lib/database/repository-errors'
-import { strictRepositoryFailuresActive, withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 /**
  * A single chunk with everything `searchDocumentChunks` needs — no further
@@ -106,14 +104,13 @@ export function setMountChunkInvalidationListener(listener: MountChunkInvalidati
 
 /**
  * Load chunks for a single mount point from the repository and freeze them
- * into the cache shape. Read strictly whoever asks: the finder's empty answer
- * for a failed read would be kept as an empty store.
+ * into the cache shape.
  *
  * @throws when the chunks cannot be read
  */
 async function loadMountPoint(mountPointId: string): Promise<CachedMountChunk[]> {
   const repos = getRepositories()
-  const chunks = await withStrictRepositoryFailures(() => repos.docMountChunks.findAllWithEmbeddingsByMountPointIds([mountPointId]))
+  const chunks = await repos.docMountChunks.findAllWithEmbeddingsByMountPointIds([mountPointId])
 
   const cached: CachedMountChunk[] = chunks.map(chunk => ({
     id: chunk.id,
@@ -142,8 +139,11 @@ async function loadMountPoint(mountPointId: string): Promise<CachedMountChunk[]>
  * read may not have seen, and caching it would bury that write until the next
  * one.
  *
- * A load that fails is not cached either, so the next call reads again. Outside
- * the strict scope the store is left out of the answer; inside it, this throws.
+ * A load that fails throws and is not cached, so the next call reads again; the
+ * stores loaded before it are kept. A search that may go on without a store asks
+ * for one at a time (`searchDocumentChunks`).
+ *
+ * @throws when the chunks of any of them cannot be read
  */
 export async function getChunksForMountPoints(mountPointIds: string[]): Promise<CachedMountChunk[]> {
   const results: CachedMountChunk[] = []
@@ -151,16 +151,7 @@ export async function getChunksForMountPoints(mountPointIds: string[]): Promise<
     let chunks = state.cache.get(mountPointId)
     if (!chunks) {
       const startedFrom = loadToken(mountPointId)
-      try {
-        chunks = await loadMountPoint(mountPointId)
-      } catch (error) {
-        if (strictRepositoryFailuresActive() || !isUnreadableError(error)) throw error
-        logger.warn('Mount chunk cache: a store could not be read and is left out of this search', {
-          mountPointId,
-          error: getErrorMessage(error),
-        })
-        continue
-      }
+      chunks = await loadMountPoint(mountPointId)
       if (loadToken(mountPointId) === startedFrom) {
         state.cache.set(mountPointId, chunks)
       } else {

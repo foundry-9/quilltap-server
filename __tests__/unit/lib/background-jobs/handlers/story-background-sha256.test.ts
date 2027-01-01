@@ -115,6 +115,7 @@ beforeEach(() => {
 
 
   mockGetRepositories.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: CHAT_ID,

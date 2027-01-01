@@ -25,6 +25,7 @@ import { createBackup } from '@/lib/backup/backup-service';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
 import { restore } from '@/lib/backup/restore/restore';
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger';
 import { replayTranscript, replayWhatLands, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { RepositoryReadError } from '@/lib/database/repository-errors';
@@ -440,7 +441,7 @@ describe('L114: every way in that replays a transcript', () => {
       const sourceChatId = await filled(count);
       const newChatId = await emptyChat('The Next Gallery', { participants: [seated()] });
       return async () => {
-        await applyChatContinuation({ newChatId, sourceChatId, userId: SINGLE_USER_ID, repos: getRepositories() });
+        await applyChatContinuation({ newChatId, sourceChatId, sourceLedger: EMPTY_DISGUISE_LEDGER, userId: SINGLE_USER_ID, repos: getRepositories() });
         return newChatId;
       };
     }],

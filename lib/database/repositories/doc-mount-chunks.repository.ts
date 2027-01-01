@@ -285,7 +285,10 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
-   * Find all chunks with non-null embeddings for a set of mount point IDs.
+   * Find all chunks with non-null embeddings for a set of mount point IDs. An
+   * empty answer means that they have none: it is kept by the chunk cache.
+   *
+   * @throws RepositoryReadError
    */
   async findAllWithEmbeddingsByMountPointIds(mountPointIds: string[]): Promise<DocMountChunk[]> {
     return this.safeQuery(
@@ -296,7 +299,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
 
         const allChunks: DocMountChunk[] = [];
         for (const mountPointId of mountPointIds) {
-          const chunks = await this.findByFilter(
+          const chunks = await this.findByFilterOrThrow(
             { mountPointId } as TypedQueryFilter<DocMountChunk>
           );
           allChunks.push(...chunks);
@@ -309,8 +312,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
         return withEmbeddings;
       },
       'Error finding chunks with embeddings by mount point IDs',
-      { mountPointIdCount: mountPointIds.length },
-      []
+      { mountPointIdCount: mountPointIds.length }
     );
   }
 

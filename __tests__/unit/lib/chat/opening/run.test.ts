@@ -29,6 +29,7 @@ import { whileCasting } from '@/lib/chat/opening/castings'
 import { OPENING_PHASES, reconcileStaleOpeningsAtStartup, runOpening, waitForOpening } from '@/lib/chat/opening/run'
 import { allowRunsAfterUnlock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { seatArrivals } from '@/lib/chat/opening/arrival'
+import { RepositoryReadError } from '@/lib/database/repository-errors'
 import { startAutonomousRoomManually } from '@/lib/services/chat-message/autonomous-room.service'
 import { publishRealtime } from '@/lib/realtime/bus'
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator'
@@ -102,6 +103,33 @@ describe('a lock during the opening', () => {
     expect(states.at(-2)).toEqual(['running', lastDone])
     expect(states).not.toContainEqual(['done', undefined, null])
     expect(said).not.toContain('done')
+  })
+})
+
+describe('something the opening needs cannot be read (S1.P8)', () => {
+  const unread = () => new RepositoryReadError('chat_disguise_timeline', 'Error finding rows', { cause: new Error('disk I/O error') })
+
+  it('it is put back to be resumed at that phase, and whoever waits for it hears so', async () => {
+    const repos = makeRepos()
+    const { narrator, said } = recordingNarrator()
+    const greet = jest.fn(async () => {})
+    jest.mocked(seatArrivals).mockRejectedValueOnce(unread())
+    const open = () => runOpening({ repos: repos as never, chatId: CHAT, userId: 'u1', trigger: 'open', narrator, greet })
+    const both = await Promise.allSettled([open(), open()])
+
+    expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+    expect(seatArrivals).toHaveBeenCalledTimes(1)
+    const states = repos.chats.setOpeningState.mock.calls.map((call) => (call as unknown[]).slice(1))
+    expect(states.slice(-2)).toEqual([['running', 'host-user-character'], ['pending']])
+    expect(greet).not.toHaveBeenCalled()
+    expect(said).not.toContain('done')
+  })
+
+  it('any other failure of a phase does not hold the chat up', async () => {
+    const repos = makeRepos()
+    jest.mocked(seatArrivals).mockRejectedValueOnce(new Error('no such hat'))
+    await runOpening({ repos: repos as never, chatId: CHAT, userId: 'u1', trigger: 'open' })
+    expect(repos.chats.setOpeningState).toHaveBeenLastCalledWith(CHAT, 'done', undefined, null)
   })
 })
 

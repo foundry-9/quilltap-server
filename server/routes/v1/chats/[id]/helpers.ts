@@ -5,6 +5,7 @@
  */
 
 import { nameOfSeatNow, type SpeakerNamesChat } from '@/lib/chat/speaker-names';
+import type { DisguiseLedger } from '@/lib/disguises/ledger';
 import { z } from 'zod';
 import { enrichWithDefaultImage, enrichWithApiKey } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -54,14 +55,16 @@ export async function resolveParticipantCharacterName(
 /**
  * The name a seat goes by now, for a Staff writer's line — the outward door's
  * `nameInForce` — falling back to the character row's own name when the seat
- * cannot be named.
+ * cannot be named. A writer that has just saved the seat passes the `ledger` it
+ * holds: a read that failed there would lose the line.
  */
 export async function resolveSeatNameInForce(
   chat: SpeakerNamesChat,
   participantId: string,
   fallback: string,
+  ledger?: DisguiseLedger,
 ): Promise<string> {
-  const inForce = await nameOfSeatNow(chat, participantId);
+  const inForce = await nameOfSeatNow(chat, participantId, { ledger });
   logger.debug('[Chats v1] Seat name in force resolved for a Staff line', {
     chatId: chat.id, participantId, fromBook: inForce !== undefined,
   });
@@ -177,13 +180,64 @@ export async function validateParticipantUpdate(
   return null;
 }
 
+/** What a participant update changes, and what its announcements say of it. */
+export interface ParticipantNotice {
+  presenceChanged: boolean;
+  /** Null when nothing is to be announced, or the seat has no character. */
+  seatName: string | null;
+  profileLabels: { oldProfileLabel: string | null; newProfileLabel: string | null } | null;
+}
+
+/** A seat's status, for rows of before the column had one. */
+const statusOf = (seat: ChatParticipantBase | undefined) =>
+  seat?.status || (seat?.isActive ? 'active' : (seat?.removedAt ? 'removed' : 'absent'));
+
 /**
- * Handle participant update with impersonation sync
+ * Read what the announcements of a participant update will say, before its
+ * first write (and before the room gate, which converts a room for good). The
+ * room hears of a change from them, and a second try finds nothing changed to
+ * announce, so a read that fails has to stop the change itself.
+ */
+export async function readParticipantNotice(
+  chat: ChatMetadata,
+  data: z.infer<typeof updateParticipantSchema>,
+  repos: Repos,
+): Promise<ParticipantNotice> {
+  const { participantId } = data;
+  const seat = chat.participants.find((p) => p.id === participantId);
+  const oldConnectionProfileId = seat?.connectionProfileId ?? null;
+  const profileChanged = data.connectionProfileId !== undefined && data.connectionProfileId !== oldConnectionProfileId;
+  const presenceChanged = data.status
+    ? data.status !== statusOf(seat)
+    : data.isActive !== undefined && data.isActive !== seat?.isActive;
+  const character = (profileChanged || presenceChanged) && seat?.characterId
+    ? await repos.characters.findById(seat.characterId)
+    : null;
+  const seatName = character ? await resolveSeatNameInForce(chat, participantId, character.name) : null;
+  const profileLabel = async (id: string | null | undefined) =>
+    (id ? (await repos.connections.findById(id))?.name : null) ?? null;
+  const profileLabels = profileChanged && seatName !== null
+    ? {
+        // A damaged profile must not hold on to the seat that is leaving it.
+        oldProfileLabel: await readOr(null, () => profileLabel(oldConnectionProfileId), 'the notice does not name the profile the seat had'),
+        newProfileLabel: await profileLabel(data.connectionProfileId),
+      }
+    : null;
+  logger.debug('[Chats v1] Participant update read what it will announce', {
+    chatId: chat.id, participantId, profileChanged, presenceChanged, named: seatName !== null,
+  });
+  return { presenceChanged, seatName, profileLabels };
+}
+
+/**
+ * Handle participant update with impersonation sync. `notice` is what the
+ * caller read already ({@link readParticipantNotice}); otherwise it is read here.
  */
 export async function handleParticipantUpdate(
   chatId: string,
   data: z.infer<typeof updateParticipantSchema>,
-  repos: Repos
+  repos: Repos,
+  notice?: ParticipantNotice,
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   const { participantId, ...participantData } = data;
 
@@ -196,33 +250,8 @@ export async function handleParticipantUpdate(
   }
 
   const oldParticipant = chat.participants.find((p) => p.id === participantId);
-  const oldConnectionProfileId = oldParticipant?.connectionProfileId ?? null;
-  const oldStatus = oldParticipant?.status || (oldParticipant?.isActive ? 'active' : (oldParticipant?.removedAt ? 'removed' : 'absent'));
-
-  // What the announcements below say is read before the first write. The room
-  // hears of a change from them, and a second try finds nothing changed to
-  // announce, so a read that fails has to stop the change itself.
-  const profileChanged = participantData.connectionProfileId !== undefined
-    && participantData.connectionProfileId !== oldConnectionProfileId;
-  const presenceChanged = participantData.status
-    ? participantData.status !== oldStatus
-    : participantData.isActive !== undefined && participantData.isActive !== oldParticipant?.isActive;
-  const character = (profileChanged || presenceChanged) && oldParticipant?.characterId
-    ? await repos.characters.findById(oldParticipant.characterId)
-    : null;
-  const seatName = character ? await resolveSeatNameInForce(chat, participantId, character.name) : null;
-  const profileLabel = async (id: string | null | undefined) =>
-    (id ? (await repos.connections.findById(id))?.name : null) ?? null;
-  const profileLabels = profileChanged && seatName !== null
-    ? {
-        // A damaged profile must not hold on to the seat that is leaving it.
-        oldProfileLabel: await readOr(null, () => profileLabel(oldConnectionProfileId), 'the notice does not name the profile the seat had'),
-        newProfileLabel: await profileLabel(participantData.connectionProfileId),
-      }
-    : null;
-  logger.debug('[Chats v1] Participant update read what it will announce', {
-    chatId, participantId, profileChanged, presenceChanged, named: seatName !== null,
-  });
+  const oldStatus = statusOf(oldParticipant);
+  const { presenceChanged, seatName, profileLabels } = notice ?? await readParticipantNotice(chat, data, repos);
 
   const result = await repos.chats.updateParticipant(chatId, participantId, participantData);
   if (!result) {
@@ -344,7 +373,8 @@ export async function handleParticipantUpdate(
   // build. Other updates (impersonation, status, etc.) don't change the stack
   // for this participant, but a new user-controlled participant could affect
   // {{user}}/{{persona}} for everyone, so when controlledBy flips we
-  // recompile all stacks. Failures are non-fatal (read-through fallback).
+  // recompile all stacks. One that fails is not kept (the compiler drops it),
+  // and that seat's turns build their own.
   if (finalChat) {
     try {
       const promptChanged =
@@ -359,10 +389,12 @@ export async function handleParticipantUpdate(
         logger.debug('[Chats v1] Recompiling identity stack after participant prompt change', {
           chatId, participantId, promptChanged, subpromptsChanged,
         });
-        await compileIdentityStackForParticipant(finalChat, participantId);
       }
+      // Every seat's stack covers this one's.
       if (participantData.controlledBy !== undefined) {
         await compileAllIdentityStacks(finalChat);
+      } else if (promptChanged || subpromptsChanged) {
+        await compileIdentityStackForParticipant(finalChat, participantId);
       }
     } catch (error) {
       logger.warn('[Chats v1] Failed to recompile identity stacks after participant update', {

@@ -31,7 +31,7 @@ jest.mock('@/lib/repositories/factory', () => {
       { id: '11111111-1111-4111-8111-111111111111', name: 'Novel', formerNames: ['Novel Drafts'] },
     ]),
   };
-  return { getRepositories: () => ({ chats, docMountPoints }) };
+  return { getRepositories: () => ({ disguiseTimeline: { findByChatId: async () => [] }, chats, docMountPoints }) };
 });
 
 import {

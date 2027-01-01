@@ -9,6 +9,11 @@ import { MessageEventSchema } from '@/lib/schemas/types'
 import { buildSummaryContent, buildSummaryOpaqueContent } from '@/lib/services/librarian-notifications/writer'
 import { dispatchCourierTransport } from '@/lib/services/chat-message/courier-transport.service'
 
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
+
 const at = (second: number) => `2026-05-01T00:00:${String(second).padStart(2, '0')}.000Z`
 const id = (n: number) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
 const [WREN, HOLLIS] = [id(80), id(81)]

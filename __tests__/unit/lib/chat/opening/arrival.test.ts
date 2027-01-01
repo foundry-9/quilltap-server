@@ -52,8 +52,11 @@ import { postOpeningOutfitWhisper } from '@/lib/services/aurora-notifications/wr
 import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-service'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { getRepositories } from '@/lib/repositories/factory'
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger'
 
 const CHAT = 'chat-1'
+/** Nobody is disguised, as the door read it before the seat was saved. */
+const disguises = { ledger: EMPTY_DISGUISE_LEDGER, source: null }
 const SOURCE = 'chat-source'
 const CHOOSER = 'char-chooser'
 const PLAIN = 'char-plain'
@@ -80,6 +83,7 @@ function makeRepos(opts: { avatarGenerationEnabled?: boolean; sourceOutfitFor?: 
     [PLAIN]: { id: PLAIN, name: 'Jeeves', canChooseOutfit: false },
   }
   const repos = {
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn(async (id: string) => (id === CHAT ? chat : id === SOURCE ? source : null)),
       getEquippedOutfitForCharacter: jest.fn(async () => opts.equipped ?? ({ top: ['shirt-1'], bottom: [], footwear: [], accessories: [], hair: [] })),
@@ -121,17 +125,17 @@ describe('every door asks a canChooseOutfit character to dress themselves when n
   })
 
   it('a seat added mid-chat', async () => {
-    await seatArrival(makeRepos(), CHAT, { characterId: CHOOSER, redress: true }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(makeRepos(), CHAT, { characterId: CHOOSER, redress: true }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(modesSent()).toEqual([[CHOOSER, 'llm_choose']])
   })
 
   it('a merge, when the merged chat has no outfit on file for them', async () => {
-    await seatArrival(makeRepos(), CHAT, { characterId: CHOOSER, redress: true }, { source: 'merge', userId: 'u1', sourceChatId: SOURCE })
+    await seatArrival(makeRepos(), CHAT, { characterId: CHOOSER, redress: true }, { disguises, source: 'merge', userId: 'u1', sourceChatId: SOURCE })
     expect(modesSent()).toEqual([[CHOOSER, 'llm_choose']])
   })
 
   it('a merge carries the merged chat\'s outfit forward when there is one', async () => {
-    await seatArrival(makeRepos({ sourceOutfitFor: [CHOOSER] }), CHAT, { characterId: CHOOSER, redress: true }, { source: 'merge', userId: 'u1', sourceChatId: SOURCE })
+    await seatArrival(makeRepos({ sourceOutfitFor: [CHOOSER] }), CHAT, { characterId: CHOOSER, redress: true }, { disguises, source: 'merge', userId: 'u1', sourceChatId: SOURCE })
     expect(modesSent()).toEqual([[CHOOSER, 'previous_chat']])
   })
 
@@ -140,7 +144,7 @@ describe('every door asks a canChooseOutfit character to dress themselves when n
       characterId: CHOOSER,
       outfitSelection: { characterId: CHOOSER, mode: 'none' },
       redress: true,
-    }, { source: 'participant-added', userId: 'u1' })
+    }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(modesSent()).toEqual([[CHOOSER, 'none']])
   })
 })
@@ -149,7 +153,7 @@ describe('every arrival is announced and drawn', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('a join with avatar generation on: one opening-outfit whisper, one avatar refresh', async () => {
-    await seatArrival(makeRepos({ avatarGenerationEnabled: true }), CHAT, { characterId: PLAIN, redress: true }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(makeRepos({ avatarGenerationEnabled: true }), CHAT, { characterId: PLAIN, redress: true }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(postOpeningOutfitWhisper).toHaveBeenCalledTimes(1)
     expect(postOpeningOutfitWhisper).toHaveBeenCalledWith(expect.objectContaining({ chatId: CHAT, characterName: 'Jeeves' }))
     expect(enqueueCharacterAvatarGeneration).toHaveBeenCalledTimes(1)
@@ -157,13 +161,13 @@ describe('every arrival is announced and drawn', () => {
   })
 
   it('a join with avatar generation off: the whisper alone', async () => {
-    await seatArrival(makeRepos({ avatarGenerationEnabled: false }), CHAT, { characterId: PLAIN, redress: true }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(makeRepos({ avatarGenerationEnabled: false }), CHAT, { characterId: PLAIN, redress: true }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(postOpeningOutfitWhisper).toHaveBeenCalledTimes(1)
     expect(enqueueCharacterAvatarGeneration).not.toHaveBeenCalled()
   })
 
   it('runs the steps in the one order: outfit, inventory, then the announcements', async () => {
-    await seatArrival(makeRepos(), CHAT, { characterId: PLAIN, redress: true }, { source: 'merge', userId: 'u1' })
+    await seatArrival(makeRepos(), CHAT, { characterId: PLAIN, redress: true }, { disguises, source: 'merge', userId: 'u1' })
     const order = [
       (applyOutfitSelections as jest.Mock).mock.invocationCallOrder[0],
       (applyInventoryDefaults as jest.Mock).mock.invocationCallOrder[0],
@@ -177,7 +181,7 @@ describe('every arrival is announced and drawn', () => {
     const repos = makeRepos() as unknown as { chats: { findById: jest.Mock } }
     const dressed = { ...(await repos.chats.findById(CHAT)), equippedOutfit: { [PLAIN]: { top: ['shirt-1'] } } }
     repos.chats.findById.mockImplementation(async (id: string) => (id === CHAT ? dressed : null))
-    await seatArrival(repos as never, CHAT, { characterId: PLAIN }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(repos as never, CHAT, { characterId: PLAIN }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(applyOutfitSelections).not.toHaveBeenCalled()
     expect(postOpeningOutfitWhisper).toHaveBeenCalledTimes(1)
   })
@@ -202,12 +206,12 @@ describe('the opening-outfit whisper needs a wardrobe to speak of', () => {
 
   it('is skipped when nothing is worn and nothing is in reach', async () => {
     ;(loadWearablePool as jest.Mock).mockResolvedValueOnce({ getMany: () => [], wearable: () => [], unread: [] })
-    await seatArrival(makeRepos({ equipped: NOTHING }), CHAT, { characterId: PLAIN, redress: true }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(makeRepos({ equipped: NOTHING }), CHAT, { characterId: PLAIN, redress: true }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(postOpeningOutfitWhisper).not.toHaveBeenCalled()
   })
 
   it('still announces a character who owns clothes and wears none', async () => {
-    await seatArrival(makeRepos({ equipped: NOTHING }), CHAT, { characterId: PLAIN, redress: true }, { source: 'participant-added', userId: 'u1' })
+    await seatArrival(makeRepos({ equipped: NOTHING }), CHAT, { characterId: PLAIN, redress: true }, { disguises, source: 'participant-added', userId: 'u1' })
     expect(postOpeningOutfitWhisper).toHaveBeenCalledTimes(1)
   })
 })

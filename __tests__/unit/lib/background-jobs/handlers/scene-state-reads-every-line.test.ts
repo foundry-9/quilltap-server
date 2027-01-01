@@ -37,6 +37,7 @@ async function unread(turns: number, noise: (turn: number, add: (id: string, ext
   const read = jest.mocked(updateSceneState)
   read.mockReset().mockResolvedValue({ success: true, result: { location: 'Garden', characters: [] } } as never)
   jest.mocked(getRepositories).mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: { findById: async () => chat, getMessages: async () => events, update: async (_: string, p: object) => Object.assign(chat, p) },
     characters: { findById: async () => null, findNamesByIds: async () => new Map() },
     connections: { findById: async () => ({ id: 'c', provider: 'OPENAI' }), findAll: async () => [] },

@@ -15,6 +15,7 @@ import { triggerTurnMemoryExtraction } from '@/lib/services/chat-message/memory-
 import { finalizeScriptedOpener } from '@/lib/services/chat-message/message-finalizer.service'
 import { handleSendMessage } from '@/lib/services/chat-message/orchestrator.service'
 import { executeTurnChain } from '@/lib/services/chat-message/turn-orchestrator.service'
+import { RepositoryReadError } from '@/lib/database/repository-errors'
 import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
@@ -108,6 +109,61 @@ it('keeps a reply unchecked when the transcript it would be checked against cann
     cheapLLMSelection: null, connectionProfile: {} as never, conciergePolicy: {} as never, allProfiles: [], onConfirming: jest.fn(), onAffirming: jest.fn(),
   } as never))
   expect(answer).toEqual({ confirmed: null })
+})
+
+it('keeps a reply unchecked when the disguises cannot be read (S1.P8)', async () => {
+  const repos = room()
+  repos.failReads('disguiseTimeline', 'findByChatId')
+  const onConfirming = jest.fn()
+  const answer = await maybeConfirmAnswer({
+    repos: repos.container, chatId: 'x', userId: 'u', chat: chat() as never, character: cast[1] as never, characterParticipant: seat('A') as never,
+    reply: 'The mill burned down in March.', messageId: 'm2', participantCharacters: new Map(), globalEnabled: true,
+    toolMessages: [{ toolName: 'doc_read_file', success: true, content: 'The mill stands.' }],
+    cheapLLMSelection: null, connectionProfile: {} as never, conciergePolicy: {} as never, allProfiles: [], onConfirming, onAffirming: jest.fn(),
+  } as never)
+  expect(answer).toEqual({ confirmed: null })
+  // No model was asked: it would have read the lines under the wrong names.
+  expect(onConfirming).not.toHaveBeenCalled()
+})
+
+it('does not read the disguises for an answer with nothing to check (S1.P8)', async () => {
+  const repos = room()
+  repos.failReads('disguiseTimeline', 'findByChatId')
+  const answer = await maybeConfirmAnswer({
+    repos: repos.container, chatId: 'x', userId: 'u', chat: chat() as never, character: cast[1] as never, characterParticipant: seat('A') as never,
+    reply: 'Good evening.', messageId: 'm2', toolMessages: [], participantCharacters: new Map(), globalEnabled: true,
+    cheapLLMSelection: null, connectionProfile: {} as never, conciergePolicy: {} as never, allProfiles: [], onConfirming: jest.fn(), onAffirming: jest.fn(),
+  } as never)
+  expect(answer).toBeNull()
+  expect(repos.mocks.disguiseTimeline.findByChatId).not.toHaveBeenCalled()
+})
+
+it('lets the next character speak when the disguises cannot be read, and names nobody (S1.P8)', async () => {
+  const repos = room()
+  repos.failReads('disguiseTimeline', 'findByChatId')
+  const { frames, controller } = sink()
+  const processChainedMessage = jest.fn(async () => ({ ...spoken, messageId: 'm2', closedCycle: true }))
+  await executeTurnChain({
+    repos: repos.container, chatId: 'x', userId: 'u', initialContinueMode: false, encoder: new TextEncoder(), controller,
+    initialResult: { ...spoken, closedCycle: false } as never, processChainedMessage: processChainedMessage as never,
+  })
+  expect(processChainedMessage).toHaveBeenCalled()
+  // Seat B's own name is "B"; the frame must not carry it as if it were known.
+  expect(frames.join('')).toMatch(/"characterName":"Unknown"/)
+  expect(frames.join('')).not.toMatch(/"reason":"error"/)
+})
+
+it("tells why a later character's turn failed without the table or the driver's words (S1.P8)", async () => {
+  const repos = room()
+  repos.mocks.disguiseTimeline.findByChatId.mockResolvedValue([])
+  const { frames, controller } = sink()
+  await executeTurnChain({
+    repos: repos.container, chatId: 'x', userId: 'u', initialContinueMode: false, encoder: new TextEncoder(), controller,
+    initialResult: { ...spoken, closedCycle: false } as never,
+    processChainedMessage: (async () => { throw new RepositoryReadError('chat_disguise_timeline', 'Error finding rows', { cause: new Error('disk I/O error') }) }) as never,
+  })
+  expect(frames.join('')).toContain('"reason":"Something this needs could not be read just now. Try again in a moment."')
+  expect(frames.join('')).not.toMatch(/chat_disguise_timeline|disk I/)
 })
 
 it('hands the floor back in Storyteller mode when the mode cannot be read', async () => {

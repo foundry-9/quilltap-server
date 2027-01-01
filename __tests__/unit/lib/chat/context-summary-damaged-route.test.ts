@@ -46,6 +46,7 @@ beforeEach(() => {
     { type: 'message', id: `a${i}`, role: 'ASSISTANT', content: `a ${i}`, participantId: 'p-1', createdAt: '2026-09-23T04:00:01.000Z' },
   ]).flat()
   repos = useFakeRepositories({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: async () => ({ id: CHAT, title: 'The Letters', chatType: 'salon', participants: [], conciergeMode: null, contextSummary: null, lastSummaryTurn: 0 }) as never,
       getMessages: async () => messages as never,

@@ -18,6 +18,10 @@ import { resolveCustomToolRoster, executeCustomTool } from '@/lib/pascal/custom-
 import { postPascalResult } from '@/lib/services/pascal/writer';
 import { resolveStateCascade } from '@/lib/state/state-cascade';
 
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = {
     info: jest.fn(),

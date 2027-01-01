@@ -101,6 +101,7 @@ const createBufferedRepos = (initial: {
       get messageAdds() { return messageAdds },
     },
     repos: {
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: jest.fn(async () => ({ ...committed })),
         getMessages: jest.fn(async () => messageAdds),

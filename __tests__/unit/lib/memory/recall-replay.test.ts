@@ -108,6 +108,7 @@ function primeRepos(
       : over.chat
 
   mockRepos.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => over.messages ?? DEFAULT_MESSAGES),

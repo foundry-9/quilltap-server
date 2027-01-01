@@ -186,6 +186,9 @@ export async function dispatchCourierTransport(
     ? { informRowIds: delivery.informRowIds, mailAlertsOwed, ...(stillParked.length > 0 ? { stillParked } : {}) }
     : null
 
+  // Read before the turn is parked: a turn that fails has parked nothing.
+  const shownName = (await nameOfSeatNow(chat, characterParticipant.id)) ?? character.name
+
   const placeholderId = crypto.randomUUID()
   const placeholderMessage = {
     id: placeholderId,
@@ -209,7 +212,7 @@ export async function dispatchCourierTransport(
   safeEnqueue(controller, encodePendingExternalTurnEvent(encoder, {
     messageId: placeholderId,
     participantId: characterParticipant.id,
-    characterName: (await nameOfSeatNow(chat, characterParticipant.id)) ?? character.name,
+    characterName: shownName,
   }))
 
   safeEnqueue(controller, encodeDoneEvent(encoder, {

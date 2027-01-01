@@ -12,14 +12,15 @@
  * Every LLM-controlled, non-removed seat of the character is a candidate;
  * `seatFilter` narrows that, and `prepareSeat` may write to the seat (and
  * return the updated chat) before it is recompiled. Everything fails soft: a
- * seat that cannot be recompiled logs and is left to the read-through
- * fallback, exactly as the compiler itself behaves. Parent process only.
+ * seat that cannot be recompiled logs, the compiler drops its old stack, and
+ * its turns build their own. Parent process only.
  *
  * @module system-prompt-compiler/character-fanout
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types';
@@ -41,6 +42,24 @@ export interface CharacterSeatFanoutOptions {
   seatFilter?: (seat: ChatParticipantBase) => boolean;
   /** Runs before a seat's recompile; returns the updated chat when it wrote one. */
   prepareSeat?: (chat: ChatMetadataBase, seat: ChatParticipantBase) => Promise<ChatMetadataBase | null>;
+}
+
+/**
+ * The chat as it is now, for the next seat's recompile, which merges into the
+ * stacks it is handed: from the row as it was before the fan-out, it would put
+ * another seat's old stack back. Null when the chat is gone. When it cannot be
+ * read, no stack of it is taken over, and the other seats' turns build their own.
+ */
+async function chatNow(chat: ChatMetadataBase): Promise<ChatMetadataBase | null> {
+  try {
+    return await withStrictRepositoryFailures(() => getRepositories().chats.findById(chat.id));
+  } catch (error) {
+    logger.warn('Could not read a chat again in an identity-stack fan-out; no stored stack of it is kept', {
+      chatId: chat.id,
+      error: getErrorMessage(error),
+    });
+    return { ...chat, compiledIdentityStacks: {} };
+  }
 }
 
 /** Recompile the identity stack of every matching seat of `characterId`. */
@@ -75,16 +94,29 @@ export async function recompileCharacterSeats(
     if (seats.length === 0) continue;
     chatsTouched += 1;
 
-    let current: ChatMetadataBase = chat;
     for (const seat of seats) {
-      try {
-        if (options.prepareSeat) {
-          const updated = await options.prepareSeat(chat, seat);
-          if (updated) current = updated;
+      let current: ChatMetadataBase | null = null;
+      if (options.prepareSeat) {
+        try {
+          current = await options.prepareSeat(chat, seat);
+        } catch (error) {
+          // The seat is compiled as it stands: its stored stack is of before the change.
+          logger.warn('Failed to prepare a seat in an identity-stack fan-out', {
+            chatId: chat.id,
+            participantId: seat.id,
+            characterId,
+            reason: options.reason,
+            error: getErrorMessage(error),
+          });
         }
+      }
+      current ??= await chatNow(chat);
+      if (!current) break;
+      try {
         await compileIdentityStackForParticipant(current, seat.id);
         seatsRecompiled += 1;
       } catch (error) {
+        // The compiler has dropped the seat's old stack; its turns build their own.
         logger.warn('Failed to recompile a seat in an identity-stack fan-out', {
           chatId: chat.id,
           participantId: seat.id,

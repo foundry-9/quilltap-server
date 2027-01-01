@@ -13,8 +13,7 @@ import {
   invalidateMountPoint,
   setMountChunkInvalidationListener,
 } from '@/lib/mount-index/mount-chunk-cache';
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
-import { failedRead } from '../../../helpers/failed-read';
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories';
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() },
@@ -82,23 +81,33 @@ describe('loading', () => {
 });
 
 describe('a load that fails', () => {
-  it('is not kept as an empty store: a strict search after a soft one still learns of the failure', async () => {
-    findAllWithEmbeddingsByMountPointIds.mockImplementationOnce(() => failedRead([])).mockImplementationOnce(() => failedRead([]));
+  const read = async (ids: string[]) => ids.map((id) => chunk(`c-${id}`, id, `of ${id}`)) as never;
+  let repos: FakeRepositories;
+  const mend = () => repos.mocks.docMountChunks.findAllWithEmbeddingsByMountPointIds.mockImplementation(read);
 
-    // The knowledge of an ordinary turn, which goes on without the store.
-    expect(await getChunksForMountPoints([MP_A])).toEqual([]);
-
-    await expect(withStrictRepositoryFailures(() => getChunksForMountPoints([MP_A]))).rejects.toThrow();
+  beforeEach(() => {
+    repos = useFakeRepositories({ docMountChunks: { findAllWithEmbeddingsByMountPointIds: read } });
   });
 
-  it('is read again by the next search, and costs the other stores nothing', async () => {
-    findAllWithEmbeddingsByMountPointIds
-      .mockImplementationOnce(() => failedRead([]))
-      .mockResolvedValueOnce([chunk('c2', MP_B, 'the other')])
-      .mockResolvedValueOnce([chunk('c1', MP_A, 'readable again')]);
+  it('rejects and is not kept as an empty store: the next one reads again', async () => {
+    repos.failReads('docMountChunks', 'findAllWithEmbeddingsByMountPointIds');
+    await expect(getChunksForMountPoints([MP_A])).rejects.toMatchObject({ code: 'READ_FAILED' });
 
-    expect((await getChunksForMountPoints([MP_A, MP_B])).map(c => c.content)).toEqual(['the other']);
-    expect((await getChunksForMountPoints([MP_A, MP_B])).map(c => c.content)).toEqual(['readable again', 'the other']);
+    mend();
+    expect((await getChunksForMountPoints([MP_A])).map(c => c.content)).toEqual(['of mp-a']);
+  });
+
+  it('keeps what the stores before it answered', async () => {
+    await getChunksForMountPoints([MP_B]);
+    repos.failReads('docMountChunks', 'findAllWithEmbeddingsByMountPointIds');
+
+    await expect(getChunksForMountPoints([MP_B, MP_A])).rejects.toMatchObject({ code: 'READ_FAILED' });
+    expect((await getChunksForMountPoints([MP_B])).map(c => c.content)).toEqual(['of mp-b']);
+  });
+
+  it("is a failure of the repository's read itself", async () => {
+    repos.failReads('docMountChunks', 'findAllWithEmbeddingsByMountPointIds');
+    await expect(repos.container.docMountChunks.findAllWithEmbeddingsByMountPointIds([MP_A])).rejects.toMatchObject({ code: 'READ_FAILED' });
   });
 });
 

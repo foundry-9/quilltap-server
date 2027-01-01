@@ -17,6 +17,7 @@ jest.mock('@/server/routes/v1/chats/[id]/helpers', () => ({
   handleAddParticipant: (...args: unknown[]) => handleAddParticipant(...args),
   handleParticipantUpdate: (...args: unknown[]) => handleParticipantUpdate(...args),
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
+  readParticipantNotice: jest.fn(),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
   resolveSeatNameInForce: (...args: [unknown, string, string]) => resolveSeatNameInForce(...args),
   validateParticipantUpdate: (...args: unknown[]) => validateParticipantUpdate(...args),
@@ -32,6 +33,7 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
 
 const seatArrival = jest.fn(async (..._args: unknown[]) => undefined)
 jest.mock('@/lib/chat/opening/arrival', () => ({
+  readArrivalDisguises: jest.fn(async () => ({ ledger: 'read before the seat was saved', source: null })),
   seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 

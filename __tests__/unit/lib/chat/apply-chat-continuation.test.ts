@@ -17,6 +17,7 @@
 
 import { resolveOperatorFloor } from '@/lib/services/chat-message/participant-resolver.service'
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger'
 import { filterMessagesByHistoryAccess, historyCutFor, lateJoinCutFor } from '@/lib/chat/context/message-attribution'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { isEstablishedFact } from '@/lib/chat/established-fact'
@@ -25,7 +26,13 @@ import {
   postHostContinuationToAnnouncement,
   postHostOffSceneCharactersAnnouncement,
 } from '@/lib/services/host-notifications/writer'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
 import { insertTranscriptOver } from '../../../helpers/insert-transcript'
+
+// Nobody here wears a disguise; the container this suite hands in is not the one the ledger is read from.
+jest.mock('@/lib/disguises/ledger-loader', () => ({
+  loadDisguiseLedger: async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER,
+}))
 
 jest.mock('@/lib/services/host-notifications/writer', () => ({
   postHostContinuationFromAnnouncement: jest.fn(),
@@ -68,6 +75,8 @@ function buildRepos(opts: {
     chatType: opts.newChatType,
     participants: opts.newParticipants,
   }
+  // The room of the old chat is read through the factory.
+  useFakeRepositories({ characters: { findByIds: async (ids) => ids.flatMap((id) => characters[id] ?? []) as never } })
   return {
     chats: {
       findById: jest.fn(async (id: string) => (id === 'src' ? sourceChat : id === 'new' ? newChat : null)),
@@ -104,7 +113,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       newChatType: 'salon',
     })
 
-    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene).toHaveBeenCalledTimes(1)
     const call = mockedOffScene.mock.calls[0][0]
@@ -123,7 +132,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       newChatType: 'salon',
     })
 
-    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     const replayOrder = repos.chats.insertTranscript.mock.invocationCallOrder[0]
     const noticeOrder = mockedOffScene.mock.invocationCallOrder[0]
@@ -137,7 +146,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       newChatType: 'salon',
     })
 
-    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene).not.toHaveBeenCalled()
     expect(result.leftBehindCharacterIds).toEqual([])
@@ -150,7 +159,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       newChatType: 'salon',
     })
 
-    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene).not.toHaveBeenCalled()
   })
@@ -166,7 +175,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       userControlled: ['char-charlie'],
     })
 
-    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene).not.toHaveBeenCalled()
   })
@@ -182,7 +191,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       userControlled: ['char-charlie'],
     })
 
-    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene).toHaveBeenCalledTimes(1)
     expect(mockedOffScene.mock.calls[0][0].characters.map((c: { id: string }) => c.id)).toEqual(['char-charlie'])
@@ -204,7 +213,7 @@ describe('applyChatContinuation — left-behind notice', () => {
       return characters[id] ?? null
     })
 
-    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     expect(mockedOffScene.mock.calls[0][0].characters.map((c: { id: string }) => c.id)).toEqual(['char-charlie'])
     expect(result.postedSourceTailBubble).toBe(true)
@@ -236,7 +245,7 @@ describe('applyChatContinuation — the source chat\'s user-character introducti
       },
     ] as never)
 
-    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     const written = repos.chats.insertTranscript.mock.calls.flatMap(([, rows]) => rows as unknown as Array<Record<string, unknown>>)
     const intro = written.find((m) => m.systemKind === 'user-character')
@@ -257,7 +266,7 @@ describe('applyChatContinuation — who plays whom', () => {
     }
     repos.chats.findById = jest.fn(async (id: string) => (id === 'src' ? { id: 'src', title: 'The Cottage', ...source } : stored)) as never
     repos.chats.update = jest.fn(async (_id: string, changes: object) => Object.assign(stored, changes))
-    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
     return stored
   }
 
@@ -352,7 +361,7 @@ describe('applyChatContinuation — a seat without the history (#1025)', () => {
       if (changes.participants) opts.beforeSeatWrite?.()
       return Object.assign(stored, changes)
     }) as never
-    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
+    const result = await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', sourceLedger: EMPTY_DISGUISE_LEDGER, userId: 'user', repos: repos as any })
 
     const seatOf = (name: string) => stored.participants.find((p: Row) => p.id === `new-${name}`)
     /** What the seat is given of the new chat, by the functions a turn uses. */

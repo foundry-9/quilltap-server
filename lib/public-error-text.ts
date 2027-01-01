@@ -29,7 +29,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { isInvalidRowError, isSchemaError } from '@/lib/database/repository-errors';
+import { isDatabaseUnavailableError, isInvalidRowError, isRepositoryReadError, isSchemaError } from '@/lib/database/repository-errors';
 import { processSingleton } from '@/lib/utils/process-singleton';
 
 /** What stands where a path was. */
@@ -394,10 +394,27 @@ function storedIssueText(issue: string): string {
 }
 
 /**
+ * What is said of a read that a repository failed at. The error's own message
+ * names a table and quotes the driver, for the log; whoever asked needs to know
+ * that asking again may do.
+ */
+export const READ_FAILURE_TEXT = 'Something this needs could not be read just now. Try again in a moment.';
+
+/** What is said of a database that is not open, where asking again does not help. */
+export const DATABASE_UNAVAILABLE_TEXT =
+  'A database this needs is not open. Restart Quilltap; if that does not help, the Database Protection help page says how to check and restore it.';
+
+/**
  * The text of a caught value for an answer: `getErrorMessage` without any place
- * on disk, and a schema error as a sentence. Log the error itself beside it.
+ * on disk, a schema error as a sentence, a repository's failed read as
+ * {@link READ_FAILURE_TEXT} and a database that is not open as
+ * {@link DATABASE_UNAVAILABLE_TEXT}. Another unreadable error
+ * (`ReachUnreadableError`) was written to be told and keeps its sentence. Log
+ * the error itself beside it.
  */
 export function publicErrorMessage(error: unknown, fallback?: string, keep?: readonly string[]): string {
+  if (isRepositoryReadError(error)) return READ_FAILURE_TEXT;
+  if (isDatabaseUnavailableError(error)) return DATABASE_UNAVAILABLE_TEXT;
   return withoutDiskPaths(schemaErrorText(error) ?? getErrorMessage(error, fallback), keep);
 }
 

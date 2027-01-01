@@ -12,7 +12,10 @@ jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({ chats: { findByCharacterId: (...a: unknown[]) => mockFindByCharacterId(...a) } }),
+  getRepositories: () => ({ chats: {
+    findByCharacterId: (...a: unknown[]) => mockFindByCharacterId(...a),
+    findById: async (id: string) => (await mockFindByCharacterId.mock.results[0].value).find((c: { id: string }) => c.id === id) ?? null,
+  } }),
 }))
 jest.mock('@/lib/services/system-prompt-compiler/compiler', () => ({
   compileIdentityStackForParticipant: (...a: unknown[]) => mockCompile(...a),
@@ -52,6 +55,13 @@ describe('recompileCharacterSeats', () => {
     })
     expect(mockCompile.mock.calls.map((c) => c[1])).toEqual(['s1', 's2'])
     expect(result).toEqual({ chatsTouched: 1, seatsRecompiled: 1 })
+  })
+
+  it('compiles a seat it could not prepare, whose stored stack is of before the change', async () => {
+    mockFindByCharacterId.mockResolvedValue([{ id: 'chat-a', participants: [seat('s1')] }])
+    const result = await recompileCharacterSeats('c-1', { reason: 'test', prepareSeat: async () => { throw new Error('locked') } })
+    expect(mockCompile.mock.calls.map((c) => c[1])).toEqual(['s1'])
+    expect(result.seatsRecompiled).toBe(1)
   })
 
   it('fails soft when the chats cannot be listed', async () => {

@@ -179,6 +179,7 @@ beforeEach(() => {
       },
     },
     chatSceneCloses: { findByChatId: async () => [] },
+    disguiseTimeline: { findByChatId: async () => [] },
     characters: { findByIdRaw: async () => ({ id: 'char-marguerite', name: 'Marguerite' }) },
     connections: { findById: async () => PROFILE, findAll: async () => [PROFILE] },
   }

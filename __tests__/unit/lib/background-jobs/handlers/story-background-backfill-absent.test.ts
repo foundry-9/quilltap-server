@@ -147,6 +147,7 @@ beforeEach(() => {
   jest.clearAllMocks()
 
   mockGetRepositories.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: CHAT_ID, projectId: null, title: 'The Quay at Dusk',

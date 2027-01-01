@@ -91,6 +91,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { isDatabaseUnavailableError, isReadFailure } from '@/lib/database/repository-errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { runOperation } from '@/lib/process/open-operations';
@@ -161,6 +162,7 @@ async function answer(
       ok: false,
       error: {
         ...(err instanceof Error ? { name: err.name } : {}),
+        ...(isReadFailure(err) ? { code: isDatabaseUnavailableError(err) ? 'DATABASE_UNAVAILABLE' : 'READ_FAILED' } : {}),
         message: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       },

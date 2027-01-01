@@ -15,7 +15,7 @@ import {
   updateParticipantSchema,
   removeParticipantSchema,
 } from '@/lib/api/contract/schemas/chats';
-import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce, validateParticipantUpdate } from '../helpers';
+import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, readParticipantNotice, type ParticipantNotice, resolveParticipantCharacterName, resolveSeatNameInForce, validateParticipantUpdate } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, ChatParticipantBase } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
@@ -27,9 +27,10 @@ import {
 import { convertAutonomousRoomForOperator } from '@/lib/services/chat-message/autonomous-room.service';
 import { AUTONOMOUS_ROOM_CONVERSION_REQUIRED } from '@/lib/api/operator-seat';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
-import { seatArrival } from '@/lib/chat/opening/arrival';
+import { readArrivalDisguises, seatArrival } from '@/lib/chat/opening/arrival';
 import { withdrawUnreadableSummaryCopies } from '@/lib/chat/summary-vault-copies';
 import { loadJoiningCharacter, resolveSeatProfile, type SeatRefusal } from '@/lib/chat/seats/joining';
+import type { DisguiseLedger } from '@/lib/disguises/ledger';
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
@@ -92,11 +93,11 @@ async function gateSeatInAutonomousRoom(
  * for a seat that cannot be named. A seat that arrives is announced after its
  * arrival, which is where a disguise is put on. Fails soft.
  */
-async function announceRoomConverted(chat: ChatMetadata, participantId: string, characterName: string): Promise<void> {
+async function announceRoomConverted(chat: ChatMetadata, participantId: string, characterName: string, ledger?: DisguiseLedger): Promise<void> {
   try {
     await postHostRoomConvertedAnnouncement({
       chatId: chat.id,
-      characterNames: [await resolveSeatNameInForce(chat, participantId, characterName)],
+      characterNames: [await resolveSeatNameInForce(chat, participantId, characterName, ledger)],
     });
   } catch (error) {
     logger.warn('[Chats v1] Failed to post the room-converted notice', { chatId: chat.id, error: getErrorMessage(error) });
@@ -338,6 +339,7 @@ export async function handleAddParticipantAction(
         repos,
       );
       if ('error' in profile) return refuseSeat(chatId, validatedData.characterId, profile);
+      const disguises = await readArrivalDisguises(chatId);
       const gate = controlledBy === 'user'
         ? await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant')
         : { converted: false };
@@ -376,22 +378,24 @@ export async function handleAddParticipantAction(
         const characterId = reactivatedParticipant.characterId;
         const { joinScenario } = validatedData;
         const arrive = async (narrator?: GreenRoomNarrator) => {
+          // The arrival's own ledger names the seat below: it is saved by now.
+          let ledger: DisguiseLedger | undefined;
           try {
-            await seatArrival(repos, chatId, {
+            ledger = (await seatArrival(repos, chatId, {
               characterId,
               outfitSelection: validatedData.outfitSelection,
               disguiseSelection: validatedData.disguiseSelection,
               redress: !!validatedData.outfitSelection,
-            }, { source: 'participant-added', userId: user.id, narrator });
+            }, { source: 'participant-added', userId: user.id, narrator, disguises })) ?? disguises.ledger;
           } finally {
-            if (gate.converted) await announceRoomConverted(updatedChat, removedParticipant.id, character.name);
+            if (gate.converted) await announceRoomConverted(updatedChat, removedParticipant.id, character.name, ledger);
           }
           // The history cannot say how it came back, so the note is told with
           // or without access to it.
           if (joinScenario) {
             await postHostJoinScenarioAnnouncement({
               chatId,
-              characterName: await resolveSeatNameInForce(updatedChat, removedParticipant.id, character.name),
+              characterName: await resolveSeatNameInForce(updatedChat, removedParticipant.id, character.name, ledger),
               targetParticipantId: removedParticipant.id,
               joinScenario,
             });
@@ -404,6 +408,9 @@ export async function handleAddParticipantAction(
       return Response.json({ participant: enrichedParticipant, chat: updatedChat }, { status: 200 });
     }
   }
+
+  // Read before the room is converted and the seat saved.
+  const disguises = await readArrivalDisguises(chatId);
 
   // A seat the operator plays, by the request or by the character's own flag.
   let newSeatGate: { converted: boolean } = { converted: false };
@@ -437,20 +444,22 @@ export async function handleAddParticipantAction(
     // Dressed, packed, compiled, welcomed, announced and drawn — the one
     // arrival — then the scene the newcomer walks into, when one was given.
     const arrive = async (narrator?: GreenRoomNarrator) => {
+      // As for a returning seat: no read of the ledger once the seat is saved.
+      let ledger: DisguiseLedger | undefined;
       try {
-        await seatArrival(repos, chatId, {
+        ledger = (await seatArrival(repos, chatId, {
           characterId: character.id,
           outfitSelection: validatedData.outfitSelection,
           disguiseSelection: validatedData.disguiseSelection,
           redress: true,
-        }, { source: 'participant-added', userId: user.id, narrator });
+        }, { source: 'participant-added', userId: user.id, narrator, disguises })) ?? disguises.ledger;
       } finally {
-        if (newSeatGate.converted) await announceRoomConverted(result.chat, newParticipant.id, character.name);
+        if (newSeatGate.converted) await announceRoomConverted(result.chat, newParticipant.id, character.name, ledger);
       }
       if (validatedData.joinScenario && !(validatedData.hasHistoryAccess ?? false)) {
         await postHostJoinScenarioAnnouncement({
           chatId,
-          characterName: await resolveSeatNameInForce(result.chat, newParticipant.id, character.name),
+          characterName: await resolveSeatNameInForce(result.chat, newParticipant.id, character.name, ledger),
           targetParticipantId: newParticipant.id,
           joinScenario: validatedData.joinScenario,
         });
@@ -531,6 +540,7 @@ export async function handleUpdateParticipantAction(
 
   // Handing a seat to the operator in an autonomous room converts the room.
   let gate: { converted: boolean } = { converted: false };
+  let notice: ParticipantNotice | undefined;
   if (preChat && preParticipant && validatedData.controlledBy === 'user' && preParticipant.controlledBy !== 'user') {
     // Refuse a stale profile before the gate converts the room for good (#688).
     const invalid = await validateParticipantUpdate(validatedData, repos);
@@ -541,6 +551,8 @@ export async function handleUpdateParticipantAction(
       });
       return errorResponse(invalid.error, invalid.status);
     }
+    // What the change is announced with is read before the gate, too.
+    notice = await readParticipantNotice(preChat, validatedData, repos);
     const checked = await gateSeatInAutonomousRoom(preChat, convertToSalon, 'update-participant');
     if ('refusal' in checked) return checked.refusal;
     gate = checked;
@@ -548,7 +560,7 @@ export async function handleUpdateParticipantAction(
 
   const { participantId, ...updateFields } = validatedData;
 
-  const result = await handleParticipantUpdate(chatId, validatedData, repos);
+  const result = await handleParticipantUpdate(chatId, validatedData, repos, notice);
 
   if ('error' in result) {
     logger.warn('[Chats v1] Participant update failed', {

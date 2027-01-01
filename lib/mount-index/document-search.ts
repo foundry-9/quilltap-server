@@ -16,7 +16,10 @@ import {
 } from '@/lib/embedding/literal-boost'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { getChunksForMountPoints } from './mount-chunk-cache'
+import { isUnreadableError } from '@/lib/database/repository-errors'
+import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures'
+import { getErrorMessage } from '@/lib/error-utils'
+import { getChunksForMountPoints, type CachedMountChunk } from './mount-chunk-cache'
 import { policyOfFileChangedSince } from './unindexed-file-policy'
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 
@@ -89,10 +92,41 @@ export interface DocumentSearchOptions {
 }
 
 /**
+ * The embedded chunks of these stores. A store that cannot be read is left out,
+ * with a warning, and the search goes on over the others; nothing is kept of it,
+ * so the next search reads it again.
+ *
+ * @throws when none of the stores could be read ("nothing found" would be
+ *   untrue), or in the strict scope, when any could not
+ */
+async function chunksOfReadableStores(mountPointIds: string[]): Promise<CachedMountChunk[]> {
+  const chunks: CachedMountChunk[] = []
+  let lost = 0
+  for (const mountPointId of mountPointIds) {
+    try {
+      // One by one: a store can hold more chunks than a call takes arguments.
+      for (const chunk of await getChunksForMountPoints([mountPointId])) chunks.push(chunk)
+    } catch (error) {
+      if (strictRepositoryFailuresActive() || !isUnreadableError(error)) throw error
+      lost++
+      logger.warn('Document search goes on without a store whose chunks could not be read', {
+        mountPointId,
+        error: getErrorMessage(error),
+      })
+      if (lost === mountPointIds.length) throw error
+    }
+  }
+  logger.debug('Document search has its chunks in hand', { stores: mountPointIds.length, lost, chunks: chunks.length })
+  return chunks
+}
+
+/**
  * Search document mount chunks by semantic similarity.
  *
  * Loads embedded chunks, computes cosine similarity against the query embedding,
  * and returns ranked results with file metadata.
+ *
+ * @throws when no store of the search could be read ({@link chunksOfReadableStores})
  */
 export async function searchDocumentChunks(
   queryEmbedding: Float32Array,
@@ -112,7 +146,7 @@ export async function searchDocumentChunks(
 
   // Load all embedded chunks for the target mount points (served from the
   // in-memory cache on repeat queries).
-  const allChunks = await getChunksForMountPoints(mountPointIds)
+  const allChunks = await chunksOfReadableStores(mountPointIds)
 
   if (allChunks.length === 0) {
     return []

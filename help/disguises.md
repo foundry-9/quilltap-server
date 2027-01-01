@@ -220,6 +220,15 @@ Story backgrounds and `generate_image` draw the disguise. The wearer's depiction
 
 **The dialog says "Not a single disguise within reach."** The character cannot reach any live disguise. Make one on their own shelf, their group's, the chat's project's, or Quilltap General. Archived disguises are not offered.
 
+**A reply fails, or a character cannot be added, because the disguises could not be read.** Quilltap keeps a record of who wears which disguise in each chat. If it cannot read that record, for example because the database is busy, it does not go ahead, because a character's real name could be shown to the others. What to do next depends on what failed:
+
+- **The first reply to your message.** Send the message again. Your words are back in the composer, or, if the message is already in the chat, click **Resend** under it.
+- **A later character's reply, in a chat with several characters.** The chat is paused. Choose **Normal**, **Turns** or **Storyteller** with the turn mode control in the Participants drawer, or click **Resume** on the collapsed strip, and the conversation goes on.
+- **A new chat that did not finish opening.** Open the chat again, or send your first message. Quilltap finishes the introductions first and repeats none of them.
+- **Adding a character.** A character who could not be added is not in the chat, so add them again.
+
+If it keeps failing, see [Database Protection](database-protection.md).
+
 **The disguise is refused as archived or not reachable.** Restore it in the library, or move it to a shelf the character can reach.
 
 **The character shows a mask instead of a face.** The disguise has no portrait yet. Add one in the library, or wait for the new avatar if **Auto-generate character avatars** is on.

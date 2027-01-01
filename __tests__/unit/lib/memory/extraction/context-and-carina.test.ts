@@ -137,6 +137,7 @@ type Repos = ReturnType<typeof makeRepos>
 
 function makeRepos(chat: Record<string, unknown>, messages: unknown[], project: Record<string, unknown> | null = null) {
   return {
+    disguiseTimeline: { findByChatId: async (): Promise<unknown[]> => [] },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => messages),
@@ -583,7 +584,7 @@ describe('a disguised speaker in the turn transcript (disguises spec, rule 2)', 
   })
 
   async function transcriptsSeen(knownTo: string[]): Promise<string[]> {
-    const r = prime(THREE_SEAT_CHAT, TURN_MESSAGES) as Repos & { disguiseTimeline?: unknown }
+    const r = prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     r.disguiseTimeline = { findByChatId: jest.fn(async () => [wearing(knownTo)]) }
     answerWith([])
     const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })

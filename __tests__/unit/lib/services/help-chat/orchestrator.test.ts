@@ -24,6 +24,7 @@ import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 
 import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { currentTurnStopSignal, stopActiveTurns } from '@/lib/chat/turn-control'
 import { allowRunsAfterUnlock, currentRunStopSignal, RunStoppedError, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { wordlessAssistantTurns } from '../../../../helpers/wordless-assistant-turns'
@@ -827,6 +828,24 @@ describe('handleHelpChatMessage', () => {
       // The second one's own turn starts, and says why it failed.
       expect(text).toContain('[TURN_START]')
       expect(text).toContain('char-2 has no usable vault')
+      expect(text).toContain('[CHAIN_COMPLETE]')
+    })
+
+    it('goes on to the third when the second cannot be named (S1.P8)', async () => {
+      const [first] = makeHelpChat().participants
+      repos.chats.findById.mockResolvedValue(makeHelpChat({
+        participants: [first, ...['p2', 'p3'].map((id, n) => ({ ...first, id, characterId: `char-${n + 2}`, displayOrder: n + 1 }))],
+      }))
+      repos.characters.findById.mockImplementation(async (id: string) => ({ ...baseCharacter, id }))
+      let n = 0
+      mockStreamMessage.mockImplementation((() => {
+        const content = ['First answer.', 'Next answer.'][n++]
+        // The next names asked for are those for the second one's turn.
+        if (n === 1) jest.mocked(loadSpeakerNames).mockRejectedValueOnce(new Error('disk I/O error'))
+        return (async function* () { yield { content, rawResponse: { choices: [{ finish_reason: 'stop' }] } } })()
+      }) as never)
+      const text = await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where are the themes?' }))
+      expect(repos.chats.addMessage.mock.calls.map(([, m]: any[]) => [m.participantId, m.content]).slice(1)).toEqual([[first.id, 'First answer.'], ['p3', 'Next answer.']])
       expect(text).toContain('[CHAIN_COMPLETE]')
     })
 

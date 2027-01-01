@@ -122,6 +122,7 @@ beforeEach(() => {
   mockLookupCachedAvatar.mockResolvedValue(null)
 
   mockGetRepositories.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: CHAT_ID,
@@ -541,6 +542,7 @@ describe('character-avatar handler — a prompt the pre-screen could not judge',
     const profile = { id: 'cheap-1', name: 'Cheap', provider: 'OPENAI', modelName: 'gpt-4o-mini', apiKeyId: 'key-1', isCheap: true }
     const tess = { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: [] }
     useFakeRepositories({
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: async () => ({
           id: CHAT_ID, projectId: null, characterAvatars: {}, messageCount: 0, title: 'A Chat',

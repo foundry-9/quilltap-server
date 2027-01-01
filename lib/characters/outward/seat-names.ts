@@ -16,6 +16,7 @@
  * @module characters/outward/seat-names
  */
 
+import { logger } from '@/lib/logger'
 import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { loadOutwardCast, type LoadOutwardCastOptions, type OutwardCast, type OutwardCastChat } from './cast'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
@@ -60,20 +61,20 @@ function dedupe(terms: string[]): string[] {
 /**
  * {@link seatNameTerms} read fresh: the seat's own view of the cast and the
  * chat's names. For callers outside a context build (the skip offer, the
- * operator's Skip button). Never throws; null when the seat cannot be named.
+ * operator's Skip button). Null when the seat has no character to name.
+ *
+ * @throws RepositoryReadError when the room cannot be read: the caller falls
+ *   back to the character's own name for null
  */
 export async function loadSeatNameTerms(
   chat: OutwardCastChat,
   participantId: string,
   opts: LoadOutwardCastOptions = {},
 ): Promise<SeatNameTerms | null> {
-  try {
-    const [cast, names] = await Promise.all([
-      loadOutwardCast(chat, seatViewer(participantId), opts),
-      loadSpeakerNames(chat),
-    ])
-    return seatNameTerms(cast, names, participantId)
-  } catch {
-    return null
-  }
+  const [cast, names] = await Promise.all([
+    loadOutwardCast(chat, seatViewer(participantId), opts),
+    loadSpeakerNames(chat),
+  ])
+  logger.debug('Read a seat\'s name terms fresh', { context: 'outward-seat-names', chatId: chat.id, participantId })
+  return seatNameTerms(cast, names, participantId)
 }

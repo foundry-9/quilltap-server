@@ -39,6 +39,7 @@ import {
 } from '@/lib/services/system-prompt-compiler/compiler'
 import { IDENTITY_STACK_BUILDER_VERSION } from '@/lib/chat/context/system-prompt-builder'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 /** Wrap a bare participantId→stack map in the current stamped envelope. */
 function stamped(stacks: Record<string, string>, version = IDENTITY_STACK_BUILDER_VERSION) {
@@ -76,7 +77,9 @@ function makeRepos(opts: {
   updateChat?: jest.Mock
 } = {}) {
   return {
+    disguiseTimeline: { findByChatId: async () => [] },
     characters: {
+      findByIds: jest.fn().mockResolvedValue([]),
       findById: jest.fn().mockResolvedValue(
         opts.character !== undefined
           ? opts.character
@@ -241,7 +244,8 @@ describe('compileAllIdentityStacks', () => {
 
   it('does not throw when the repo update fails', async () => {
     getRepositories.mockReturnValue({
-      characters: { findById: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }) },
+      disguiseTimeline: { findByChatId: async () => [] },
+      characters: { findByIds: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }) },
       chats: { update: jest.fn().mockRejectedValue(new Error('DB error')) },
     } as unknown as ReturnType<typeof getRepositories>)
 
@@ -388,7 +392,8 @@ describe('compileIdentityStackForParticipant', () => {
 
   it('does not throw when the repo update fails', async () => {
     getRepositories.mockReturnValue({
-      characters: { findById: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }) },
+      disguiseTimeline: { findByChatId: async () => [] },
+      characters: { findByIds: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }) },
       chats: { update: jest.fn().mockRejectedValue(new Error('DB write error')) },
     } as unknown as ReturnType<typeof getRepositories>)
 
@@ -398,5 +403,43 @@ describe('compileIdentityStackForParticipant', () => {
     await expect(
       compileIdentityStackForParticipant(chat, 'part-1'),
     ).resolves.toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// A stack that cannot be compiled anew (S1.P8)
+// ---------------------------------------------------------------------------
+
+describe('a stored stack that cannot be compiled anew', () => {
+  const seats = [makeParticipant({ id: 'part-1' }), makeParticipant({ id: 'part-2', characterId: 'char-2' })]
+  const old = stamped({ 'part-1': 'the old scene', 'part-2': 'the old scene, too' })
+
+  function reposWithOneBrokenVault() {
+    const repos = useFakeRepositories({
+      characters: {
+        findById: async (id) => {
+          if (id === 'char-1') throw new Error('disk I/O error')
+          return { id, name: 'Maud', controlledBy: 'llm', description: 'Brisk.' } as never
+        },
+        findByIds: async () => [],
+      },
+      disguiseTimeline: { findByChatId: async () => [] },
+      chats: { update: async () => null },
+    })
+    const written = () => (repos.mocks.chats.update.mock.calls.at(-1)?.[1] as { compiledIdentityStacks?: { stacks: Record<string, string> } | null })?.compiledIdentityStacks?.stacks ?? {}
+    return written
+  }
+
+  it('is not kept when every seat is compiled; the others are', async () => {
+    const written = reposWithOneBrokenVault()
+    await expect(compileAllIdentityStacks(makeChat({ participants: seats, compiledIdentityStacks: old }))).rejects.toThrow('disk I/O error')
+    expect(Object.keys(written())).toEqual(['part-2'])
+    expect(written()['part-2']).toContain('Maud')
+  })
+
+  it('is not kept when its seat alone is compiled', async () => {
+    const written = reposWithOneBrokenVault()
+    await expect(compileIdentityStackForParticipant(makeChat({ participants: seats, compiledIdentityStacks: old }), 'part-1')).rejects.toThrow('disk I/O error')
+    expect(written()).toEqual({ 'part-2': 'the old scene, too' })
   })
 })

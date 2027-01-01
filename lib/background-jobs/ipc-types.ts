@@ -74,8 +74,11 @@ export interface ParentHostRpcResponseMessage {
   requestId: string;
   ok: boolean;
   result?: unknown;
-  /** `name` lets the child tell a refusal for a lost claim from a failure of the work. */
-  error?: { name?: string; message: string; stack?: string };
+  /**
+   * `name` lets the child tell a refusal for a lost claim from a failure of the
+   * work, and `code` a read that failed (`isReadFailure`), which it may pass over.
+   */
+  error?: { name?: string; code?: 'READ_FAILED' | 'DATABASE_UNAVAILABLE'; message: string; stack?: string };
 }
 
 export type ParentToChildMessage =

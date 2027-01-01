@@ -24,6 +24,7 @@ jest.mock('@/lib/services/dangerous-content/manual-flip', () => ({
 }))
 jest.mock('@/lib/chat/apply-chat-continuation', () => ({
   applyChatContinuation: jest.fn(async () => ({ replayedMessageCount: 0, newChatGone: false })),
+  carryDisguises: jest.fn(async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER),
 }))
 jest.mock('@/lib/chat/scenario-selection', () => {
   class ScenarioRefRefusedError extends Error {}
@@ -56,7 +57,7 @@ import { castChat } from '@/lib/chat/opening/cast'
 import { resolveCastingDefaults } from '@/lib/chat/opening/defaults'
 import { createChatSchema } from '@/lib/chat/opening/schema'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
-import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
+import { applyChatContinuation, carryDisguises } from '@/lib/chat/apply-chat-continuation'
 import { resolveScenarioSelection } from '@/lib/chat/scenario-selection'
 import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -91,6 +92,7 @@ function makeRepos(opts: {
     [PERSONA]: { id: PERSONA, name: 'Wren', tags: [], controlledBy: 'user' },
   }
   const repos = {
+    disguiseTimeline: { findByChatId: jest.fn(async () => []) },
     characters: { findById: jest.fn(async (id: string) => characters[id] ?? null) },
     connections: { findById: jest.fn(async (id: string) => (id === PROFILE ? { id } : null)) },
     roleplayTemplates: { findById: jest.fn(async (id: string) => ([TEMPLATE, PROJECT_TEMPLATE, USER_TEMPLATE].includes(id) ? { id } : null)) },
@@ -355,18 +357,20 @@ describe('a continuation whose seat carries its disguise over', () => {
     const repos = makeRepos()
     const update = jest.fn(async () => ({}))
     Object.assign(repos.chats, { update })
-    // The continuation's copy: Alice's seat in the new chat goes on disguised.
+    // Alice's seat in the old chat is disguised, and its copy in the new one goes on so.
+    jest.mocked(carryDisguises).mockImplementation(jest.requireActual<typeof import('@/lib/chat/apply-chat-continuation')>('@/lib/chat/apply-chat-continuation').carryDisguises)
+    repos.chats.findById.mockImplementation((async (id: string) => (id === SOURCE
+      ? { id: SOURCE, participants: [{ id: 'old-alice', type: 'CHARACTER', characterId: ALICE, status: 'active' }], equippedOutfit: {} }
+      : repos.chats.create.mock.calls.length > 0 ? { id, title: 'Chat with Alice and Bob' } : null)) as never)
+    Object.assign(repos.disguiseTimeline, { upsertRows: jest.fn(async (rows: unknown[]) => rows.length) })
     jest.mocked(getRepositories).mockReturnValue({
       disguiseTimeline: {
-        findByChatId: jest.fn(async () => {
-          const participants = (repos.chats.create.mock.calls[0]?.[0] as { participants: Array<{ id: string }> }).participants
-          return [{
-            id: 'row-1', chatId: NEW_CHAT, participantId: participants[0].id, characterId: ALICE, entryIndex: 0,
-            effectiveAt: '2026-12-02T10:00:00.000Z', kind: 'on', disguiseId: snapshot.disguiseId, disguiseName: snapshot.name,
-            snapshot, announcement: 'arrival', knownTo: [], outfitEntryBefore: null, sourceMountPointId: null,
-            sourcePath: null, hostMessageId: null, source: 'chat-start', createdAt: '2026-12-02T10:00:00.000Z',
-          }]
-        }),
+        findByChatId: jest.fn(async () => [{
+          id: 'row-1', chatId: SOURCE, participantId: 'old-alice', characterId: ALICE, entryIndex: 0,
+          effectiveAt: '2026-12-02T10:00:00.000Z', kind: 'on', disguiseId: snapshot.disguiseId, disguiseName: snapshot.name,
+          snapshot, announcement: 'arrival', knownTo: [], outfitEntryBefore: null, sourceMountPointId: null,
+          sourcePath: null, hostMessageId: null, source: 'chat-start', createdAt: '2026-12-02T10:00:00.000Z',
+        }]),
       },
       characters: {
         findByIds: jest.fn(async () => [

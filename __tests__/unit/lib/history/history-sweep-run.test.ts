@@ -24,6 +24,7 @@ import { postLibrarianHistoryFilingAnnouncement } from '@/lib/services/librarian
 import { createEntryDocument, historyStoreRefusal, readHistoryDocument, resolveHistoryStore } from '@/lib/history/store'
 import { planStandingProposal } from '@/lib/history/standing'
 import { resolveHistoryRoute } from '@/lib/history/route'
+import { RepositoryReadError } from '@/lib/database/repository-errors'
 import { EMPTY_DRAFT_ANSWER } from '@/lib/history/draft'
 import { createMockChat, createMockMessage } from '../fixtures/test-factories'
 import type { History } from '@/lib/schemas/history.types'
@@ -223,6 +224,22 @@ describe('runHistorySweep', () => {
     expect(sent).toContain('Line 5 about')
     expect(sent).not.toContain('A secret about the lens')
     expect(repos.historySweepCursors.setCursor).toHaveBeenCalledWith(HISTORY_ID, chat.id, 'm-5', lines[4].createdAt)
+  })
+
+  it('leaves a chat whose speakers cannot be named for the next run, and files the others (S1.P8)', async () => {
+    const [unnamed, other] = [makeChat('2026-11-19T10:00:00.000Z'), makeChat('2026-11-19T10:00:00.000Z')]
+    useRepos(makeHistory(), [unnamed, other])
+    jest.mocked(loadChatMessageEvents).mockResolvedValue(spokenLines(4))
+    const named = jest.mocked(loadSpeakerNames).getMockImplementation()!
+    jest.mocked(loadSpeakerNames).mockImplementation(async (chat, options) => {
+      if (chat.id === unnamed.id) throw new RepositoryReadError('chat_disguise_timeline', 'Error finding rows', { cause: new Error('disk I/O error') })
+      return named(chat, options)
+    })
+    jest.mocked(executeCheapLLMTask).mockResolvedValue({ success: true, result: [draftItem('The orrery was repaired')] } as never)
+
+    expect(await runHistorySweep({ historyId: HISTORY_ID, nowMs: NOW })).toMatchObject({ itemCount: 1 })
+    expect(JSON.stringify(repos.historySweepCursors.setCursor.mock.calls)).toContain(other.id)
+    expect(JSON.stringify(repos.historySweepCursors.setCursor.mock.calls)).not.toContain(unnamed.id)
   })
 
   it('a failed draft stops the chat: no entry and no cursor move', async () => {

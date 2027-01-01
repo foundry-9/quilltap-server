@@ -21,17 +21,20 @@
  * Edits to the underlying character record (name, manifesto, personality,
  * aliases, pronouns, physical descriptions, example dialogues, systemPrompts) are NOT
  * auto-invalidated — that fan-out across chats is its own design pass.
- * Read-through fallback in `buildSystemPrompt` ensures correctness when the
- * cache is missing or stale: the stack is rebuilt from current data and used
- * for that turn (without persisting).
+ * Read-through fallback in `buildSystemPrompt` ensures correctness when there
+ * is no stack for the seat, or one of another builder version: the stack is
+ * rebuilt from current data and used for that turn (without persisting).
  *
  * Edits to the BUILDER (the wording `buildIdentityStack` emits) ARE
  * invalidated, via `IDENTITY_STACK_BUILDER_VERSION`: every write is stamped
  * with the version, reads require strict equality, and a mismatch reads as
  * "nothing cached" so the read-through path rebuilds with current wording.
  *
- * Errors never propagate — chat operations must never fail because the
- * cache write couldn't complete; the read-through fallback covers it.
+ * A stored stack is used as it stands, however old. So one that could not be
+ * compiled anew (a read failed) is dropped, never left: the next turn then
+ * builds its own. Both compile functions do so themselves and then throw, so a
+ * caller that goes on has nothing to clean up. A failed cache write is logged
+ * and does not propagate.
  */
 
 import { loadUserBinding } from '@/lib/characters/outward';
@@ -99,7 +102,8 @@ export function getCompiledIdentityStack(
  * The `{{user}}` and `{{persona}}` binding: the operator's character as every
  * other seat is told of it, through the outward door (`loadUserBinding`, the
  * first user-controlled seat). The same for every seat, in on a disguise or
- * not. Never throws; the door logs a failed read.
+ * not. Throws when the room cannot be read: a stack is stored, and one without
+ * the binding, or under the wrong name, would be read turn after turn.
  */
 async function resolveUserCharacter(
   chat: ChatMetadataBase,
@@ -189,17 +193,34 @@ async function writeStacks(
   }
 }
 
+/** A seat whose stack could not be built, so that none is kept for it. */
+function logUncompiled(chatId: string, participantId: string, error: unknown): void {
+  logger.warn('[SystemPromptCompiler] Could not compile an identity stack; none is kept for the seat', {
+    context: 'system-prompt-compiler',
+    chatId,
+    participantId,
+    error: getErrorMessage(error),
+  });
+}
+
 /**
  * Compile the identity stack for every LLM-controlled CHARACTER participant
  * on a chat and persist the result. Used at chat creation and on chat-level
  * changes that affect every character (e.g., scenario edit).
+ *
+ * @throws the first failure, once every other seat is compiled and the old
+ *   stacks are gone
  */
 export async function compileAllIdentityStacks(chat: ChatMetadataBase): Promise<void> {
   const stacks: Record<string, string> = {};
+  const failures: unknown[] = [];
   for (const participant of chat.participants) {
-    const stack = await buildStackFor({ chat, participant });
-    if (stack) {
-      stacks[participant.id] = stack;
+    try {
+      const stack = await buildStackFor({ chat, participant });
+      if (stack) stacks[participant.id] = stack;
+    } catch (error) {
+      logUncompiled(chat.id, participant.id, error);
+      failures.push(error);
     }
   }
   logger.info('[SystemPromptCompiler] Compiled identity stacks', {
@@ -208,12 +229,15 @@ export async function compileAllIdentityStacks(chat: ChatMetadataBase): Promise<
     participantCount: Object.keys(stacks).length,
   });
   await writeStacks(chat.id, stacks);
+  if (failures.length > 0) throw failures[0];
 }
 
 /**
  * Compile (or recompile) the identity stack for a single participant.
  * Merges into any existing map. Used on participant add and on
  * `selectedSystemPromptId` changes.
+ *
+ * @throws when it cannot be compiled, once the seat's old stack is gone
  */
 export async function compileIdentityStackForParticipant(
   chat: ChatMetadataBase,
@@ -224,10 +248,17 @@ export async function compileIdentityStackForParticipant(
     return;
   }
 
-  const stack = await buildStackFor({ chat, participant });
+  let stack: string | null = null;
+  const failures: unknown[] = [];
+  try {
+    stack = await buildStackFor({ chat, participant });
+  } catch (error) {
+    logUncompiled(chat.id, participantId, error);
+    failures.push(error);
+  }
   if (!stack) {
     // Drop a stale entry if there is one (e.g., participant became
-    // user-controlled or removed). On a version mismatch there is nothing
+    // user-controlled or removed, or the stack could not be built). On a version mismatch there is nothing
     // meaningful to drop — write the cleared value rather than rewriting the
     // stale map back.
     const existing = readCurrentStacks(chat);
@@ -240,6 +271,7 @@ export async function compileIdentityStackForParticipant(
     } else if (chat.compiledIdentityStacks) {
       await writeStacks(chat.id, {});
     }
+    if (failures.length > 0) throw failures[0];
     return;
   }
 

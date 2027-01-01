@@ -165,13 +165,20 @@ export class ChatDisguiseTimelineRepository {
     log.debug('Dropped disguise ledger rows for a deleted character', { characterId });
   }
 
-  /** Every row for a chat, by seat then entry. The one read a turn, a job or a request makes (`loadDisguiseLedger`). */
+  /**
+   * Every row for a chat, by seat then entry. The one read a turn, a job or a
+   * request makes (`loadDisguiseLedger`).
+   *
+   * @throws RepositoryReadError
+   */
   async findByChatId(chatId: string): Promise<ChatDisguiseTimelineRow[]> {
-    const rows = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? ${ORDER}`,
-      [chatId],
-    );
-    return rowsOf(rows).rows;
+    return safeQuery(async () => {
+      const rows = await rawQuery<RawRow[]>(
+        `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? ${ORDER}`,
+        [chatId],
+      );
+      return rowsOf(rows).rows;
+    }, 'Error finding a chat\'s disguise ledger rows', { collection: CHAT_DISGUISE_TIMELINE_TABLE, chatId });
   }
 
   /** Every row that names a disguise (the post: who has worn it, and where). */

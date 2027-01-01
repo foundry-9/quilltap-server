@@ -67,7 +67,8 @@ function applyHostTemplates(
  * The operator's character's name, as the room knows it — the `{{user}}`
  * binding for Host announcements that quote character vault documents or
  * fields (`cast.userBinding()`), or null when the chat has no user-controlled
- * character.
+ * character. Throws when the room cannot be read; null leaves `{{user}}` as it
+ * is written, which names nobody.
  */
 async function resolveUserCharacterName(
   chat: { id: string; participants?: ReadonlyArray<ChatParticipantBase> | null },
@@ -267,10 +268,10 @@ export async function postHostAddAnnouncement(
   params: HostAddAnnouncement,
 ): Promise<MessageEvent | null> {
   const repos = getRepositories();
-  const chat = await readOr(null, () => repos.chats.findById(params.chatId), 'the welcome goes without the name of the operator');
-  const userCharacterName = chat
-    ? await resolveUserCharacterName(chat)
-    : null;
+  const userCharacterName = await readOr(null, async () => {
+    const chat = await repos.chats.findById(params.chatId);
+    return chat ? resolveUserCharacterName(chat) : null;
+  }, 'the welcome goes without the name of the operator');
   const content = buildAddContent(params.character, userCharacterName)
     + (params.appendix ? `\n\n${params.appendix.content}` : '');
   const opaqueContent = buildAddOpaqueContent(params.character, userCharacterName)
@@ -789,10 +790,10 @@ export async function postHostJoinScenarioAnnouncement(
 ): Promise<MessageEvent | null> {
   if (!params.joinScenario || params.joinScenario.trim().length === 0) return null;
   const repos = getRepositories();
-  const chat = await readOr(null, () => repos.chats.findById(params.chatId), 'the scene is set without the name of the operator');
-  const userCharacterName = chat
-    ? await resolveUserCharacterName(chat)
-    : null;
+  const userCharacterName = await readOr(null, async () => {
+    const chat = await repos.chats.findById(params.chatId);
+    return chat ? resolveUserCharacterName(chat) : null;
+  }, 'the scene is set without the name of the operator');
   return postHostMessageWithTargets(
     params.chatId,
     buildJoinScenarioContent(params.characterName, params.joinScenario, userCharacterName),

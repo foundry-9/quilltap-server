@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 191 of 548 rows have landed; the last is S9.P33 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 192 of 548 rows have landed; the last is S1.P8 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -223,7 +223,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S5.P2 | Check first, then act |  | B |  | #1220 (L085), #1221 (L089), #1222 (L095) | 2026-12-28 |
-| S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003, L004 | |
+| S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003 (#1558), L004 (#1559) | 2026-12-31 |
 | S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 (#1555) | 2026-12-31 |
 | S7.P1 | Deleting a message |  | B W |  | L122, L130, L136, L139 | |
 | S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
@@ -1106,3 +1106,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S12.P7 landed after two rework rounds, with two decisions made during the run (the spec's §8 has both). A check that keeps failing is asked again less and less often, up to once a day, and while the classifier fails for everyone only one chat with failures is tried per scan: without a bound, one chat cost 432 classifier calls a day. And evidence of danger in a reply stands however untidy the rest of it is; "unknown" replaces only an answer that would otherwise read as clear. Both moderation plugins now fail on an empty result. What the row leaves is #1554.
 - 2026-12-31 — S1.P7 landed. It was built outside the run from a written brief (D23) and reviewed here against that brief: the server code and the tests match it, and the dialog, which the brief gave only as rules, passes the brief's spec. Choices the brief made that the spec's entry did not: a failure is `{ scope, label, reason }`; a second try is its own action, `scene-close-refile`, under a lock per close; "already filed" is the sum of the item counts of a close's entry rows; a refile never touches standing facts; the sweep cursors move also for a history that failed.
 - 2026-12-31 — S9.P33's second part landed after two rework rounds and a take-over, and the row is done. Decided by the owner during it: a restore brings every store back with the switch the backup had, so a built-in store that was frozen in the backup comes back frozen, is said so, can be unfrozen, and after that cannot be frozen again. Found by its readers and closed in the row: a note about a dropped write named garments and objects that nobody had touched, to the whole room; a note now names only what the call was about, and only to readers who had seen it. Which garments exist is asked of the wardrobe's own reader. What the row leaves is #1557.
+- 2026-12-31 — S1.P8 landed after two rework rounds. It is wider than its entry, because a loader that only throws would have left new harm behind: a seat that joins, returns, is merged or is continued has the disguises read before anything is saved; a stored prompt whose compile failed is dropped, so that the turn builds its own; a chat's opening that could not read is resumed at the next open, send or run start; and a failed read now keeps its kind when it crosses from the server to the job child, so that a job may pass over one room or one chat and go on. A tool's answer for a failed read is one plain sentence with no driver's words. What the row leaves is #1560. Private findings: see .claude/plans/.

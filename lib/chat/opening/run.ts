@@ -16,7 +16,10 @@
  * turn-control handle) skips what is left — what was dressed and packed
  * stays — and the chat is opened without its greeting. A lock is not a stop:
  * nobody chose it, so the opening is put back to `'pending'` at the last phase
- * it finished, and the next open resumes it.
+ * it finished, and the next open resumes it. So is one in which something
+ * could not be read: what was not done would otherwise never be. Nothing opens
+ * it again by itself; the next open of the chat does, a send, or the next
+ * start of the room's run.
  *
  * One opening per chat at a time, in this process: a second caller waits for
  * the first and finds the chat opened. A send made meanwhile waits too
@@ -31,6 +34,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { isReadFailure } from '@/lib/database/repository-errors'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
@@ -108,7 +112,7 @@ export const OPENING_PHASES: readonly OpeningPhase[] = [
       try {
         await compileAllIdentityStacks(chat)
       } catch (error) {
-        // Non-fatal: the per-turn builder's read-through fallback rebuilds on a miss.
+        // The compiler has kept no stack that failed; that seat's turns build their own.
         logger.warn('[Opening] Failed to compile identity stacks', { chatId: chat.id, error: getErrorMessage(error) })
       }
     },
@@ -239,14 +243,13 @@ export interface RunOpeningInput {
 /**
  * Open a chat: wait until it is cast, then walk the phases not yet done. A
  * chat already opened is left alone; a second caller while one runs waits for
- * it. Never throws for a phase's failure — every phase fails soft and the
- * opening goes on.
+ * it, and hears of its failure. A phase that fails is logged and the opening
+ * goes on.
+ *
+ * @throws a phase's read failure (`isReadFailure`): the opening is then back at
+ *   `'pending'`, and the next call resumes it at that phase
  */
 export async function runOpening(input: RunOpeningInput): Promise<void> {
-  if (openings.peek(input.chatId)) {
-    await waitForOpening(input.chatId)
-    return
-  }
   await openings.run(input.chatId, async () => {
     await waitForCasting(input.chatId)
     await walkPhases(input)
@@ -294,15 +297,15 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
     logger.info('[Opening] Chat opened', { chatId, flavour, stopped })
   }
 
-  /** Broken off by a lock: back to pending, with the phases already done on record. */
-  const leaveForLater = async (at: string) => {
-    logger.info('[Opening] Broken off by a lock; the next open resumes it', { chatId, at })
+  /** Broken off: back to pending, with the phases already done on record. */
+  const leaveForLater = async (at: string, why: string) => {
+    logger.info('[Opening] Broken off; the next open resumes it', { chatId, at, why })
     await repos.chats.setOpeningState(chatId, 'pending')
   }
 
   for (const phase of remaining) {
     if (isCurrentRunStopped() && !opened) {
-      await leaveForLater(phase.key)
+      await leaveForLater(phase.key, 'a lock')
       return
     }
     if (isCurrentTurnStopped()) {
@@ -319,6 +322,13 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
     try {
       await phase.run({ repos, chat, userId, flavour, plan, trigger, narrator, resuming, greet: input.greet })
     } catch (error) {
+      // What could not be read now can be read later, and each phase does only
+      // what an earlier attempt left undone.
+      if (!opened && isReadFailure(error)) {
+        logger.warn('[Opening] Something could not be read', { chatId, phase: phase.key, error: getErrorMessage(error) })
+        await leaveForLater(phase.key, 'a failed read')
+        throw error
+      }
       logger.error('[Opening] Phase failed; the opening goes on', {
         chatId,
         phase: phase.key,
@@ -330,7 +340,7 @@ async function walkPhases(input: RunOpeningInput): Promise<void> {
     // A phase a lock fell in may have done only part of its work, so it is not
     // recorded: each is idempotent, and runs again at the resume.
     if (isCurrentRunStopped()) {
-      await leaveForLater(phase.key)
+      await leaveForLater(phase.key, 'a lock')
       return
     }
     await repos.chats.setOpeningState(chatId, 'running', phase.key)

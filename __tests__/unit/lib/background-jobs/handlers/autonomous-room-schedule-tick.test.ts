@@ -9,6 +9,7 @@ import {
   handleAutonomousRoomScheduleTick,
   healWedgedRuns,
 } from '@/lib/background-jobs/handlers/autonomous-room-schedule-tick'
+import { RepositoryReadError } from '@/lib/database/repository-errors'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
@@ -78,6 +79,29 @@ describe('handleAutonomousRoomScheduleTick — scheduled start delegation', () =
         scheduleNextRunAt: expect.any(String),
       }),
     )
+  })
+
+  const due = (id: string) => ({
+    id, chatType: 'autonomous', scheduleCron: '0 5 * * *', runState: 'idle',
+    scheduleNextRunAt: minutesAgoIso(60), scheduleFreshnessWindowMs: 12 * 60 * 60 * 1000,
+  })
+  const wedged = { id: 'chat-wedged', chatType: 'autonomous', runState: 'running', currentRunId: 'run-wedged', updatedAt: minutesAgoIso(5) }
+
+  it('leaves a room that cannot be read for the next tick, starts the others and still heals (S1.P8)', async () => {
+    const repos = makeRepos([due('chat-unread'), due('chat-well'), wedged])
+    mockStartScheduled.mockRejectedValueOnce(new RepositoryReadError('chat_disguise_timeline', 'Error finding rows', { cause: new Error('disk I/O error') }))
+    await handleAutonomousRoomScheduleTick({ userId: 'user-1' } as any)
+    expect(mockStartScheduled.mock.calls.map(([input]) => input.chatId)).toEqual(['chat-unread', 'chat-well'])
+    expect(mockEnqueue).toHaveBeenCalledWith({ chatId: 'chat-wedged', runId: 'run-wedged' })
+    // Its slot is not passed over.
+    expect(repos.chats.update).not.toHaveBeenCalled()
+  })
+
+  it('fails when the job has lost its claim, as before', async () => {
+    makeRepos([due('chat-a'), due('chat-b')])
+    mockStartScheduled.mockRejectedValueOnce(new Error('the job no longer holds its row'))
+    await expect(handleAutonomousRoomScheduleTick({ userId: 'user-1' } as any)).rejects.toThrow('no longer holds')
+    expect(mockStartScheduled).toHaveBeenCalledTimes(1)
   })
 
   it('does not start a run that is not yet due', async () => {

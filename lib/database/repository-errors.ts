@@ -124,6 +124,11 @@ export function isUnreadableError(error: unknown): error is UnreadableError {
   return typeof error === 'object' && error !== null && (error as { unreadable?: unknown }).unreadable === true;
 }
 
+/** True for a {@link RepositoryReadError} itself, whichever copy of the module made it: its message is for the log. */
+export function isRepositoryReadError(error: unknown): error is RepositoryReadError {
+  return isUnreadableError(error) && error.name === 'RepositoryReadError';
+}
+
 /** True for an {@link InvalidRowError}, whichever copy of the module made it. */
 export function isInvalidRowError(error: unknown): error is InvalidRowError {
   return isUnreadableError(error) && hasCode(error, 'INVALID_ROW');

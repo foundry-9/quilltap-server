@@ -8,6 +8,7 @@ import { executeToolCallWithContext, type ToolExecutionContext } from '@/lib/cha
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler'
 import { executeTerminalReadTool } from '@/lib/tools/handlers/terminal-handler'
 import { logger } from '@/lib/logger'
+import { RepositoryReadError } from '@/lib/database/repository-errors'
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects'
 import { publicToolResult, toolFailureText } from '@/lib/tool-failure'
 import { withoutDiskPaths } from '@/lib/public-error-text'
@@ -53,6 +54,16 @@ describe('the tool executor', () => {
       success: false,
       error: 'spawn a path on the server ENOENT',
     })
+  })
+
+  it('one that could not read something says to try again, and the log says what (S1.P8)', async () => {
+    jest.mocked(executeTerminalReadTool).mockRejectedValue(
+      new RepositoryReadError('chat_disguise_timeline', "Error finding a chat's disguise ledger rows", { cause: new Error('disk I/O error') }),
+    )
+    const outcome = await call('terminal_read', { sessionId: '7f1d1c3e-1b7a-4a55-9d3e-2f6b1f0c9a11' })
+    expect(outcome).toMatchObject({ success: false, error: 'Something this needs could not be read just now. Try again in a moment.' })
+    expect(JSON.stringify(outcome)).not.toMatch(/disguise|disk I\/O/)
+    expect(JSON.stringify(jest.mocked(logger.warn).mock.calls)).toContain('chat_disguise_timeline')
   })
 
   it('a success is what the tool was asked for, paths and all', async () => {

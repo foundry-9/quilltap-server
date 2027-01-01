@@ -28,7 +28,7 @@ import type { DisguiseLedger, Wearing } from '@/lib/disguises/ledger'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { OutwardCharacter, OutwardViewer } from './types'
 import { ROOM_VIEWER } from './types'
-import { getErrorMessage } from '@/lib/error-utils'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 const CONTEXT = 'characters.outward.cast'
 
@@ -253,8 +253,12 @@ export function buildOutwardCast(
  * seats included, since a removed seat can still be named — in one batch,
  * seeded with any the caller holds (or only those, with `charactersOnly`), and
  * the chat's disguise ledger unless one is handed in; the cast carries the
- * ledger it was built on (`cast.ledger`). Never throws: a character that
- * cannot be read costs that seat its place in the cast.
+ * ledger it was built on (`cast.ledger`). One character whose own store or row
+ * is damaged costs that seat its place in the cast, unless it is disguised:
+ * the ledger has the face.
+ *
+ * @throws RepositoryReadError when the ledger or the characters cannot be read.
+ *   A caller that goes on without the cast names nobody.
  */
 export async function loadOutwardCast(
   chat: OutwardCastChat,
@@ -270,16 +274,8 @@ export async function loadOutwardCast(
     ),
   ]
   if (wanted.length > 0) {
-    try {
-      const rows: Character[] = await getRepositories().characters.findByIds(wanted)
-      for (const row of rows) characters.set(row.id, row)
-    } catch (error) {
-      logger.warn('Could not read the cast; seats without a character are left out', {
-        context: CONTEXT,
-        chatId: chat.id,
-        error: getErrorMessage(error),
-      })
-    }
+    const rows: Character[] = await withStrictRepositoryFailures(() => getRepositories().characters.findByIds(wanted))
+    for (const row of rows) characters.set(row.id, row)
   }
   const ledger = opts.ledger ?? (await loadDisguiseLedger(chat.id))
   logger.debug('Loaded outward cast', {
@@ -298,28 +294,22 @@ export async function loadOutwardCast(
 /**
  * The `{{user}}` / `{{persona}}` binding read fresh: the room's cast and
  * {@link OutwardCast.userBinding}. Every server-side `{{user}}` resolver comes
- * here. Never throws: null when the chat has no seat to bind or the read fails.
+ * here. Null when the chat has no seat to bind.
+ *
+ * @throws RepositoryReadError when the room cannot be read ({@link loadOutwardCast}):
+ *   null would send the caller to the character's own name
  */
 export async function loadUserBinding(
   chat: OutwardCastChat,
   opts: UserBindingOptions & LoadOutwardCastOptions = {},
 ): Promise<UserBinding | null> {
   if (!chat.participants?.length) return null
-  try {
-    const binding = (await loadOutwardCast(chat, ROOM_VIEWER, opts)).userBinding(opts)
-    logger.debug('Resolved the {{user}} binding', {
-      context: CONTEXT,
-      chatId: chat.id,
-      participantId: binding?.participantId ?? null,
-      speakingAs: !!opts.speakingAs,
-    })
-    return binding
-  } catch (error) {
-    logger.warn('Could not resolve the {{user}} binding; leaving it unbound', {
-      context: CONTEXT,
-      chatId: chat.id,
-      error: getErrorMessage(error),
-    })
-    return null
-  }
+  const binding = (await loadOutwardCast(chat, ROOM_VIEWER, opts)).userBinding(opts)
+  logger.debug('Resolved the {{user}} binding', {
+    context: CONTEXT,
+    chatId: chat.id,
+    participantId: binding?.participantId ?? null,
+    speakingAs: !!opts.speakingAs,
+  })
+  return binding
 }

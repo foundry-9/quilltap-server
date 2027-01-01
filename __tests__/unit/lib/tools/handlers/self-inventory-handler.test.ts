@@ -21,6 +21,7 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 const mockRepos = {
+  disguiseTimeline: { findByChatId: async () => [] },
   characters: {
     findById: jest.fn(),
     findByIds: jest.fn(),

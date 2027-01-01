@@ -122,6 +122,7 @@ const buildJob = (overrides: Record<string, unknown> = {}) => ({
 })
 
 const createMockRepos = () => ({
+  disguiseTimeline: { findByChatId: async () => [] },
   chats: {
     findById: jest.fn().mockResolvedValue({
       id: 'chat-1',

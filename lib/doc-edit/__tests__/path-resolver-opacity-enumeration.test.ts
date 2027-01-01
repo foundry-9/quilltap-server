@@ -101,6 +101,7 @@ function mockWorld(opts: { transparency?: boolean; crossCharacterReads?: boolean
     },
   ] as never);
   jest.mocked(getRepositories).mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     characters: {
       findById: jest.fn().mockImplementation(async (id: string) =>
         id === ACTING

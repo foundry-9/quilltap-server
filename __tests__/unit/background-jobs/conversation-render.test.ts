@@ -58,6 +58,7 @@ describe('conversation-render handler', () => {
     mockGetMessageCount.mockResolvedValue(0)
 
     mockGetRepositories.mockReturnValue({
+      disguiseTimeline: { findByChatId: async () => [] },
       chats: {
         findById: mockFindChatById,
         getMessages: mockGetMessages,

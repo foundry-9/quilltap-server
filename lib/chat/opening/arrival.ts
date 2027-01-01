@@ -23,7 +23,8 @@
  *
  * The narrator is optional and silent when absent: a join narrates when the
  * operator is watching and says nothing for a script. Every step fails soft —
- * nothing here may keep a character out of a chat.
+ * nothing here may keep a character out of a chat — but for the reads an
+ * arrival cannot do without, which come before its first write.
  *
  * Server-only.
  *
@@ -133,8 +134,35 @@ export interface ArrivingSeat {
   redress?: boolean
 }
 
-export interface SeatArrivalOptions {
-  source: ArrivalSource
+/** The disguises an arrival needs to know: the chat's, and its source chat's. */
+export interface ArrivalDisguises {
+  ledger: DisguiseLedger
+  /** Of a merge's source chat. */
+  source: DisguiseLedger | null
+}
+
+/**
+ * What a join or a merge reads **before** it saves the seat, and hands to
+ * {@link seatArrival}. A ledger that cannot be read then keeps the seat out, and
+ * the operator can ask again; read after the save, it would leave the seat in
+ * the room as itself.
+ *
+ * @throws RepositoryReadError when either ledger cannot be read
+ */
+export async function readArrivalDisguises(chatId: string, sourceChatId?: string | null): Promise<ArrivalDisguises> {
+  const ledger = await loadDisguiseLedger(chatId)
+  const source = sourceChatId ? await loadDisguiseLedger(sourceChatId) : null
+  logger.debug('[SeatArrival] Read the disguises before the seat is saved', { chatId, sourceChatId: sourceChatId ?? null })
+  return { ledger, source }
+}
+
+export type SeatArrivalOptions = SeatArrivalCommon & (
+  // Casting has written its rows by then; the arrival reads them itself.
+  | { source: 'chat-start' }
+  | { source: Exclude<ArrivalSource, 'chat-start'>; disguises: ArrivalDisguises }
+)
+
+interface SeatArrivalCommon {
   userId: string
   /** A continuation's or a merge's source chat. */
   sourceChatId?: string | null
@@ -149,28 +177,35 @@ export interface SeatArrivalOptions {
   announceHostAdd?: boolean
 }
 
-/** One seat in through the door. */
+/** One seat in through the door; {@link seatArrivals} says what it answers. */
 export async function seatArrival(
   repos: RepositoryContainer,
   chatId: string,
   seat: ArrivingSeat,
   options: SeatArrivalOptions,
-): Promise<void> {
-  await seatArrivals(repos, chatId, [seat], options)
+): Promise<DisguiseLedger | null> {
+  return seatArrivals(repos, chatId, [seat], options)
 }
 
-/** Several seats in through the same door, together. */
+/**
+ * Several seats in through the same door, together. Answers the chat's ledger
+ * as the arrival left it, so that whoever names a seat next reads nothing after
+ * the seat is saved; null when nobody arrived.
+ *
+ * @throws RepositoryReadError at a chat's opening, before anybody is dressed or
+ *   welcomed, when the ledger cannot be read
+ */
 export async function seatArrivals(
   repos: RepositoryContainer,
   chatId: string,
   seats: readonly ArrivingSeat[],
   options: SeatArrivalOptions,
-): Promise<void> {
-  if (seats.length === 0) return
+): Promise<DisguiseLedger | null> {
+  if (seats.length === 0) return null
   const chat = await repos.chats.findById(chatId)
   if (!chat) {
     logger.warn('[SeatArrival] No such chat; nobody arrives', { chatId, source: options.source })
-    return
+    return null
   }
   const { narrator } = options
   const sourceChat = options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null
@@ -312,12 +347,16 @@ export async function seatArrivals(
       logger.warn('[SeatArrival] Failed to request avatar refresh', { chatId, characterId: seat.characterId, error: getErrorMessage(error) })
     }
   }
+  return ledger
 }
 
 /**
  * Step 0: record each arriving seat's disguise (a join or a merge; a chat's
  * casting has already), follow each wearer up (`followUpDisguisedArrivals`),
- * and answer the ledger in memory. Never throws.
+ * and answer the ledger in memory.
+ *
+ * @throws RepositoryReadError at a chat's opening, when its ledger cannot be
+ *   read: the opening is resumed at the next open. A join or a merge holds its ledgers already
  */
 async function arriveInDisguise(
   repos: RepositoryContainer,
@@ -326,35 +365,34 @@ async function arriveInDisguise(
   sourceChat: ChatMetadataBase | null,
   options: SeatArrivalOptions,
 ): Promise<DisguiseLedger> {
-  let ledger = await loadDisguiseLedger(chat.id)
-  if (options.source !== 'chat-start') {
-    const selections = []
-    for (const { seat, participant } of arrivals) {
-      if (!participant) continue
-      const selection: DisguiseSelection = seat.disguiseSelection ?? {
-        characterId: seat.characterId,
-        mode: defaultDisguiseMode({
-          sourceHasDisguise: !!(await sourceWearingFor(sourceChat, seat.characterId)),
-          returningInDisguise: !!ledger.currentWearing(participant.id),
-        }),
-      }
-      selections.push({ characterId: seat.characterId, participant, selection })
+  if (options.source === 'chat-start') return loadDisguiseLedger(chat.id)
+  const { ledger, source } = options.disguises
+  const selections = []
+  for (const { seat, participant } of arrivals) {
+    if (!participant) continue
+    const selection: DisguiseSelection = seat.disguiseSelection ?? {
+      characterId: seat.characterId,
+      mode: defaultDisguiseMode({
+        sourceHasDisguise: !!(await sourceWearingFor(sourceChat, seat.characterId, source ?? undefined)),
+        returningInDisguise: !!ledger.currentWearing(participant.id),
+      }),
     }
-    const applied = await applyDisguiseSelections(repos, chat, selections, {
-      source: options.source === 'merge' ? 'merge' : 'participant-added',
-      sourceChat,
-      ledger,
-    })
-    ledger = applied.ledger
-    // The room said no: the seat arrives as itself, and the Green Room says why.
-    for (const [participantId, reason] of applied.refused) {
-      const name = arrivals.find((a) => a.participant?.id === participantId)?.character?.name ?? 'The newcomer'
-      options.narrator?.log(`${name} arrives as themself: ${reason}`, 'warn')
-    }
-    await followUpDisguisedArrivals(repos, chat, applied.recorded, (participantId) =>
-      arrivals.find((a) => a.participant?.id === participantId)?.character)
+    selections.push({ characterId: seat.characterId, participant, selection })
   }
-  return ledger
+  const applied = await applyDisguiseSelections(repos, chat, selections, {
+    source: options.source === 'merge' ? 'merge' : 'participant-added',
+    sourceChat,
+    sourceLedger: source ?? undefined,
+    ledger,
+  })
+  // The room said no: the seat arrives as itself, and the Green Room says why.
+  for (const [participantId, reason] of applied.refused) {
+    const name = arrivals.find((a) => a.participant?.id === participantId)?.character?.name ?? 'The newcomer'
+    options.narrator?.log(`${name} arrives as themself: ${reason}`, 'warn')
+  }
+  await followUpDisguisedArrivals(repos, chat, applied.recorded, (participantId) =>
+    arrivals.find((a) => a.participant?.id === participantId)?.character)
+  return applied.ledger
 }
 
 /**

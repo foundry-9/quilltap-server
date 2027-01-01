@@ -25,6 +25,7 @@ import {
 } from './streaming.service'
 import { triggerTurnMemoryExtraction } from './memory-trigger.service'
 import { getErrorMessage } from '@/lib/error-utils'
+import { publicErrorMessage } from '@/lib/public-error-text'
 import { isUnreadableError } from '@/lib/database/repository-errors'
 
 /**
@@ -319,13 +320,27 @@ async function decideChain(
  * The next speaker's name for the turn-start frame and the user-turn pause:
  * the seat's name in force (the outward door), else the character row's.
  * Read only for a seat holding a character, at a decision that names one.
+ * Undefined when the disguises cannot be read: the name is only shown to the
+ * operator and logged, so the chain goes on without one.
  */
 async function seatNameInForce(
   chat: SpeakerNamesChat,
   participantId: string,
   fallback: string | undefined,
 ): Promise<string | undefined> {
-  const name = (await nameOfSeatNow(chat, participantId)) ?? fallback
+  let inForce: string | undefined
+  try {
+    inForce = await nameOfSeatNow(chat, participantId)
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    logger.warn('[TurnOrchestrator] Could not read the next speaker\'s name; the chain goes on without it', {
+      chatId: chat.id,
+      participantId,
+      error: getErrorMessage(error),
+    })
+    return undefined
+  }
+  const name = inForce ?? fallback
   logger.debug('[TurnOrchestrator] Next speaker named by the seat in force', {
     chatId: chat.id,
     participantId,
@@ -602,7 +617,7 @@ async function runChain({
     } catch (chainError) {
       const failure = {
         characterName: decision.characterName ?? null,
-        reason: getErrorMessage(chainError),
+        reason: publicErrorMessage(chainError),
       }
       logger.error('[TurnOrchestrator] Chain error, stopping', {
         chatId,
@@ -610,7 +625,7 @@ async function runChain({
         userId,
         participantId: decision.participantId,
         characterName: failure.characterName,
-        error: failure.reason,
+        error: getErrorMessage(chainError),
       })
 
       // Safety stop: pause so a failing provider cannot be re-polled turn after

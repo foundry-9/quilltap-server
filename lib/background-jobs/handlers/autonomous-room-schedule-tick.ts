@@ -16,12 +16,13 @@ import { randomUUID } from 'node:crypto';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
-import { startScheduledAutonomousRun } from './autonomous-run-start';
+import { startScheduledAutonomousRun, type BeginAutonomousRunResult } from './autonomous-run-start';
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isReadFailure } from '@/lib/database/repository-errors';
 
 const HANDLER = 'background-jobs.autonomous-room-schedule-tick';
 
@@ -131,15 +132,29 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
     const runId = randomUUID();
     const nowIso = new Date(now).toISOString();
     const nextNext = nextCronFireFrom(chat.scheduleCron, nowDate);
-    const result = await startScheduledAutonomousRun({
-      chatId: chat.id,
-      userId,
-      runId,
-      nowIso,
-      scheduleLastRunAt: nowIso,
-      scheduleNextRunAt: nextNext,
-      onEnqueueFailure: 'idle',
-    });
+    let result: BeginAutonomousRunResult;
+    try {
+      result = await startScheduledAutonomousRun({
+        chatId: chat.id,
+        userId,
+        runId,
+        nowIso,
+        scheduleLastRunAt: nowIso,
+        scheduleNextRunAt: nextNext,
+        onEnqueueFailure: 'idle',
+      });
+    } catch (error) {
+      // Nothing of the run was written, so the slot is still due and the next
+      // tick asks again. The other rooms, and the sweep below, do not wait for it.
+      if (!isReadFailure(error)) throw error;
+      logger.warn('Autonomous-room scheduler: a room could not be read; leaving it for the next tick', {
+        context: HANDLER,
+        chatId: chat.id,
+        runId,
+        error: getErrorMessage(error),
+      });
+      continue;
+    }
     if (result.ok) {
       enqueuedCount++;
       logger.info('Autonomous-room scheduler: enqueued run', {

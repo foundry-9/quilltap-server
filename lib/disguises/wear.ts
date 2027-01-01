@@ -443,6 +443,8 @@ export function refreshDisguise(input: WearBase & { announce?: Exclude<DisguiseA
       )
     }
     await checkRoomFor(room, snapshot)
+    // Read before the row is written: a refresh changes nobody's seat.
+    const binding = await userBindingWith(room, room.ledger)
     const row = await record(room, disguiseLedgerRow(seatOf(room, new Date().toISOString()), {
       kind: 'refresh',
       snapshot,
@@ -454,7 +456,6 @@ export function refreshDisguise(input: WearBase & { announce?: Exclude<DisguiseA
       await setChatAvatar(room.repos, { chatId: room.chat.id, characterId: room.wearer.id, imageId: snapshot.portraitImageId, source: 'disguise' })
     }
     await refreshAvatarForAppearance(room.repos, { userId: SINGLE_USER_ID, chatId: room.chat.id, characterId: room.wearer.id }, '[Disguises] refresh')
-    const binding = await userBindingWith(room, room.ledger)
     await recompileIfOperatorSeat(room, binding?.participantId === room.seat.id)
     logger.info('[Disguises] A disguise was refreshed from its file', { context: CONTEXT, chatId: room.chat.id, participantId: room.seat.id })
     return { row, hostMessageId: null, impostorOf: [], outfitSkipped: [], mailReleased: 0 }

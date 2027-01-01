@@ -179,8 +179,9 @@ export async function handleSetScenario(
   if (textChanged) {
     // `chat.scenarioText` feeds the {{scenario}} template variable, which is
     // baked into every participant's precompiled identity stack — a changed
-    // scene means every stack is stale. Non-fatal: the compiler has a
-    // read-through fallback, so a failure here costs speed, not correctness.
+    // scene means every stack is stale. The compiler keeps none that it could
+    // not compile anew, and a turn without one builds its own, so the change
+    // of scene stands.
     try {
       await compileAllIdentityStacks(updatedChat);
     } catch (error) {

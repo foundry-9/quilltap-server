@@ -21,6 +21,7 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger';
 import { countsAsVisibleMessage } from '@/lib/chat/chat-activity';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';
@@ -166,7 +167,7 @@ const WAYS_IN: Array<[string, () => Promise<unknown>]> = [
   // Last: it posts a line in the source chat, which the ways above count.
   ['Continue Elsewhere', async () => {
     const next = await chats().create({ title: 'The Next Room', participants: [seat()] } as never);
-    const result = await applyChatContinuation({ newChatId: next.id, sourceChatId: sourceId, userId: SINGLE_USER_ID, repos: getRepositories() });
+    const result = await applyChatContinuation({ newChatId: next.id, sourceChatId: sourceId, sourceLedger: EMPTY_DISGUISE_LEDGER, userId: SINGLE_USER_ID, repos: getRepositories() });
     expect(result.replayedMessageCount).toBe(ROWS);
   }],
 ];

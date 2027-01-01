@@ -109,6 +109,7 @@ const mockChat = {
 }
 
 const mockRepos = {
+  disguiseTimeline: { findByChatId: async () => [] },
   chats: {
     findById: jest.fn(),
   },

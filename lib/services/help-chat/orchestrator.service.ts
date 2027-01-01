@@ -144,17 +144,17 @@ export async function handleHelpChatMessage(
         for (let i = 0; i < activeParticipants.length && !isCurrentTurnStopped(); i++) {
           const participant = activeParticipants[i]
 
-          if (isMultiCharacter && i > 0) {
-            // Send turn start event for subsequent characters
-            const name = nameInForce(await loadSpeakerNames(chat), participant.id)
-            safeEnqueue(controller, encodeTurnStartEvent(encoder, {
-              participantId: participant.id,
-              characterName: name || 'Unknown',
-              chainDepth: i,
-            }))
-          }
-
           try {
+            if (isMultiCharacter && i > 0) {
+              // Send turn start event for subsequent characters
+              const name = nameInForce(await loadSpeakerNames(chat), participant.id)
+              safeEnqueue(controller, encodeTurnStartEvent(encoder, {
+                participantId: participant.id,
+                characterName: name || 'Unknown',
+                chainDepth: i,
+              }))
+            }
+
             const messageId = await processHelpResponse(
               repos, chatId, userId, chat, participant,
               primaryContext, additionalContexts,

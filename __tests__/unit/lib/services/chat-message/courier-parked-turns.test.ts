@@ -79,7 +79,8 @@ beforeEach(() => {
       }) as never,
       update: (async (_chatId: string, patch: object) => { chat = { ...chat, ...patch }; return chat }) as never,
     },
-    characters: { findById: (async () => null) as never },
+    characters: { findById: (async () => null) as never, findByIdRaw: (async () => null) as never },
+    disguiseTimeline: { findByChatId: async () => [] },
   })
   mockCtx.repos = fake.container
 })
@@ -266,4 +267,13 @@ describe('what is stored', () => {
       [SEATS.Wren.character]: { lastResolvedMessageId: parked.id, renderedAt: at(1), stillParked: [] },
     })
   })
+})
+
+it('parks nothing when the name of the seat cannot be read (S1.P8)', async () => {
+  fake.failReads('disguiseTimeline', 'findByChatId')
+  await expect(park(1, 'Wren')).rejects.toMatchObject({ code: 'READ_FAILED' })
+  expect(rows).toEqual([])
+  fake.mocks.disguiseTimeline.findByChatId.mockResolvedValue([])
+  await park(2, 'Wren')
+  expect(rows).toHaveLength(1)
 })

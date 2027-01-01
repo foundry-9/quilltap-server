@@ -239,6 +239,7 @@ beforeEach(() => {
 
   jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
   mockGetRepositories.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn().mockResolvedValue({
         id: CHAT_ID, projectId: null, title: 'The Morning After',
@@ -426,6 +427,7 @@ describe('story-background handler — appearance sanitization gate', () => {
   function withCharacter() {
     const repos = mockGetRepositories() as unknown as Record<string, unknown>
     mockGetRepositories.mockReturnValue({
+      disguiseTimeline: { findByChatId: async () => [] },
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),
@@ -586,6 +588,7 @@ describe('story-background handler — moderation reroute', () => {
     craftByTarget()
     const repos = mockGetRepositories() as unknown as Record<string, unknown>
     mockGetRepositories.mockReturnValue({
+      disguiseTimeline: { findByChatId: async () => [] },
       ...repos,
       characters: {
         findById: jest.fn().mockResolvedValue(CHARACTER),

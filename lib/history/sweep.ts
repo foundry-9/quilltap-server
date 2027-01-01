@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
-import { loadSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
 import {
   isFoldEligibleMessage,
   sliceFoldWindow,
@@ -198,7 +198,17 @@ export async function runHistorySweep(input: {
     }
 
     const byId = new Map(all.map(m => [m.id, m]))
-    const speakerNames = await loadSpeakerNames(chat)
+    let speakerNames: SpeakerNames
+    try {
+      speakerNames = await loadSpeakerNames(chat)
+    } catch (error) {
+      moduleLogger.warn('Could not read who spoke in a source chat; leaving it for the next run', {
+        historyId: history.id,
+        chatId: chat.id,
+        error: getErrorMessage(error),
+      })
+      continue
+    }
     const clock = await memoryClockFor(chat, nowMs)
     const route = await resolveHistoryRoute(chat)
     if (!route) {

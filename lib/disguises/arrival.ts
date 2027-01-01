@@ -16,9 +16,11 @@
  * recorded so far): two seats cannot arrive in one disguise, and a seat cannot
  * arrive under a name another seat answers to.
  *
- * Never throws: a seat whose disguise cannot be resolved or is refused by the
- * room arrives as itself, with a `warn`, and the refusal is answered in
- * `refused` for the caller to tell the operator.
+ * A seat whose disguise cannot be resolved or is refused by the room arrives as
+ * itself, with a `warn`, and the refusal is answered in `refused` for the caller
+ * to tell the operator. It throws only when a ledger the caller did not hand in
+ * cannot be read, before anything is recorded; the doors hand theirs in, read
+ * before the seat was saved. A room that cannot be read refuses nobody.
  *
  * `followUpDisguisedArrivals` is what every door does with the rows recorded:
  * the LLM wearer is told privately, the company that knows (`inOnIt:
@@ -31,6 +33,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { logger } from '@/lib/logger'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
@@ -90,6 +93,8 @@ export async function applyDisguiseSelections(
   opts: {
     source: DisguiseLedgerSource
     sourceChat?: Pick<ChatMetadataBase, 'id' | 'participants'> | null
+    /** The source chat's ledger, when the caller holds it. */
+    sourceLedger?: DisguiseLedger
     /** The chat's ledger as it stands, when the caller holds it. */
     ledger?: DisguiseLedger
   },
@@ -110,7 +115,7 @@ export async function applyDisguiseSelections(
         if (!current) continue
       } else if (selection.mode === 'previous_chat') {
         if (current) continue // a returning seat returns as it left
-        snapshot = (await sourceWearingFor(opts.sourceChat, seat.characterId))?.snapshot ?? null
+        snapshot = (await sourceWearingFor(opts.sourceChat, seat.characterId, opts.sourceLedger))?.snapshot ?? null
         if (!snapshot) continue
       } else {
         if (!selection.disguise) continue
@@ -135,12 +140,19 @@ export async function applyDisguiseSelections(
           // The same room a mid-chat put-on answers to, with this door's rows so far.
           await checkRoomFor({ repos, chat, seat: participant, ledger: buildDisguiseLedger(rows) }, snapshot)
         } catch (error) {
-          if (!(error instanceof WearRefusal)) throw error
-          logger.warn('[Disguises] The room refused an arriving seat\'s disguise; it arrives as itself', {
-            context: CONTEXT, chatId: chat.id, participantId: participant.id, code: error.code,
+          if (error instanceof WearRefusal) {
+            logger.warn('[Disguises] The room refused an arriving seat\'s disguise; it arrives as itself', {
+              context: CONTEXT, chatId: chat.id, participantId: participant.id, code: error.code,
+            })
+            refused.set(participant.id, error.message)
+            continue
+          }
+          if (!isUnreadableError(error)) throw error
+          // Whether the room minds could not be read. The disguise goes on: a
+          // name used twice shows nobody, and the wearer's own name would.
+          logger.warn('[Disguises] Could not check the room for an arriving seat\'s disguise; it is worn unchecked', {
+            context: CONTEXT, chatId: chat.id, participantId: participant.id, error: getErrorMessage(error),
           })
-          refused.set(participant.id, error.message)
-          continue
         }
       }
 

@@ -126,6 +126,7 @@ describe('lookup_messages filters in the query (#596)', () => {
 
     ops = new ChatSearchReplaceOps({} as any, {} as any)
     jest.mocked(getRepositories).mockReturnValue({
+      disguiseTimeline: { findByChatId: async () => [] },
       characters: {
         findById: jest.fn(async (id: string) => CAST.find(c => c.id === id) ?? null),
         findByIdRaw: jest.fn(async (id: string) => CAST.find(c => c.id === id) ?? null),

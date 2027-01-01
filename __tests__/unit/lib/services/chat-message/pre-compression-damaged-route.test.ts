@@ -64,6 +64,7 @@ beforeEach(() => {
   table = openInstanceSettingsTable()
   table.store('cheapLLMSettings', CHOSEN)
   repos = useFakeRepositories({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: async () => ({ id: CHAT, participants: [], compressionCache: null, spokenThisCycleParticipantIds: '[]' }) as never,
       getMessages: async () => [],

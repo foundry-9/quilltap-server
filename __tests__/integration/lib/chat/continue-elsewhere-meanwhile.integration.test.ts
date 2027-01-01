@@ -18,6 +18,7 @@ import { sqliteError } from '../../../helpers/sqlite-fault';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { LANE_PRIORITY } from '@/lib/background-jobs/job-lanes';
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
+import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger';
 import { replayTranscript } from '@/lib/chat/lines/replay-transcript';
 import { castChat } from '@/lib/chat/opening/cast';
 import { createChatSchema } from '@/lib/chat/opening/schema';
@@ -89,7 +90,7 @@ async function continued(act?: (chatId: string, seats: Seat[]) => Promise<unknow
     else setImmediate(look);
   };
   setImmediate(look);
-  const result = await applyChatContinuation({ newChatId: id, sourceChatId, userId: SINGLE_USER_ID, repos: repos() })
+  const result = await applyChatContinuation({ newChatId: id, sourceChatId, sourceLedger: EMPTY_DISGUISE_LEDGER, userId: SINGLE_USER_ID, repos: repos() })
     .finally(() => { running = false; });
   if (act) expect(acted).toBeDefined();
   await acted;
@@ -144,7 +145,7 @@ describe('with nothing happening meanwhile', () => {
       if (/^\s*INSERT INTO "chat_messages"/.test(sql) && ++asked === 4) throw sqliteError('SQLITE_CONSTRAINT_FOREIGNKEY');
       return prepare(sql);
     }) as never);
-    const result = await applyChatContinuation({ newChatId: id, sourceChatId, userId: SINGLE_USER_ID, repos: repos() });
+    const result = await applyChatContinuation({ newChatId: id, sourceChatId, sourceLedger: EMPTY_DISGUISE_LEDGER, userId: SINGLE_USER_ID, repos: repos() });
     expect(result).toMatchObject({ replayedMessageCount: 9, postedSourceTailBubble: true });
   }, 240_000);
 });

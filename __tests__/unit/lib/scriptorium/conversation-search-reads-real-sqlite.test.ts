@@ -179,6 +179,7 @@ beforeEach(async () => {
   await ensureCollection('conversation_chunks', ConversationChunkSchema)
   ensureChatMessageFtsSchema(mockDb)
   repos = useFakeRepositories({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findByCharacterId: (id) => chats.findByCharacterId(id),
       findAll: () => chats.findAll(),
@@ -407,13 +408,19 @@ describe('what cannot be read', () => {
     addMixedChunk(1, 0.9)
     mockRealSpeakerNames = true
     repos.failReads('characters', 'findByIdRaw')
-    repos.failReads('disguiseTimeline', 'findByChatId')
 
     const [result] = await asAda()
 
     expect(result.content).toContain('Line 1.')
     expect(result.content).toContain('(Assistant)')
     expect(result.content).not.toContain('SECRET-TO-BASIL')
+  })
+
+  it('does not rebuild one under the real names when the disguises cannot be read (S1.P8)', async () => {
+    addMixedChunk(1, 0.9)
+    mockRealSpeakerNames = true
+    repos.failReads('disguiseTimeline', 'findByChatId')
+    await expect(asAda()).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 
   it.each([

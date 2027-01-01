@@ -39,6 +39,7 @@ describe('applyNamePresenceCheck and the source chat’s other characters', () =
       participants: [{ characterId: 'friday' }, { characterId: 'marie' }, { characterId: 'red-cloud' }, { characterId: null }],
     })
     ;(getRepositories as jest.Mock).mockReturnValue({
+      disguiseTimeline: { findByChatId: async () => [] },
       characters: { findById: findCharacter },
       chats: { findById: findChat },
     })

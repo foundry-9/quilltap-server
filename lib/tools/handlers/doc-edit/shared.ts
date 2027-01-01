@@ -146,15 +146,21 @@ export async function resolveActorOrigin(
   return { kind: 'by-user' };
 }
 
+/** Who acted, when the name the room knows them by cannot be read. */
+const UNNAMED_ACTOR = 'A character';
+
 /**
  * The acting character's name as the room knows it: the name in force of
  * their seat in the chat (the outward door), or the character's own name when
- * they hold no seat or the chat cannot be read.
+ * they hold no seat. When the chat or its disguises cannot be read it is
+ * {@link UNNAMED_ACTOR}: the act is done, the line is public, and the seat may
+ * be wearing one.
  */
 async function seatNameInForce(context: DocEditToolContext, fallback: string): Promise<string> {
   if (!context.chatId || !context.characterId) return fallback;
   try {
-    const chat = await getRepositories().chats.findById(context.chatId);
+    const { chatId } = context;
+    const chat = await withStrictRepositoryFailures(() => getRepositories().chats.findById(chatId));
     if (!chat) return fallback;
     const seatId = seatIdForCharacter(chat.participants, context.characterId);
     const name = await nameOfSeatNow(chat, seatId);
@@ -165,8 +171,13 @@ async function seatNameInForce(context: DocEditToolContext, fallback: string): P
       fromSeat: name !== undefined,
     });
     return name ?? fallback;
-  } catch {
-    return fallback;
+  } catch (error) {
+    logger.warn('Librarian actor left unnamed: the name of the seat could not be read', {
+      chatId: context.chatId,
+      characterId: context.characterId,
+      error: getErrorMessage(error),
+    });
+    return UNNAMED_ACTOR;
   }
 }
 

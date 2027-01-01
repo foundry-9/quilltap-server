@@ -90,6 +90,7 @@ beforeEach(() => {
     result: { keywords: ['the mission'], paraphrase: 'what happened on the mission' },
   } as never)
   jest.mocked(getRepositories).mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     memories: {
       findMostImportant: jest.fn().mockResolvedValue([]),
       findHotDigests: jest.fn().mockResolvedValue([]),

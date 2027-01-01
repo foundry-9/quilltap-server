@@ -78,6 +78,7 @@ const carinaMessage = {
 function primeRepos(chat: Record<string, unknown>, project: Record<string, unknown> | null) {
   const projectsFindById = jest.fn(async () => project);
   mockRepos.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     connections: {
       findById: jest.fn(async () => ({ id: 'prof-1', provider: 'OPENAI', modelName: 'm' })),
       findAll: jest.fn(async () => []),

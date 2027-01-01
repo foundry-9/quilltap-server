@@ -16,6 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isReadFailure } from '@/lib/database/repository-errors';
 import { readOr } from '@/lib/database/repositories/read-or';
 
 export async function handleMergeConversation(
@@ -72,6 +73,8 @@ export async function handleMergeConversation(
 
     return Response.json({ success: true, merge: mergeResult, chat: refreshed ?? chat });
   } catch (error) {
+    // Nobody came across: `mapRouteError` answers a 503, to be tried again.
+    if (isReadFailure(error)) throw error;
     logger.error('[Chats v1] Conversation merge failed', {
       chatId,
       sourceChatId,

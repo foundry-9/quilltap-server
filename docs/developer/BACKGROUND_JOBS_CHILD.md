@@ -51,7 +51,7 @@ Parent → child:
 | `memory-index-patch` | `{ characterId, entries: { id, embedding, tier }[] }` | Patch the child's memory-index cache with rows the parent just wrote (admission over host-RPC), rather than dropping it |
 | `plugins-changed` | `{}` | The plugins or their on/off switches changed (the switch, install, uninstall): reload the child's plugin registries with its own `reloadPlugins()`. Sent after every `reloadPlugins()` in the parent (`lib/plugins/loader.ts`), through the reload listener `lib/startup/plugin-initialization.ts` sets. Jobs arriving meanwhile wait behind the readiness gate (`reloadPluginsBehindGate`, `child/plugin-readiness.ts`) |
 | `shutdown` | `{}` | Drain in-flight, exit cleanly (process shutdown and Stop Queue alike) |
-| `host-rpc-response` | `{ requestId, ok, result?, error? }` | Reply to a child `host-rpc` request; correlated by `requestId` |
+| `host-rpc-response` | `{ requestId, ok, result?, error? }` | Reply to a child `host-rpc` request; correlated by `requestId`. `error` keeps the name, and for a failed read its `code`, so that `isReadFailure` knows it in the child |
 
 Child → parent:
 

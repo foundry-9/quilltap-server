@@ -16,6 +16,7 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
 // The one arrival (dressing, packing, the welcome, the whisper, the avatar)
 // is tested on its own in __tests__/unit/lib/chat/opening/arrival.test.ts.
 jest.mock('@/lib/chat/opening/arrival', () => ({
+  readArrivalDisguises: jest.fn(async () => ({ ledger: 'read before the seat was saved', source: null })),
   seatArrival: (...args: unknown[]) => mockSeatArrival(...args),
 }))
 

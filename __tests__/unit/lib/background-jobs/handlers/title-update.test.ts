@@ -77,6 +77,7 @@ const baseChat = (overrides: Record<string, unknown> = {}) => ({
 })
 
 const createMockRepos = (chatOverrides: Record<string, unknown> = {}) => ({
+  disguiseTimeline: { findByChatId: async () => [] },
   chats: {
     findById: jest.fn(async () => baseChat(chatOverrides)),
     getMessages: jest.fn(async () => []),

@@ -35,6 +35,7 @@ import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import type { ToolMessage } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { readOr } from '@/lib/database/repositories/read-or'
 
@@ -551,9 +552,9 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   // The reply is written and not yet saved, so a transcript that cannot be read
   // costs the check and never the reply. Without it the check is not made: what
   // the character was told would be missing, and true lines judged unsupported.
-  const priorMessages = await readOr(null, () => repos.chats.getMessages(chatId), 'the answer is kept without a check')
-  if (!priorMessages) return { confirmed: null }
-  const priorEvents = priorMessages.filter(
+  const messages = await readOr(null, () => repos.chats.getMessages(chatId), 'the answer is kept without a check')
+  if (!messages) return { confirmed: null }
+  const priorEvents = messages.filter(
     (m): m is typeof m & { type: 'message' } => m.type === 'message'
   ) as unknown as MessageEvent[]
   const whisper = findLatestCommonplaceWhisper(priorEvents, characterParticipant.id)
@@ -561,13 +562,22 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   const reference = gatherConfirmationInputs(whisper, toolMessages)
   if (!reference) return null
 
+  // Nor is it made under names that cannot be read.
+  let names: SpeakerNames
+  try {
+    names = await loadSpeakerNames({ id: chatId, participants: chat.participants ?? [] })
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    logger.warn('Answer confirmation: the speakers\' names could not be read, so the answer goes unchecked', {
+      chatId, error: getErrorMessage(error),
+    })
+    return { confirmed: null }
+  }
+
   // Recent live conversation, so any re-affirmation rewrite stays anchored to
   // THIS scene instead of drifting into an old conversation the reference
   // material may quote.
-  const conversationContext = buildRecentConversationContext(
-    priorEvents,
-    await loadSpeakerNames({ id: chatId, participants: chat.participants ?? [] }),
-  )
+  const conversationContext = buildRecentConversationContext(priorEvents, names)
   onConfirming?.()
   const isDangerousChat = shouldUseUncensoredRoute(chat)
   return runAnswerConfirmation({

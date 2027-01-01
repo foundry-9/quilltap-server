@@ -122,6 +122,7 @@ function primeRepos(chatOver: Record<string, unknown> = {}) {
     messages.push({ type: 'message', id: `a${i}`, role: 'ASSISTANT', content: `a ${i}`, participantId: 'p-amy', createdAt: '2026-09-23T04:00:01.000Z' })
   }
   mockRepos.mockReturnValue({
+    disguiseTimeline: { findByChatId: async () => [] },
     chats: {
       findById: jest.fn(async () => chat),
       getMessages: jest.fn(async () => messages),
