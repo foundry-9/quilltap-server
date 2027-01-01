@@ -146,7 +146,8 @@ describe('resolveDocEditPath with a pre-built mountPool', () => {
       message:
         `The document store "${STRANGER_STORE.name}" exists but is not reachable from this conversation. ` +
         `It is not linked to this project, and it is not one of your own group's stores. ` +
-        `Retrying with a different spelling will not help — use doc_list_files with no path to see the stores you can reach.`,
+        `Retrying with a different spelling will not help.`,
+      advice: [expect.objectContaining({ tool: 'doc_list_files' }), expect.objectContaining({ tool: 'list_documents' })],
     } as Partial<PathResolutionError>);
   });
 

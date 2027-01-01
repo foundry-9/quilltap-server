@@ -521,6 +521,7 @@ async function memoryChoices(ctx: FormContext, fill: boolean): Promise<ToolField
 // Documents
 // ---------------------------------------------------------------------------
 
+/** With no `offer`: a person reads what this answers, and a person has no tools. */
 function docContext(ctx: FormContext): DocEditToolContext {
   return {
     chatId: ctx.chatId,

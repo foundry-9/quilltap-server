@@ -42,6 +42,7 @@ import {
 } from './doc-edit/shared';
 import { handleWriteFile } from './doc-edit/text-handlers';
 import { validateEditCustomToolInput, type EditCustomToolOutput } from '../edit-custom-tool-tool';
+import { adviceOf } from '../tool-hint';
 import customToolJsonSchema from '@/public/schemas/qtap-custom-tool.schema.json';
 import rangeSpecimen from '@/docs/developer/CUSTOM_TOOL_SPEC.json';
 import diceSpecimen from '@/docs/developer/CUSTOM_TOOL_SPEC_DICE.json';
@@ -237,7 +238,7 @@ export async function executeEditCustomTool(
       definitionPath,
       error: getErrorMessage(error),
     });
-    return failure(toolErrorMessage(error), definitionPath);
+    return failure(toolErrorMessage(error) + adviceOf(error, context.offer), definitionPath);
   }
 }
 

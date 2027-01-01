@@ -81,6 +81,12 @@ Document Mode is a document editor that opens beside the chat. You can also open
 
 Quilltap also has `doc_move_folder` and four tools for binary files (`doc_read_blob`, `doc_write_blob`, `doc_list_blobs` and `doc_delete_blob`). Characters are not offered these in chats today, so they do not appear in Tool Settings.
 
+### When a Tool Suggests Another Tool
+
+When one of these tools cannot do what a character asked, its message may say which tool to try next. It suggests a tool only if the character can use that tool in that turn. For example, if you switch off `doc_list_files` for a chat, a failed `doc_open_document` does not suggest it.
+
+Other text that the model reads can still name a tool you have switched off. This includes the descriptions of the tools, some messages from Quilltap's Staff, and the notice that a tool call was cut off before it could run. If the character then tries that tool, the call is refused.
+
 ## Where a Tool Looks: Scope
 
 Most tools accept a `scope`:

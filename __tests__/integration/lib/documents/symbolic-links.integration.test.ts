@@ -462,7 +462,7 @@ const canLinkSymbolically = process.platform !== 'win32';
       );
       const operator = { operatorOverride: true };
       expect(await blobAt('doc_write_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('already holds') });
-      expect(await blobAt('doc_delete_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('doc_delete_file') });
+      expect(await blobAt('doc_delete_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('Not a blob') });
 
       const character = { characterId: 'char-1', mountPool: { participantMountPointIds: [], groupMountPointIds: [], projectMountPointIds: [shelf], globalMountPointId: null } };
       for (const [tool, what] of [['doc_write_blob', 'That path cannot be written'], ['doc_delete_blob', 'Blob not found']] as const) {

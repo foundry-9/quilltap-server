@@ -83,6 +83,7 @@ import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-m
 import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
 import { handleDeleteBlob } from '@/lib/tools/handlers/doc-edit/blob-handlers';
+import { offeredTools } from '@/lib/tools/effects';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
 
@@ -559,7 +560,7 @@ describe('emptying a store keeps content another store links (#191)', () => {
 
 describe('doc_delete_blob goes through the one delete path', () => {
   const STORE = { id: MP_A, name: 'Lore', mountType: 'database' };
-  const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1' };
+  const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1', offer: offeredTools(['doc_delete_file']) };
 
   beforeEach(() => {
     jest.mocked(getAccessibleMountPoints).mockResolvedValue([STORE] as never);

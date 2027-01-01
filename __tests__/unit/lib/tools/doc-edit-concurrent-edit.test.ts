@@ -130,6 +130,7 @@ jest.mock('fs/promises', () => ({
 // ---------------------------------------------------------------------------
 
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
+import { offeredTools } from '@/lib/tools/effects';
 import { resolveDocEditPath, readFileWithMtime, writeFileWithMtimeCheck } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -141,7 +142,7 @@ const repos = getRepositories();
 const charsFindById = repos.characters.findById as jest.Mock;
 const chatsFindById = repos.chats.findById as jest.Mock;
 
-const context = { chatId: 'chat-1', userId: 'user-1', projectId: 'project-1', characterId: 'char-1' };
+const context = { chatId: 'chat-1', userId: 'user-1', projectId: 'project-1', characterId: 'char-1', offer: offeredTools(['doc_read_file']) };
 
 function dbResolved(relativePath: string) {
   return {

@@ -46,6 +46,7 @@ import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage } from '@/lib/tool-failure';
+import { toolHint } from '../../tool-hint';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { noteFileText } from '@/lib/mount-index/closed-file-text';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
@@ -553,7 +554,10 @@ async function showImage(
   if (!link || isClosedInAlbum(link)) {
     return {
       success: false,
-      error: `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. show_image only shows images that are already in your own album. To save this image there, call keep_image with this uuid; you can then show it. To be told what the image depicts, call describe_image with this uuid instead; that does not need the image to be in your album.`,
+      error:
+        `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. show_image only shows images that are already in your own album.` +
+        toolHint(context.offer, 'keep_image', ' To save this image there, call keep_image with this uuid; you can then show it.') +
+        toolHint(context.offer, 'describe_image', ' To be told what the image depicts, call describe_image with this uuid; that does not need the image to be in your album.'),
     };
   }
 
@@ -562,7 +566,9 @@ async function showImage(
   if (link.mountPointId !== vault.mountPointId) {
     return {
       success: false,
-      error: `Image ${link.id} is in another character's album. Call keep_image with this uuid to save it to your own, then show it.`,
+      error:
+        `Image ${link.id} is in another character's album, and only images in your own can be shown.` +
+        toolHint(context.offer, 'keep_image', ' Call keep_image with this uuid to save it to your own, then show it.'),
     };
   }
 
@@ -697,7 +703,10 @@ export async function handleDescribeImage(
   if (!found) {
     return {
       success: false,
-      error: `No image found for uuid ${input.uuid}. Use the uuid from the Librarian's upload announcement, the id generate_image returned, or a uuid from list_images.`,
+      error:
+        `No image found for uuid ${input.uuid}. Use the uuid from the Librarian's upload announcement.` +
+        toolHint(context.offer, 'generate_image', ' The id that generate_image returned works too.') +
+        toolHint(context.offer, 'list_images', ' For a picture in your album, take the uuid from list_images.'),
     };
   }
   const { link, meta } = found;

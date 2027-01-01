@@ -57,6 +57,7 @@ import {
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
+import { toolHint } from '../../tool-hint';
 
 /**
  * Project a blob tool's optional `uri` onto a `{ mountPoint, path }` pair.
@@ -661,11 +662,12 @@ export async function handleDeleteBlob(
       exists: !!link,
       isDocument,
     });
+    const useFileDelete = toolHint(context.offer, 'doc_delete_file', ' Use doc_delete_file to delete it.');
     let error = `Blob not found: ${target.path}`;
     if (isDocument) {
-      error = `Not a blob: ${target.path} is a document; use the document tools (doc_delete_file) to delete it.`;
+      error = `Not a blob: ${target.path} is a document; nothing was deleted.${useFileDelete}`;
     } else if (link) {
-      error = `Not a blob: ${target.path} is a file kept outside the blob store; use doc_delete_file to delete it.`;
+      error = `Not a blob: ${target.path} is a file kept outside the blob store; nothing was deleted.${useFileDelete}`;
     }
     return { success: false, error };
   }

@@ -185,7 +185,7 @@ Each is in its spec's §8 with its reason. Each stands unless it is overruled be
 
 - A private room with a token, spending or daily limit pauses while LLM logging is off, because its limits cannot be counted; a later phase (S12.P8) counts them without the log and lets it run again. *(before S12.P36)*
 - When a character's reply is cut off, the notice shows only while you watch it arrive; it is not saved with the message. *(before S12.P15)*
-- Auto-Configure never changes the Uncensored mark on a saved profile, and it fills in temperature and similar settings only where they are empty. *(before S12.P10)*
+- Auto-Configure never changes the Uncensored mark on a saved profile, and it fills in temperature and similar settings only where they are empty or still at the form's starting values (the owner's ruling, 2027-01-01). *(before S12.P10)*
 - An API key that is switched off is no longer used by anything; a call that needs it says so by name, and the key's card gets a button to switch it back on. *(before S12.P12)*
 
 **S13, Reads at scale on one thread**

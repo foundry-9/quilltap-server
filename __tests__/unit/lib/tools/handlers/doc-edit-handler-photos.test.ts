@@ -259,6 +259,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
+import { offeredTools } from '@/lib/tools/effects';
 import { getChildRepositoriesProxy, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
@@ -282,7 +283,7 @@ const mockChunkAndInsert = chunkAndInsertExtractedText as jest.MockedFunction<ty
 const mockEnqueueEmbedding = enqueueEmbeddingJobsForMountPoint as jest.MockedFunction<typeof enqueueEmbeddingJobsForMountPoint>;
 const mockSearchDocChunks = searchDocumentChunks as jest.MockedFunction<typeof searchDocumentChunks>;
 
-const baseContext = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-friday' };
+const baseContext = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-friday', offer: offeredTools(['show_image', 'keep_image', 'describe_image']) };
 
 const fridayCharacter = {
   id: 'char-friday',

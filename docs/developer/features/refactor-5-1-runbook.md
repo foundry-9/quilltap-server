@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 212 of 552 rows have landed; the last is S12.P11 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 213 of 552 rows have landed; the last is S10.P9 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -204,7 +204,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189 (#1603), L190 (#1604) | 2027-01-01 |
 | S10.P6 | Listing and searching say what they could not read |  | B |  | L191 (#1616), L192 (#1617) | 2027-01-01 |
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
-| S10.P9 | An error names only tools the model has |  | B |  | L194 | |
+| S10.P9 | An error names only tools the model has |  | B |  | L194 (#1630) | 2027-01-01 |
 | S1.P4 | Stores, names and owners | S1.P1 | B |  | L016 (#1572), L017 (#1573), L024 (#1574), L030 (struck: fixed by S1.P10), L032 (#1575) | 2026-12-31 |
 | S1.P6 | Help pages and history files |  | B |  | L026 (#1534), L027 (#1535), L028 (#1536) | 2026-12-31 |
 | S11.P9 | Items: the file first, then what names it |  | B |  | L214 (#1541), L215 (#1542), #1525 | 2026-12-31 |
@@ -1134,3 +1134,5 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S7.P7 landed with no rework. Decided during the run: the audience of an announcement is named only when an announcing character is given, so posting an announcement and sending an Inform no longer read names they do not use; the operator's part in a whisper is judged by the single user's id; the sweep of an untargeted row of the kind is in `sweepPriorWhispers` itself; a private custom tool run or its error with no seat behind it goes to the operator alone, as Carina's answer does. Rows stored before the change stay as they were. What it left is #1625.
 - 2027-01-01 — S6.P1 landed after one rework round. Every vector handed to the memory index says which text it was made from, and one made from text that has since changed is refused. Its reader showed that a provider is waited for while neighbours of another vector length are scored, so a fold reads its survivor again just before it re-embeds, and admission reads the fold target again before it plans; two sibling faults closed with it (entities another writer had set were overwritten; a cold memory brought back by a count was sent to the job child with its older vector). What it left is #1627.
 - 2027-01-01 — S12.P11 landed from a hand-off: the first row built outside the run from a brief that was written without building the row (D26). One reader; the brief's tests came back unchanged and nothing was blocking. What the brief had missed: the route itself refuses a run when one source file no longer exists, so the row's promise that a left-out file never ends a run holds only after that check. What it left is #1629.
+- 2027-01-01 — S10.P9 landed after one rework round (a sentence of the help page promised more than the row does). Decided during the run: the offer a document tool sees is the turn's offer cut to its effect ceiling (`offerWithinCeiling`), because the turn's own list keeps tools the ceiling takes away; `offer` is optional, and without one no tool is named, which is what a person on a route or in Run Tool gets; a resolver's error carries its advice apart from its message. Text that is not a tool's own answer, and the handlers outside the document tools, still name tools unasked: #1631.
+- 2027-01-01 — The owner's ruling for S12.P10, before the row is built: Auto-Configure run from the card also replaces a temperature or Top P that is still at the form's starting value, and keeps and names one the person changed. New profiles are saved with the starting values, so filling only empty settings would have kept them on most profiles. The spec's entry and its decision say so.

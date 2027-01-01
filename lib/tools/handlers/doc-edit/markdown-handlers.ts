@@ -45,15 +45,19 @@ import {
   noteTextShown,
 } from './shared';
 import { toolFailureText } from '@/lib/tool-failure';
+import { toolHint } from '../../tool-hint';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
  * A diagram file (`.svg`, `.mmd`, `.dot`, …) is a text document but not
  * Markdown: it has no front matter and no headings, so these tools refuse it
- * and point at the text tools (#768).
+ * and point at the text tools the caller has (#768).
  */
-function diagramNotMarkdownError(filePath: string): string {
-  return `${filePath} is a diagram file, not Markdown: it has no front matter or headings. Use doc_read_file, doc_str_replace or doc_insert_text to work on its source.`;
+function diagramNotMarkdownError(filePath: string, { offer }: DocEditToolContext): string {
+  return `${filePath} is a diagram file, not Markdown: it has no front matter or headings.` +
+    toolHint(offer, 'doc_read_file', ' Read its source with doc_read_file.') +
+    toolHint(offer, 'doc_str_replace', ' Change part of it with doc_str_replace.') +
+    toolHint(offer, 'doc_insert_text', ' Add to it with doc_insert_text.');
 }
 
 // --- doc_read_frontmatter ---
@@ -72,7 +76,7 @@ export async function handleReadFrontmatter(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
-    return { success: false, error: diagramNotMarkdownError(input.path) };
+    return { success: false, error: diagramNotMarkdownError(input.path, context) };
   }
   await assertCharacterMayRead(resolved, context);
 
@@ -141,7 +145,7 @@ export async function handleUpdateFrontmatter(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
-    return { success: false, error: diagramNotMarkdownError(input.path) };
+    return { success: false, error: diagramNotMarkdownError(input.path, context) };
   }
   await assertCharacterMayWrite(resolved, context);
 
@@ -210,7 +214,7 @@ export async function handleReadHeading(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
-    return { success: false, error: diagramNotMarkdownError(input.path) };
+    return { success: false, error: diagramNotMarkdownError(input.path, context) };
   }
   await assertCharacterMayRead(resolved, context);
 
@@ -265,7 +269,7 @@ export async function handleUpdateHeading(
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
-    return { success: false, error: diagramNotMarkdownError(input.path) };
+    return { success: false, error: diagramNotMarkdownError(input.path, context) };
   }
   await assertCharacterMayWrite(resolved, context);
 

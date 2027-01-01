@@ -53,6 +53,7 @@ import {
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
+import { adviceOf, firstToolHint } from '../../tool-hint';
 
 /**
  * Whether an open document's path and the one a caller typed are two spellings of
@@ -265,7 +266,7 @@ export async function handleOpenDocument(
       }
     } catch (error) {
       if (error instanceof PathResolutionError) {
-        return { success: false, error: error.message };
+        return { success: false, error: error.message + adviceOf(error, context.offer) };
       }
       const errorMsg = toolErrorMessage(error);
       logger.debug('doc_open_document: could not create a document at the path given', {
@@ -312,7 +313,7 @@ export async function handleOpenDocument(
     } catch (error) {
       // A closed file gets the answer a missing one does, below.
       if (error instanceof PathResolutionError && !(error instanceof FileNotFoundError)) {
-        return { success: false, error: error.message };
+        return { success: false, error: error.message + adviceOf(error, context.offer) };
       }
       // Not missing, only not there yet; `create: true` would be refused.
       if (resolved && await movedHereUnread(resolved, context.chatId)) {
@@ -326,8 +327,12 @@ export async function handleOpenDocument(
       return {
         success: false,
         error:
-          `File not found: ${askedPath}. Check the path and the store with doc_list_files. ` +
-          'To start a new document at this path instead, call again with `create: true`.',
+          `File not found: ${askedPath}.` +
+          firstToolHint(context.offer, [
+            ['doc_list_files', ' Check the path and the store with doc_list_files.'],
+            ['list_documents', ' Check the path and the store with list_documents.'],
+          ]) +
+          ' To start a new document at this path instead, call again with `create: true`.',
       };
     }
   } else {

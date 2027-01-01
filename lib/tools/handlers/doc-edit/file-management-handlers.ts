@@ -89,6 +89,7 @@ import {
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
+import { firstToolHint, toolHint } from '../../tool-hint';
 
 // --- doc_move_file ---
 
@@ -665,18 +666,22 @@ export async function handleDeleteFolder(
   if (!resolved || await isNothingToCaller(resolved, context)) {
     return { success: false, error: `Folder not found: ${input.path}` };
   }
-  const notEmpty = {
+  const seeContents = () => firstToolHint(context.offer, [
+    ['doc_list_files', ' Use doc_list_files to see the contents.'],
+    ['list_documents', ' Use list_documents to see the contents.'],
+  ]);
+  const notEmpty = () => ({
     success: false,
-    error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
+    error: `Folder is not empty: ${input.path}. Only empty folders can be deleted.${seeContents()}`,
     formattedText: `Error: Folder "${input.path}" is not empty. Only empty folders can be deleted.`,
-  };
+  });
   // A character may not delete a folder that holds a protected document. Such a
   // folder is not empty, and is refused as any other that is not. A symbolic link
   // to one is deleted as any link is: what it leads to stays.
   if (await folderHoldsProtectedFile(resolved, context)) {
     await assertMissingNotUnreachable(resolved);
     logger.debug('doc_delete_folder: refused a folder that holds a protected document as not empty', { path: input.path, scope });
-    return notEmpty;
+    return notEmpty();
   }
 
   // Database-backed mount: delete explicit folder rows
@@ -700,7 +705,7 @@ export async function handleDeleteFolder(
     } catch (error) {
       const errorMsg = toolFailureText(error, 'handleDeleteFolder');
       if (errorMsg.includes('not empty')) {
-        return notEmpty;
+        return notEmpty();
       }
       if (errorMsg.toLowerCase().includes('not found')) {
         if (await databaseDocumentExists(resolved.mountPointId, resolved.relativePath)) {
@@ -733,7 +738,7 @@ export async function handleDeleteFolder(
       // own refusal, which names it, is passed on.
       const holdsUploads = errorMsg.includes('uploaded file(s)');
       if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty') && !holdsUploads) {
-        return notEmpty;
+        return notEmpty();
       }
       return { success: false, error: errorMsg };
     }
@@ -754,7 +759,7 @@ export async function handleDeleteFolder(
     if (entries.length > 0) {
       return {
         success: false,
-        error: `Folder is not empty: ${input.path} (contains ${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted. Use doc_list_files to see the contents.`,
+        error: `Folder is not empty: ${input.path} (contains ${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted.${seeContents()}`,
         formattedText: `Error: Folder "${input.path}" is not empty (${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted.`,
       };
     }
@@ -862,7 +867,11 @@ export async function handleMoveFolder(
       const errorMsg = toolFailureText(error, 'handleMoveFolder');
       if (errorMsg.toLowerCase().includes('not found')) {
         if (await databaseDocumentExists(resolvedSource.mountPointId, resolvedSource.relativePath)) {
-          return { success: false, error: `Source path is a file, not a folder: ${input.path}. Use doc_move_file to rename or move files.` };
+          return {
+            success: false,
+            error: `Source path is a file, not a folder: ${input.path}.` +
+              toolHint(context.offer, 'doc_move_file', ' Use doc_move_file to rename or move files.'),
+          };
         }
       }
       return { success: false, error: errorMsg };

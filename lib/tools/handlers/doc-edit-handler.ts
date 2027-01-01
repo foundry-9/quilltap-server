@@ -91,6 +91,7 @@ import { listImagesToolInputSchema } from '../list-images-tool';
 import { showImageToolInputSchema } from '../show-image-tool';
 import { describeImageToolInputSchema } from '../describe-image-tool';
 import { parseToolInput } from '../parse-tool-input';
+import { adviceOf } from '../tool-hint';
 import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -203,10 +204,11 @@ export async function executeDocEditTool(
         code: error.code,
         message: error.message,
       });
+      const told = error.message + adviceOf(error, context.offer);
       return {
         success: false,
-        error: error.message,
-        formattedText: `Error: ${error.message}`,
+        error: told,
+        formattedText: `Error: ${told}`,
       };
     }
 

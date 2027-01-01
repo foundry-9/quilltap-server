@@ -498,7 +498,6 @@
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-glyph-svg.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-librarian-announce.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-move-race.test.ts": { "cast": 1 },
-    "__tests__/unit/lib/tools/handlers/doc-edit-handler-offered-advice.test.ts": { "cast": 1 },
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-photos.test.ts": { "byHand": 2 },
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-refused-arguments.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/tools/handlers/doc-edit-handler-str-replace-arguments.test.ts": { "byHand": 1 },

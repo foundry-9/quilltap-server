@@ -105,7 +105,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L191 (#1616) | medium | With a folder store's drive away, listing and searching say there is nothing there | `DE/text-handlers.ts` `walkAndSearch`, `collectFiles` | traced | S10.P6 |
 | L192 (#1617) | medium | One unreadable subfolder silently ends a whole listing or search | the same two walks | traced | S10.P6 |
 | L193 | medium | Document Mode's delete and the delete tools remove a file in use without asking about or clearing its uses | `lib/documents/core/delete.ts` `deleteDocument`; its callers `handleDeleteFile`, `handleDeleteBlob`, `deleteDocumentResponse` | traced | S10.P15 |
-| L194 | low | Errors tell a model to use the listing tool where that tool is withheld | `lib/doc-edit/path-resolver.ts` `resolveDocumentStorePath`; `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P9 |
+| L194 (#1630) | low | Errors tell a model to use the listing tool where that tool is withheld | `lib/doc-edit/path-resolver.ts` `resolveDocumentStorePath`; `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P9 |
 | L195 | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
 | L196 (#1563) | low | A picture can be saved into an archived character's vault | `lib/photos/save-image-to-album.ts` `saveImageToAlbum`; `lib/photos/character-gallery-service.ts` `saveToCharacterGallery` | traced | S10.P8 |
 | L197 (#1585) | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
@@ -1078,5 +1078,36 @@ Left as they are:
 - **The research kit's `find_documents`** passes over a file on disk that it could not read (`readFromDisk`, `lib/research/documents.ts`) with a line in the debug log: S10.P12.
 - **A character is not told of a file whose policy could not be read.** It counts as closed, so the log alone has it. So the files of a folder that can be listed and not entered are missing from a character's answer without a word when that folder or one above it is walked, and only its subfolders are named. The help page says so. The same goes for an upload when the disk does not say where its path leads.
 - **A `mount_point` that names no store in reach** still answers that nothing was found: S10.P13.
+
+### S10.P9 — 2027-01-01
+
+L194 was reproduced and is fixed. Nothing was struck. On the old code 9 of the 13 new cases of `doc-edit-handler-offered-advice.test.ts` failed, as did 17 of the 33 of `errors-name-offered-tools.integration.test.ts`, and the gate found 18 names in the handlers and the path resolver.
+
+Landed as planned: `toolHint` and `firstToolHint` in `lib/tools/tool-hint.ts`, `advice` on `PathResolutionError`, `offer` on `DocEditToolContext`, and the gate for every built-in tool name. A hint's sentence may name only the tool whose offer is asked; the gate checks that too.
+
+Departures and additions:
+
+- **The offer is cut to the turn's ceiling first.** `toolOffer` keeps the names of tools that the ceiling takes off the model's list, so that the permit can say why such a call is refused. Asked as it is, it would let a message point to a tool that the model does not have. `offerWithinCeiling` (`lib/tools/effects.ts`) leaves those out, and the executor puts its answer on the context.
+- **`adviceOf(error, offer)`** adds the advice of a `PathResolutionError`. It is called in `executeDocEditTool`, in the two places where `doc_open_document` answers with the error's message itself, and in `edit_custom_tool`, which resolves its path in the same way.
+- **`offer` may be absent**, in the context and in the two functions. Then no tool is named. The form of Run Tool gives none, since a person reads what it says.
+- **`BuiltInToolName`** did not exist. It is the keys of the effects table.
+- **Sentences that named two or three tools are now one sentence for each**, so that each is said or left out by itself. The messages for a document given to `doc_delete_blob`, a picture in another character's album and an unknown picture were reworded to make sense without the tool.
+- **Seven existing suites** expected a tool's name from a call without an offer, or the old sentence. Five of them now give an offer, one expects the advice beside the message, and one expects the refusal alone.
+- **The gate reads `edit-custom-tool-handler.ts` too.** It no longer needs the rule about tools that delete: a hint for one is said only when the tool can be used. That nothing points to an unlisted `doc_*` tool stands, in a hint as well.
+
+The five questions:
+
+1. *What changes while it runs?* The offer belongs to the turn and does not change in it. A chat's switches changed meanwhile count from the next turn, for the permit too.
+2. *What does a failed step leave?* Nothing is written. Each message says what went wrong when no tool is named.
+3. *Who else reads it?* The transcript keeps the message, and another character may read a tool's name that it does not have, as before. Routes show the message of a `PathResolutionError` without the advice.
+4. *Where else does it run?* The offer comes with the context, so an autonomous room, the consoles and the builders are treated alike. Run Tool has the operator's offer, which allows every tool.
+5. *Zero, two, many?* No offer and an empty one name nothing. Of two tools for one thing the first that is offered is named.
+
+Left as they are:
+
+- **Other handlers name tools without asking**: `send_mail`'s and the other mail tools, memory, Inventory, `search`, `self_inventory`, the pictures made for wardrobe items, the Brahma lookups and the research kit in `lib/research/`. Their contexts have no `offer` yet: S12.P31 to S12.P34.
+- **Text that is not a tool's own answer names tools without asking**, and no row has it yet: Prospero's whisper about a character's vault and group stores (`doc_list_files`, `search`, `doc_copy_file`), the Librarian's notes about opened documents and pictures, the fixed descriptions of tools (`doc_delete_folder` and `project_info` name `doc_list_files`), the notice for a call that was cut off (`requested-tool-calls.ts` names `doc_str_replace`), and the consoles' table of other tools to try (`loop-guard.ts`). The help page first said that no message names a tool that is switched off; it now claims this only for the document tools' own messages, and says that other text may.
+- **`applyEffectCeilingToTools`** (`streaming.service.ts`) and `offerWithinCeiling` apply one rule in two places.
+- **A stand-in model with a smaller tool budget** may be offered fewer tools than the turn's offer says. The permit goes by the same offer, so the call it is told to make is run.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

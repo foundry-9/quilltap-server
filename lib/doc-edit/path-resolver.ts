@@ -239,12 +239,23 @@ export interface ResolvedPath {
   ownVaultGuarded?: boolean;
 }
 
+/** What to do next, for a caller that has the tool. The tool edge adds it (`lib/tools/tool-hint.ts`). */
+export interface PathAdvice {
+  tool: string;
+  sentence: string;
+}
+
 export class PathResolutionError extends Error {
   constructor(
     message: string,
     public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE' | 'PATH_TAKEN',
     /** Set when the store named may be one whose row could not be read: it is not known to be gone. */
     readonly storeUnread = false,
+    /**
+     * In the order of preference. Kept out of `message`, which names no tool: a
+     * person reads it too, and only the tool edge knows what a model was offered.
+     */
+    readonly advice: readonly PathAdvice[] = [],
   ) {
     super(message);
     this.name = 'PathResolutionError';
@@ -760,8 +771,14 @@ async function resolveDocumentStorePath(
       throw new PathResolutionError(
         `The document store "${existing.name}" exists but is not reachable from this conversation. ` +
           `It is not linked to this project, and it is not one of your own group's stores. ` +
-          `Retrying with a different spelling will not help — use doc_list_files with no path to see the stores you can reach.`,
-        'ACCESS_DENIED'
+          `Retrying with a different spelling will not help.`,
+        'ACCESS_DENIED',
+        false,
+        [
+          { tool: 'doc_list_files', sentence: 'Use doc_list_files with no path to see the stores you can reach.' },
+          // The research kit has this one in its place.
+          { tool: 'list_documents', sentence: 'Use list_documents with no arguments to see the stores you can reach.' },
+        ]
       );
     }
     // The person who runs the house is told why a store of theirs does not open.

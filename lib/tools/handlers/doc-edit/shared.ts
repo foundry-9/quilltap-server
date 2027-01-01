@@ -61,6 +61,7 @@ export {
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { LibrarianActorOrigin } from '@/lib/services/librarian-notifications/writer';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
+import type { ToolOffer } from '@/lib/tools/effects';
 import type { PendingLinkChanges } from '@/lib/mount-index/store-file';
 import { isJobChild } from '@/lib/process/runtime';
 import { createCache } from '@/lib/utils/cache';
@@ -252,6 +253,11 @@ export interface DocEditToolContext {
    * to the path resolver's `mountPool`; never combined with `operatorOverride`.
    */
   mountPool?: TieredMountPool;
+  /**
+   * The tools the caller can use this turn, for a message that names another tool
+   * (`toolHint`, `lib/tools/tool-hint.ts`). Absent, as for a person, no tool is named.
+   */
+  offer?: ToolOffer;
 }
 
 /**

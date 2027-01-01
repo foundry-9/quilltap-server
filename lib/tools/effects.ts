@@ -118,8 +118,7 @@ import { whisperToolEffect } from './whisper-tool';
 
 export * from './effect-types';
 
-/** Built-in tool name → declared effect. */
-export const BUILT_IN_TOOL_EFFECTS: Readonly<Record<string, ToolEffectSpec>> = {
+const builtInToolEffects = {
   ask_carina: askCarinaToolEffect,
   show_image: showImageToolEffect,
   describe_image: describeImageToolEffect,
@@ -211,7 +210,13 @@ export const BUILT_IN_TOOL_EFFECTS: Readonly<Record<string, ToolEffectSpec>> = {
   wardrobe_wear: wardrobeWearToolEffect,
   search_web: webSearchToolEffect,
   whisper: whisperToolEffect,
-};
+} satisfies Record<string, ToolEffectSpec>;
+
+/** The name of a tool that Quilltap itself provides. */
+export type BuiltInToolName = keyof typeof builtInToolEffects;
+
+/** Built-in tool name → declared effect. */
+export const BUILT_IN_TOOL_EFFECTS: Readonly<Record<string, ToolEffectSpec>> = builtInToolEffects;
 
 /** Everything an effect lookup may need beyond the call itself. */
 export interface ToolEffectContext extends ToolEffectLookups {
@@ -298,6 +303,25 @@ export function offeredTools(names: Iterable<string>): ToolOffer {
 
 /** The offer for a run the operator started by hand. */
 export const OPERATOR_TOOL_OFFER: ToolOffer = Object.freeze({ kind: 'operator' as const });
+
+/**
+ * The part of an offer that a model can use under the turn's ceiling, for advice
+ * that names a tool (`./tool-hint`). An offer keeps the names of the tools that the
+ * ceiling takes off the model's list, so that the permit can say why such a call is
+ * refused. An operator's run has no list and no ceiling, and stays as it is.
+ */
+export function offerWithinCeiling(
+  offer: ToolOffer | undefined,
+  ceiling: ToolEffect | undefined,
+  ctx: ToolEffectContext = {},
+): ToolOffer | undefined {
+  if (offer?.kind !== 'offered' || !ceiling) return offer;
+  return offeredTools([...offer.names].filter((name) => {
+    if (isWithinCeiling(maxEffectOfTool(name, ctx), ceiling)) return true;
+    const spec = toolEffectSpecFor(name, ctx);
+    return isComputedToolEffect(spec) && !!spec.usesAllowedUnder(ceiling);
+  }));
+}
 
 /**
  * Tools that only ever run on the operator surface (the Brahma Console and the

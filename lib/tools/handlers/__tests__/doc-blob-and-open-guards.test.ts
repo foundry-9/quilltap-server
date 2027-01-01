@@ -26,6 +26,7 @@ import { handleOpenDocument } from '../doc-edit/document-ui-handlers';
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 import { getRepositories } from '@/lib/repositories/factory';
 import { getAccessibleMountPoints } from '@/lib/doc-edit';
+import { offeredTools } from '@/lib/tools/effects';
 import {
   postLibrarianDeleteAnnouncement,
   postLibrarianBlobWriteAnnouncement,
@@ -69,7 +70,7 @@ jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }))
 jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }));
 
 const STORE = { id: 'mp-1', name: 'Lore' };
-const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1' };
+const ctx = { userId: 'u1', chatId: 'chat-1', characterId: 'c1', projectId: 'p1', offer: offeredTools(['doc_delete_file']) };
 
 let blobs: { findByMountPointAndPath: jest.Mock; create: jest.Mock };
 const storeFile = jest.mocked(storeMountFile);
@@ -143,7 +144,7 @@ describe('doc_delete_blob', () => {
 
     const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'Notes/b.md' }, ctx);
 
-    expect(result.error).toMatch(/Not a blob: Notes\/b\.md is a document; use the document tools/);
+    expect(result.error).toMatch(/Not a blob: Notes\/b\.md is a document; nothing was deleted\. Use doc_delete_file/);
     expect(links.deleteWithGC).not.toHaveBeenCalled();
   });
 

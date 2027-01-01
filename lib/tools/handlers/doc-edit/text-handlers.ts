@@ -92,6 +92,7 @@ import { insertAtEdge } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toolFailureText } from '@/lib/tool-failure';
+import { toolHint } from '../../tool-hint';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
 /**
@@ -598,8 +599,10 @@ export async function handleWriteFile(
           `Refused: ${input.path} already exists with ${shrink.oldLines} lines (${shrink.oldBytes} bytes), ` +
           `and this write would replace it with ${shrink.newLines} lines (${shrink.newBytes} bytes), ` +
           `deleting most of the file. Nothing was written. doc_write_file replaces the whole file, so ` +
-          `anything left out of \`content\` is lost. To change part of the file, use doc_str_replace or ` +
-          `doc_insert_text. If you really mean to replace the file with this much shorter text, call ` +
+          `anything left out of \`content\` is lost.` +
+          toolHint(context.offer, 'doc_str_replace', ' To change part of the file, use doc_str_replace.') +
+          toolHint(context.offer, 'doc_insert_text', ' To add to the file, use doc_insert_text.') +
+          ` If you really mean to replace the file with this much shorter text, call ` +
           `doc_write_file again with allow_shrink: true.`,
       };
     }
@@ -636,8 +639,9 @@ export async function handleWriteFile(
         success: false,
         error: (await takenByOtherSpelling(resolved)) ??
           `Refused: ${input.path} did not exist when this call began, but something is there now. ` +
-          `Nothing was written, and what is there was not changed. Read it with doc_read_file before ` +
-          `deciding whether to change it, or write to a different path.`,
+          `Nothing was written, and what is there was not changed.` +
+          toolHint(context.offer, 'doc_read_file', ' Read it with doc_read_file before deciding whether to change it.') +
+          ` To keep both, write to a different path.`,
       };
     }
     mtime = made.mtime;

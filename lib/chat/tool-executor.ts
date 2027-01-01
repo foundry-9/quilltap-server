@@ -136,6 +136,7 @@ import {
   type ToolEffect,
   type ToolEffectSpec,
   type ToolOffer,
+  offerWithinCeiling,
 } from '@/lib/tools/effects';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { asToolCall } from '@/lib/process/tool-call';
@@ -285,6 +286,9 @@ export interface ToolExecutionContext {
    */
   toolOffer?: ToolOffer;
 }
+
+/** The tools the caller can use this turn: what a handler's message may name (`lib/tools/tool-hint.ts`). */
+const usableOffer = (context: ToolExecutionContext) => offerWithinCeiling(context.toolOffer, context.effectCeiling, context);
 
 /**
  * Execute a tool call with full context
@@ -814,6 +818,7 @@ async function runToolCall(
         characterId,
         operatorOverride: context.operatorSurface,
         mountPool: context.mountPool,
+        offer: usableOffer(context),
       });
 
       return {
@@ -1206,6 +1211,7 @@ async function runToolCall(
         // Operator surface (Brahma Console): resolve against every store that may be read.
         operatorOverride: context.operatorSurface,
         mountPool: context.mountPool,
+        offer: usableOffer(context),
       };
 
       const result = await executeDocEditTool(toolCall.name, toolCall.arguments, docEditContext);
