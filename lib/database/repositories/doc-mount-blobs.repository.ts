@@ -38,6 +38,7 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
 import { safeQuery, safeWrite } from './safe-query';
 import { parseStored } from './stored-row';
+import type { PathTaken } from './doc-mount-file-links.repository';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -151,6 +152,8 @@ export interface CreateBlobInput {
   allowCharacterWrite?: boolean;
   /** Forwarded to linkBlobContent: `true` leaves the hard links of a file at the path as they are. */
   thisLinkOnly?: boolean;
+  /** Forwarded to linkBlobContent: `true` refuses a path that any link already holds (`{ pathTaken: true }`). */
+  createOnly?: boolean;
 }
 
 const GENERIC_MIME_TYPE = 'application/octet-stream';
@@ -327,10 +330,12 @@ export class DocMountBlobsRepository {
    * chunks and no store event (#427). A grep-test holds the line
    * (`blob-facade-chokepoint.test.ts`).
    */
-  async create(input: CreateBlobInput): Promise<DocMountBlobWithLink> {
+  async create(input: Omit<CreateBlobInput, 'createOnly'> & { createOnly?: undefined }): Promise<DocMountBlobWithLink>;
+  async create(input: CreateBlobInput): Promise<DocMountBlobWithLink | PathTaken>;
+  async create(input: CreateBlobInput): Promise<DocMountBlobWithLink | PathTaken> {
     const path = await import('path');
     const repos = getRepositories();
-    const { link } = await repos.docMountFileLinks.linkBlobContent({
+    const linked = await repos.docMountFileLinks.linkBlobContent({
       mountPointId: input.mountPointId,
       relativePath: input.relativePath,
       fileName: input.fileName ?? path.posix.basename(input.relativePath),
@@ -350,7 +355,10 @@ export class DocMountBlobsRepository {
       allowCharacterRead: input.allowCharacterRead,
       allowCharacterWrite: input.allowCharacterWrite,
       thisLinkOnly: input.thisLinkOnly,
+      createOnly: input.createOnly,
     });
+    if ('pathTaken' in linked) return linked;
+    const { link } = linked;
 
     const found = await this.findByMountPointAndPath(link.mountPointId, link.relativePath);
     if (!found) {

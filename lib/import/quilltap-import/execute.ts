@@ -821,6 +821,10 @@ async function executeImportStrict(
       imported.documentStoreBlobs = counts.blobs;
       imported.documentStoreProjectLinks = counts.projectLinks;
       imported.documentStoreLinkMeta = counts.linkMeta;
+      skipped.documentStores = counts.skippedStores;
+      skipped.documentStoreFolders = counts.skippedFolders;
+      skipped.documentStoreDocuments = counts.skippedDocuments;
+      skipped.documentStoreBlobs = counts.skippedBlobs;
     }
 
     // 7c-ii. Open documents. After the document stores: a row names its store.

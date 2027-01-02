@@ -26,6 +26,33 @@ function withFoldersAbove(relativePath: string): string[] {
   return segments.map((_, depth) => segments.slice(0, depth + 1).join('/'));
 }
 
+/** What a document store holds before an import writes into it, keyed by folded path. */
+export interface HeldContents {
+  inDatabase: boolean;
+  files: ReadonlyMap<string, string>;
+  folders: ReadonlyMap<string, string>;
+}
+
+/**
+ * Read a store's row, links and folders once, before anything is written into
+ * it. Null when the store has no row. Strict: a read that fails throws, and is
+ * never taken for an empty store.
+ */
+export async function readHeldContents(mountPointId: string): Promise<HeldContents | null> {
+  const { docMountPoints, docMountFileLinks, docMountFolders } = getRepositories();
+  // Strict: a store that could not be read is not an empty one.
+  return withStrictRepositoryFailures(async () => {
+    const store = await docMountPoints.findById(mountPointId);
+    if (!store) return null;
+    const files = new Map((await docMountFileLinks.findByMountPointId(mountPointId)).map((link) => [foldStorePath(link.relativePath), link.id]));
+    const folders = new Map((await docMountFolders.findByMountPointId(mountPointId)).map((folder) => [foldStorePath(folder.path), folder.id]));
+    moduleLogger.debug('Read what a store holds before an import into it', {
+      mountPointId, inDatabase: store.mountType === 'database', files: files.size, folders: folders.size,
+    });
+    return { inDatabase: store.mountType === 'database', files, folders };
+  });
+}
+
 export class BundledPathRoom {
   /** Folders of the bundle that were given another name, by their folded path. */
   private readonly renamed = new Map<string, string>();
@@ -43,22 +70,21 @@ export class BundledPathRoom {
    * For one store and what the bundle brings into it. Null for a folder-backed
    * store, where the disk keeps the rule.
    */
-  static async of(mountPointId: string, bundledPaths: Iterable<unknown>, warnings: string[]): Promise<BundledPathRoom | null> {
-    const { docMountPoints, docMountFileLinks, docMountFolders } = getRepositories();
-    // Strict: a store that could not be read is not an empty one.
-    return withStrictRepositoryFailures(async () => {
-      if ((await docMountPoints.findById(mountPointId))?.mountType !== 'database') return null;
-      const files = new Set((await docMountFileLinks.findByMountPointId(mountPointId)).map((link) => foldStorePath(link.relativePath)));
-      const folders = new Set((await docMountFolders.findByMountPointId(mountPointId)).map((folder) => foldStorePath(folder.path)));
-      const toCome = new Set<string>();
-      for (const bundled of bundledPaths) {
-        if (typeof bundled === 'string') for (const at of withFoldersAbove(foldStorePath(bundled))) toCome.add(at);
-      }
-      moduleLogger.debug('Read what a store holds before an import into it', {
-        mountPointId, files: files.size, folders: folders.size, toCome: toCome.size,
-      });
-      return new BundledPathRoom(mountPointId, files, folders, toCome, warnings);
-    });
+  static async of(
+    mountPointId: string,
+    bundledPaths: Iterable<unknown>,
+    warnings: string[],
+    held?: HeldContents | null,
+  ): Promise<BundledPathRoom | null> {
+    const current = held === undefined ? await readHeldContents(mountPointId) : held;
+    if (!current || !current.inDatabase) return null;
+    const files = new Set(current.files.keys());
+    const folders = new Set(current.folders.keys());
+    const toCome = new Set<string>();
+    for (const bundled of bundledPaths) {
+      if (typeof bundled === 'string') for (const at of withFoldersAbove(foldStorePath(bundled))) toCome.add(at);
+    }
+    return new BundledPathRoom(mountPointId, files, folders, toCome, warnings);
   }
 
   /**

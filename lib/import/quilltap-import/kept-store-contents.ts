@@ -1,14 +1,16 @@
 /**
- * What an overwriting import does to a document store whose contents it leaves
- * alone.
+ * What an import does to a document store whose contents it leaves alone: an
+ * overwriting import when either copy is kept in a folder, or a Skip import
+ * adding missing uploads to a store kept in a folder here.
  *
  * The contents of a store are replaced only when the file's store and the one
  * here are both kept in the database. A store kept in a folder is exported
  * without its documents, so its file has nothing to put in their place; and the
  * documents of a store that is a folder here are the files in that folder, which
- * an import does not write. In both cases the settings are taken over and the
- * contents stay. The one thing such a file may still carry for the store is its
- * uploads, whose bytes the database keeps in either kind of store.
+ * an import does not write. Under Overwrite the settings are taken over and the
+ * contents stay; under Skip any missing documents are left out with a warning.
+ * The one thing such a file may still carry for the store is its uploads, whose
+ * bytes the database keeps in either kind of store.
  *
  * @module import/quilltap-import/kept-store-contents
  */
@@ -44,6 +46,11 @@ export function keptUploadsWarning(name: string, uploadsLeft: readonly string[])
   const named = uploadsLeft.slice(0, NAMED_UPLOADS).map((relativePath) => `"${relativePath}"`).join(', ');
   const more = uploadsLeft.length > NAMED_UPLOADS ? ` and ${uploadsLeft.length - NAMED_UPLOADS} more` : '';
   return `Document store "${name}": ${uploadsLeft.length} upload(s) in the file were left out, because the store already has something else at their place: ${named}${more}.`;
+}
+
+/** What the person is told when Skip leaves out documents missing from a store kept in a folder. */
+export function skippedFolderDocumentsWarning(name: string, count: number): string {
+  return `Document store "${name}": ${count} document(s) in the file were left out. The store here does not list them, and it keeps its documents in a folder, which an import does not write to. To bring in the file's store beside this one, import it again with "Import as duplicates".`;
 }
 
 /**

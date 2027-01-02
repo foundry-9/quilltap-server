@@ -306,6 +306,12 @@ export interface IdMappingState {
    */
   movedOutLinks?: Set<string>;
   /**
+   * The file's ids of links that a store had already when Skip added to it;
+   * what names one means the one here, but nothing of the file is written
+   * beside it.
+   */
+  linksLeftAlone?: Set<string>;
+  /**
    * Source wardrobe item id → the id `importCharacterWardrobeItems` minted for
    * it. Read by the wear-ledger import; a `Wardrobe/*.md` document carried in
    * an imported store (the character's own vault included) overrides it,
@@ -447,4 +453,8 @@ export interface DocumentStoreImportCounts {
   projectLinks: number;
   /** Links given the meta the bundle carried for them (4.18 bundles). */
   linkMeta: number;
+  skippedStores: number;
+  skippedFolders: number;
+  skippedDocuments: number;
+  skippedBlobs: number;
 }

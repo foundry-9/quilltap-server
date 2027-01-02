@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 246 of 558 rows have landed; the last is S14.P7 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 247 of 558 rows have landed; the last is S14.P32 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -859,7 +859,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S15.P23 | A deliberate way to start without the mount index | S15.P22 | B C |  |  |  |
 | S7.P38 | In Turns mode a round is everyone, every round |  | B |  | #1233 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
-| S14.P32 | Skip adds what is missing from a store and changes nothing that is there | S14.P6 | B |  | #1701 |  |
+| S14.P32 | Skip adds what is missing from a store and changes nothing that is there | S14.P6 | B |  | #1701 | 2027-01-02 |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
 | S7.P37 | Cases left by S7.P33 | S7.P33 | B |  | #1330 (L437) | 2026-12-28 |
@@ -1194,3 +1194,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — Row S7.P38 added for #1233, which makes 558: in Turns mode every round after the first leaves out the character who spoke last. The owner asked whether the refactor fixes it; no row did. The chat-doors rows that record turns by name and close a turn on a fresh read (S7.P24, S7.P25) rewrite the functions it touches, so it runs before them, and they keep its rule. It is built outside the run from a brief.
 - 2027-01-02 — An enhancement that is not a row landed beside the run: an autonomous room can be merged into a chat (#1234), built by a tool outside the run from the issue and read by one reviewer. The merge of a running room is refused. Left: #1712.
 - 2027-01-02 — S14.P7 landed after one rework round and a take-over of two small points by the coordinator. Its reader showed that a row could end up holding one tag twice (a tag matched by its id and another by its name), and that editing an older tag whose name differs from another only in spaces or in Unicode form answered with a server error. Decided during the run, by the rule that a read which feeds a write is the strict one: when the tags that are here cannot be read, Import as New Data stops before its first write; a `.qtap` import goes on without the file's tags and says so. Left: #1714.
+- 2027-01-02 — S14.P32 landed, built outside the run from a brief. Its reviewer found a case the brief had missed and the change had made worse: a character that was deleted leaves its vault behind, and an import with Skip pointed the new character at that vault, so it came back as the leftover had it. The owner ruled that a character the import creates gets its vault from the file as a new store, and the leftover is not touched; a second commit from the same tool did that. Left: #1711, #1715.

@@ -2791,6 +2791,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   async linkBlobContent(rawInput: LinkBlobInput & { onto: ReplacedLink }): Promise<LinkedBlob | PathTaken | PathGone>;
   async linkBlobContent(rawInput: LinkBlobInput & { createOnly: true }): Promise<LinkedBlob | PathTaken>;
   async linkBlobContent(rawInput: LinkBlobInput & { expectedMtime: number }): Promise<LinkedBlob | MtimeConflict>;
+  async linkBlobContent(rawInput: LinkBlobInput & { createOnly?: boolean }): Promise<LinkedBlob | PathTaken>;
   async linkBlobContent(rawInput: LinkBlobInput & NewLinkWrite & LinkWritePrecondition & { onto?: ReplacedLink }): Promise<LinkedBlob | PathTaken | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();
     const { createOnly, expectedMtime, onto, mintNewLink, linkMeta } = rawInput;
@@ -3167,6 +3168,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    */
   async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | PathTaken>;
   async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict | PathGone>;
+  async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'> & { createOnly: boolean | undefined }): Promise<LinkedDocument | PathTaken>;
   async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'>): Promise<LinkedDocument>;
   async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | PathTaken | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();

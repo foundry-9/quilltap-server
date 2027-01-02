@@ -5,7 +5,8 @@
  * reused targets and promoted onto idMaps.mountPoints for later reconciliation
  * (e.g. characterDocumentMountPointId). A database-backed store that is
  * overwritten is built beside the old one and swapped in at the end
- * (`store-overwrites.ts`).
+ * (`store-overwrites.ts`). A store that Skip passes over keeps what it has and
+ * gets only what it lacks.
  *
  * @module import/quilltap-import/import-document-stores
  */
@@ -44,9 +45,10 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { bundledClosedAs } from '@/lib/export/closed-flags';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { withImportedItemFileGlyph } from './import-glyphs';
-import { keptContentsWarning, keptUploadsWarning, mayWriteKeptStoreUpload } from './kept-store-contents';
-import { BundledPathRoom } from './bundled-path-room';
+import { keptContentsWarning, keptUploadsWarning, mayWriteKeptStoreUpload, skippedFolderDocumentsWarning } from './kept-store-contents';
+import { BundledPathRoom, readHeldContents, type HeldContents } from './bundled-path-room';
 import { keptOpenWarning, recordFailureText, StoreOverwrites } from './store-overwrites';
 import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 
@@ -131,7 +133,10 @@ export async function importDocumentStores(
   warnings: string[],
   linkMeta: ExportedDocumentStoreLinkMeta[] = []
 ): Promise<DocumentStoreImportCounts> {
-  const counts: DocumentStoreImportCounts = { mountPoints: 0, folders: 0, documents: 0, blobs: 0, projectLinks: 0, linkMeta: 0 };
+  const counts: DocumentStoreImportCounts = {
+    mountPoints: 0, folders: 0, documents: 0, blobs: 0, projectLinks: 0, linkMeta: 0,
+    skippedStores: 0, skippedFolders: 0, skippedDocuments: 0, skippedBlobs: 0,
+  };
   // A store that is overwritten is built beside the old one, and swapped in at
   // the end. Whatever ends the import before that takes what was built out.
   const overwrites = new StoreOverwrites(idMaps, counts, warnings);
@@ -183,9 +188,50 @@ async function importStoresAndContents(
   // store nor a duplicate inside the import payload mints a colliding name.
   const takenNames = new Set(existingStores.map(s => s.name));
   // Overwritten stores whose contents this import does not replace (their
-  // settings are written), and ones it leaves alone altogether.
+  // settings are written), stores that Skip passed over (and what each holds),
+  // and ones this import leaves alone altogether.
   const keepsContents = new Map<string, { name: string; bundledInDatabase: boolean; uploadsLeft: string[] }>();
+  const skippedStores = new Map<string, string>();
+  const heldByStore = new Map<string, HeldContents>();
+  const skippedHostLeftOut = new Map<string, { documents: number; uploads: string[] }>();
+  const skippedHostLeftOutOf = (mountPointId: string) => {
+    let entry = skippedHostLeftOut.get(mountPointId);
+    if (!entry) {
+      entry = { documents: 0, uploads: [] };
+      skippedHostLeftOut.set(mountPointId, entry);
+    }
+    return entry;
+  };
+  const skippedRecords = {
+    folders: new Set<string>(),
+    documents: new Set<string>(),
+    blobs: new Set<string>(),
+  };
+  const skipKey = (mountPointId: string, relativePath: string) => `${mountPointId}\0${foldStorePath(relativePath)}`;
+  const skipRecord = (
+    kind: 'documents' | 'blobs',
+    mountPointId: string,
+    relativePath: string,
+    sourceLinkId: string | null | undefined,
+    hereLinkId?: string,
+  ): void => {
+    skippedRecords[kind].add(skipKey(mountPointId, relativePath));
+    if (sourceLinkId && hereLinkId) {
+      idMaps.storedFiles.set(sourceLinkId, hereLinkId);
+      (idMaps.linksLeftAlone ??= new Set()).add(sourceLinkId);
+    }
+    moduleLogger.debug('Skipped a record already in the document store', { mountPointId, kind });
+  };
   const leftAlone = (idMaps.storesLeftAlone ??= new Set<string>());
+  // Source vault id → id of the character this import created for it. Under
+  // Skip, a leftover store with that id is not reused or touched; the newly
+  // created character gets its vault from the file under a fresh id instead.
+  const createdCharacterByVault = new Map<string, string>();
+  for (const [characterId, sourceVaultId] of idMaps.characterVaultMounts) {
+    if (!idMaps.skippedCharacterVaults.has(sourceVaultId) && !createdCharacterByVault.has(sourceVaultId)) {
+      createdCharacterByVault.set(sourceVaultId, characterId);
+    }
+  }
   const takesNothing = (mountPointId: string) => leftAlone.has(mountPointId) || overwrites.isStopped(mountPointId);
   const takesDocuments = (mountPointId: string) => !keepsContents.has(mountPointId) && !takesNothing(mountPointId);
 
@@ -199,12 +245,22 @@ async function importStoresAndContents(
       }
 
       const existing = byId.get(mp.id);
+      let createdVaultForCharacter: string | undefined;
       if (existing) {
         if (options.conflictStrategy === 'skip') {
-          idMap.set(mp.id, existing.id);
-          continue;
-        }
-        if (options.conflictStrategy === 'overwrite') {
+          createdVaultForCharacter = createdCharacterByVault.get(mp.id);
+          if (!createdVaultForCharacter) {
+            idMap.set(mp.id, existing.id);
+            skippedStores.set(existing.id, existing.name);
+            continue;
+          }
+          // Listed before in this file: the new store has been made, and a
+          // second listing makes no second one.
+          if (idMap.has(mp.id)) continue;
+          // Fall through to the create path shared with Duplicate: this store
+          // is the file's vault of a character this import created, so it gets
+          // a fresh store of its own and the leftover store here stays as it is.
+        } else if (options.conflictStrategy === 'overwrite') {
           // Listed before, and left alone then: neither its settings nor its
           // contents are written, whatever this list says of it.
           if (leftAlone.has(existing.id)) continue;
@@ -302,8 +358,9 @@ async function importStoresAndContents(
           }
           continue;
         }
-        // 'duplicate' — fall through to create a freshly-named, freshly-id'd
-        // mount point (the archive id is already taken, so it can't be reused).
+        // 'duplicate' (and a created character's vault under 'skip') — fall
+        // through to create a freshly-named, freshly-id'd mount point (the
+        // archive id is already taken, so it can't be reused).
       }
 
       const name = nextUniqueMountPointName(
@@ -366,6 +423,13 @@ async function importStoresAndContents(
         moduleLogger.debug('Imported a store that the file says is frozen', { mountPointId: created.id });
         warnings.push(`Document store "${name}" was frozen where it was exported, so it is frozen here too. It can be read and searched. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you unfreeze it in the Scriptorium.`);
       }
+      if (createdVaultForCharacter) {
+        moduleLogger.debug('Created a new vault for an imported character instead of using the leftover store', {
+          sourceMountPointId: mp.id,
+          mountPointId: created.id,
+          characterId: createdVaultForCharacter,
+        });
+      }
       idMap.set(mp.id, created.id);
       idMaps.writtenRows.add(created.id);
       overwrites.count(created.id, 'mountPoints', created.id);
@@ -381,15 +445,32 @@ async function importStoresAndContents(
   for (const targetMountId of new Set(idMap.values())) {
     if (idMaps.writtenRows.has(targetMountId) || overwrites.has(targetMountId) || takesNothing(targetMountId)) continue;
     const holds = [folders, documents, blobs].some((records) => records.some((record) => idMap.get(record.mountPointId) === targetMountId));
-    if (!holds || (await storeTakesWrites(targetMountId, 'import.documentStores'))) continue;
-    leftAlone.add(targetMountId);
-    const name = byId.get(targetMountId)?.name ?? targetMountId;
-    moduleLogger.debug('Nothing is imported into a store that takes no write', { mountPointId: targetMountId });
-    // Where a delete would pass, it is the owner that is in the way.
-    const ownerArchived = await storeTakesWrites(targetMountId, 'import.documentStores', 'delete');
-    warnings.push(`No files were imported into the document store "${name}", because ${ownerArchived
-      ? 'it belongs to an archived character. Rehydrate the character'
-      : 'it is frozen or being converted. Unfreeze it, or wait for the conversion to finish,'} and import the file again.`);
+    if (!holds) continue;
+    if (!(await storeTakesWrites(targetMountId, 'import.documentStores'))) {
+      leftAlone.add(targetMountId);
+      const name = byId.get(targetMountId)?.name ?? targetMountId;
+      moduleLogger.debug('Nothing is imported into a store that takes no write', { mountPointId: targetMountId });
+      // Where a delete would pass, it is the owner that is in the way.
+      const ownerArchived = await storeTakesWrites(targetMountId, 'import.documentStores', 'delete');
+      warnings.push(`No files were imported into the document store "${name}", because ${ownerArchived
+        ? 'it belongs to an archived character. Rehydrate the character'
+        : 'it is frozen or being converted. Unfreeze it, or wait for the conversion to finish,'} and import the file again.`);
+      continue;
+    }
+    const skippedName = skippedStores.get(targetMountId);
+    if (skippedName !== undefined) {
+      try {
+        const held = await readHeldContents(targetMountId);
+        if (!held) throw new Error('the store is no longer here');
+        heldByStore.set(targetMountId, held);
+      } catch (error) {
+        leftAlone.add(targetMountId);
+        moduleLogger.warn('Nothing is imported into a store whose contents could not be read', {
+          mountPointId: targetMountId, error: getErrorMessage(error),
+        });
+        warnings.push(`No files were imported into the document store "${skippedName}", because what it holds could not be read: ${publicErrorMessage(error)}`);
+      }
+    }
   }
 
   // One path of a database store is a file or a folder, and not both: the
@@ -403,7 +484,7 @@ async function importStoresAndContents(
         ...folders.filter(isHere).map((folder) => folder.path),
         ...documents.filter(isHere).map((doc) => doc.relativePath),
         ...blobs.filter(isHere).map((blob) => blob.relativePath),
-      ], warnings);
+      ], warnings, heldByStore.get(targetMountId));
       rooms.set(sourceMountId, room);
     }
     return room;
@@ -454,6 +535,17 @@ async function importStoresAndContents(
       continue;
     }
 
+    const held = heldByStore.get(targetMountId);
+    if (held) {
+      const existingFolderId = held.folders.get(foldStorePath(folderPath));
+      if (existingFolderId !== undefined) {
+        rememberFolder(existingFolderId);
+        skippedRecords.folders.add(skipKey(targetMountId, folderPath));
+        continue;
+      }
+      if (!held.inDatabase) continue;
+    }
+
     try {
       // Under preserveIds the bundle's folder ids ARE the created ids, so the
       // carried parentId is right when that folder is here: imported one
@@ -464,9 +556,11 @@ async function importStoresAndContents(
       const room = await roomIn(folder.mountPointId, targetMountId);
       const bundledPath = folderPath;
       folderPath = await asPath(async () => (await room?.settle(bundledPath, 'folder')) ?? bundledPath);
-      if (overwrites.has(targetMountId)) {
-        // Asked for by its path: the new store may have it already, made for
-        // a folder below it, and no other failure is let pass here.
+      if (overwrites.has(targetMountId) || held) {
+        // Asked for by its path: a store being built may have it already (made
+        // for a folder below it), and a store Skip adds to may already have
+        // folders above it or one somebody made meanwhile. No other failure is
+        // let pass here.
         const madeId = await ensureFolderRows(targetMountId, folderPath);
         if (madeId) {
           rememberFolder(madeId);
@@ -545,6 +639,8 @@ async function importStoresAndContents(
   // fresh id, so importing the same archive twice can't fuse the two copies
   // into one group.
   const membersByExportedGroup = new Map<string, Array<{ linkId: string; relativePath: string; mountPointId: string }>>();
+  const skippedGroupAnchors = new Map<string, string>();
+  const addedDocuments = new Set<string>();
 
   for (const doc of documents) {
     const targetMountId = idMap.get(doc.mountPointId);
@@ -557,11 +653,26 @@ async function importStoresAndContents(
       continue;
     }
 
+    const held = heldByStore.get(targetMountId);
     try {
       // linkDocumentContent handles file + document + link in one shot. Under
       // preserveIds the bundle's carried row ids are claimed (they are only
       // honored for rows actually created — content-addressed dedup wins).
       const bundledPath = await asPath(() => bundledStorePath(doc.relativePath));
+      if (held) {
+        const existingLinkId = held.files.get(foldStorePath(bundledPath));
+        if (existingLinkId !== undefined) {
+          skipRecord('documents', targetMountId, bundledPath, doc.linkId, existingLinkId);
+          if (doc.linkGroupId && !skippedGroupAnchors.has(doc.linkGroupId)) {
+            skippedGroupAnchors.set(doc.linkGroupId, bundledPath);
+          }
+          continue;
+        }
+        if (!held.inDatabase) {
+          skippedHostLeftOutOf(targetMountId).documents += 1;
+          continue;
+        }
+      }
       const room = await roomIn(doc.mountPointId, targetMountId);
       const relativePath = await asPath(async () => (await room?.settle(bundledPath, 'file')) ?? bundledPath);
       // An Atlas or Inventory file's glyph SVG is cleaned on the way in; a
@@ -573,7 +684,7 @@ async function importStoresAndContents(
         (id) => idMaps.characters.get(id),
       );
       const changed = content !== doc.content;
-      const { link } = await globalRepos.docMountFileLinks.linkDocumentContent({
+      const written = await globalRepos.docMountFileLinks.linkDocumentContent({
         mountPointId: targetMountId,
         relativePath,
         fileName: bundledNameAt(doc.fileName, bundledPath, relativePath),
@@ -585,10 +696,20 @@ async function importStoresAndContents(
         fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
         ...bundledFacts(doc, relativePath),
         ...flagsToClose(relativePath, bundledClosedAs(doc)),
+        createOnly: held ? true : undefined,
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),
       });
+      if ('pathTaken' in written) {
+        skipRecord('documents', targetMountId, relativePath, doc.linkId);
+        if (doc.linkGroupId && !addedDocuments.has(skipKey(targetMountId, relativePath)) && !skippedGroupAnchors.has(doc.linkGroupId)) {
+          skippedGroupAnchors.set(doc.linkGroupId, relativePath);
+        }
+        continue;
+      }
+      const { link } = written;
+      addedDocuments.add(skipKey(targetMountId, relativePath));
       room?.took(relativePath, 'file');
       if (doc.linkId) {
         overwrites.landed(targetMountId, doc.linkId, link.id);
@@ -613,7 +734,14 @@ async function importStoresAndContents(
   // single member and is simply left un-linked — a group of one is not a link.
   for (const [exportedGroupId, members] of membersByExportedGroup) {
     // The links of a store whose overwrite has stopped are about to go.
-    const [anchor, ...rest] = members.filter(({ mountPointId }) => !takesNothing(mountPointId));
+    const added = members.filter(({ mountPointId }) => !takesNothing(mountPointId));
+    const here = skippedGroupAnchors.get(exportedGroupId);
+    if (here !== undefined) {
+      for (const member of added) {
+        warnings.push(`"${member.relativePath}" was a hard link of "${here}" and was not linked again, so they are now separate files: "${here}" was here already and is left as it is.`);
+      }
+    }
+    const [anchor, ...rest] = added;
     for (const member of rest) {
       const warnSeparate = (reason: string) => warnings.push(
         `"${member.relativePath}" was a hard link of "${anchor.relativePath}" and could not be linked again, so they are now separate files: ${reason}`);
@@ -648,9 +776,20 @@ async function importStoresAndContents(
       continue;
     }
 
+    const held = heldByStore.get(targetMountId);
     try {
-      const data = Buffer.from(blob.dataBase64, 'base64');
       const bundledPath = await asPath(() => bundledStorePath(blob.relativePath));
+      if (held) {
+        const existingLinkId = held.files.get(foldStorePath(bundledPath));
+        if (existingLinkId !== undefined) {
+          skipRecord('blobs', targetMountId, bundledPath, blob.linkId, existingLinkId);
+          continue;
+        }
+        if (!held.inDatabase && !(await mayWriteKeptStoreUpload(targetMountId, bundledPath))) {
+          skippedHostLeftOutOf(targetMountId).uploads.push(bundledPath);
+          continue;
+        }
+      }
       const room = await roomIn(blob.mountPointId, targetMountId);
       const relativePath = await asPath(async () => (await room?.settle(bundledPath, 'file')) ?? bundledPath);
       const kept = keepsContents.get(targetMountId);
@@ -658,6 +797,7 @@ async function importStoresAndContents(
         kept.uploadsLeft.push(relativePath);
         continue;
       }
+      const data = Buffer.from(blob.dataBase64, 'base64');
       const created = await globalRepos.docMountBlobs.create({
         mountPointId: targetMountId,
         relativePath,
@@ -674,6 +814,7 @@ async function importStoresAndContents(
         normalizeImages: false,
         // A hard link of the upload may be in a store the file says nothing of.
         thisLinkOnly: true,
+        createOnly: held ? true : undefined,
         ...flagsToClose(blob.relativePath, bundledClosedAs(blob)),
         ...(options.preserveIds
           ? {
@@ -683,6 +824,10 @@ async function importStoresAndContents(
             }
           : {}),
       });
+      if ('pathTaken' in created) {
+        skipRecord('blobs', targetMountId, relativePath, blob.linkId);
+        continue;
+      }
       room?.took(relativePath, 'file');
       if (blob.linkId) {
         overwrites.landed(targetMountId, blob.linkId, created.linkId);
@@ -746,6 +891,31 @@ async function importStoresAndContents(
     warnings.push(keptContentsWarning(name, bundledInDatabase));
     if (uploadsLeft.length > 0) warnings.push(keptUploadsWarning(name, uploadsLeft));
   }
+
+  for (const [mountPointId, held] of heldByStore) {
+    const name = skippedStores.get(mountPointId) ?? mountPointId;
+    if (!held.inDatabase) {
+      const leftOut = skippedHostLeftOut.get(mountPointId);
+      if (leftOut && leftOut.documents > 0) warnings.push(skippedFolderDocumentsWarning(name, leftOut.documents));
+      if (leftOut && leftOut.uploads.length > 0) warnings.push(keptUploadsWarning(name, leftOut.uploads));
+    }
+    const prefix = `${mountPointId}\0`;
+    const countIn = (set: ReadonlySet<string>) => {
+      let n = 0;
+      for (const key of set) if (key.startsWith(prefix)) n += 1;
+      return n;
+    };
+    moduleLogger.debug('Added missing records to a skipped document store', {
+      mountPointId,
+      skippedFolders: countIn(skippedRecords.folders),
+      skippedDocuments: countIn(skippedRecords.documents),
+      skippedBlobs: countIn(skippedRecords.blobs),
+    });
+  }
+  counts.skippedStores = skippedStores.size;
+  counts.skippedFolders = skippedRecords.folders.size;
+  counts.skippedDocuments = skippedRecords.documents.size;
+  counts.skippedBlobs = skippedRecords.blobs.size;
 
   // A bundle made before 5.0 carries every `.svg` as a blob. The ones that are
   // plain text become documents here, as the upgrade makes them: its migration
@@ -851,8 +1021,9 @@ async function importStoreLinkMeta(
   let unmapped = 0;
   let malformed = 0;
   for (const record of records) {
-    // A file moved out of an archived vault is as the person left it, tags and all.
-    if (idMaps.movedOutLinks?.has(record.linkId)) continue;
+    // A file moved out of an archived vault, or already in a store Skip added
+    // to, is as the person left it, tags and all.
+    if (idMaps.movedOutLinks?.has(record.linkId) || idMaps.linksLeftAlone?.has(record.linkId)) continue;
     const linkId = record.linkId ? idMaps.storedFiles.get(record.linkId) : undefined;
     if (!linkId) {
       unmapped++;
