@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 239 of 555 rows have landed; the last is S9.P34 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 240 of 555 rows have landed; the last is S14.P8 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -290,7 +290,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S11.P3 | A project or group is deleted whole |  | B |  | L202 (#1654), L209 (#1655), L216 (#1656), L217 (#1657) | 2027-01-01 |
 | S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206 (#1672), L213 (#1673) | 2027-01-01 |
 | S11.P7 | An archived character keeps its bundle |  | B |  | L204 (#1666) | 2027-01-01 |
-| S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 | |
+| S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 (#1695) | 2027-01-02 |
 | S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
 | S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212, L358 | |
 
@@ -1180,3 +1180,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S4.P36 landed with no rework: the owner's ruling on item 1 of #1665. When a person returns a chat to Moderated, `applyConciergeFlip` deletes that chat's unfinished danger checks (waiting, failed, paused, held and running) through `backgroundJobs.deleteUnfinishedOfChat`, then clears the verdict and the refusal ledger and writes the state, all in one turn on the main connection. A check that was running has no job row when it ends, so its whole batch is dropped. The jobs are deleted and not cancelled, because a running job cannot be cancelled and one marked dead would count as a failed check. The scan does not re-queue the chat at once. #1665 stays open for its other items; what this row left is #1694.
 - 2027-01-01 — The run is paused at the owner's word after S4.P36. S15.P22 (#1690), which the owner put ahead of the queue, is the first row of the next session and has not been started.
 - 2027-01-02 — The run is taken up again, one builder at a time at the owner's word. S9.P34 landed (a private fix; private findings: see `.claude/plans/`). A reader found that five of its tests could not fail, because each read the file before the edit under test; the read is taken out, and each now fails without the change.
+- 2027-01-02 — S14.P8 landed, built outside the run from a brief. Its reviewer found a case the brief had missed: an older file imported into an archived character took the ids of the archived memories, and the wake then kept those rows and left out the archive's own, so an edit could be lost. The owner ruled that memories aimed at an archived character are skipped with a warning, and a second commit from the same tool did that. Left: #1696, #1697.

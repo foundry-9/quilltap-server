@@ -76,7 +76,7 @@ A SillyTavern card can carry a lorebook (a list of places and things that SillyT
    - **Skip existing entities (default)** keeps what you have and does not import the duplicate.
    - **Overwrite existing entities** replaces yours with the imported version.
    - **Import as duplicates** creates a second copy with new IDs.
-5. If the file contains memories, tick **Import associated memories** to bring them in.
+5. If the file contains memories, tick **Import associated memories** to bring them in. With **Skip** or **Overwrite**, only the memories the character does not already have are added, and a memory you have edited stays as you edited it. If the character is archived, its memories are left out and a warning says so. With **Import as duplicates**, the copy gets all of them. See [Import & Export Data](system-import-export.md) for how Quilltap recognizes a memory.
 6. Click **Import**.
 
 The vault arrives whole, so the avatar, photos, mail and wardrobe are in place immediately. Nothing needs to be uploaded again. Files exported by older versions of Quilltap carry no vault. They still import, but the character arrives without photographs, mail or an avatar.

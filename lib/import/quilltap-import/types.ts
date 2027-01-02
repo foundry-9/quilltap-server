@@ -196,6 +196,13 @@ export interface ImportOptions extends ExportImportOptions {
    * {@link arrivalDates}.
    */
   dates?: 'kept' | 'now';
+  /**
+   * Ids of memories here that the caller retires once the import is in. They do
+   * not count as already here, so the file's memories arrive beside them, each
+   * under an id that is free. Read only where the import looks for memories
+   * that are here: not under `preserveIds` or `duplicate`.
+   */
+  retiring?: ReadonlySet<string>;
 }
 
 /**

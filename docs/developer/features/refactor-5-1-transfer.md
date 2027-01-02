@@ -94,7 +94,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L271 (#1635) | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
 | L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
 | L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
-| L274 | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
+| L274 (#1695) | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
 | L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
 | L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
@@ -1111,3 +1111,10 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - Backup needed no change: a Replace keeps batch ids, and Import as New Data already gave new ones, one map for the whole file. A pair that shared an id before it shares one after it, which no longer matters.
 - Left: `deletePendingByBatch` still writes row by row (S3.P15), and with `findByBatchId` still answers empty when the database fails (the strict reads of S1).
 - Left: #1683.
+
+**S14.P8, 2027-01-02. Importing a file twice adds no memory twice.** Closes L274 (#1695). Built by a coding tool outside the run from a written brief, in two commits, each read by one reviewer. Before the change 22 of the 23 cases of `memories-twice.integration.test.ts` failed. Nothing was struck.
+
+- Under Skip and Overwrite `importMemories` asks `findHeldMemory` (`lib/import/quilltap-import/held-memory.ts`) whether the character holds the memory: by its id, else by the same content, summary, source message and event date. A held memory is skipped and no column of it is written. A new one takes the file's id when that is a valid id that no memory has. `readHeldMemories` reads what is here once, before the first insert; when that read fails, no memory of the file is imported. `ImportOptions.retiring` is there for S11.P5 and has no caller yet.
+- **Departure, found by the reviewer of the first commit: memories aimed at an archived character are skipped, with one warning for each such character** (the owner's ruling of 2027-01-02). Archiving takes a character's memories out of the table, so the file's ids looked free; the old text went in under them, and the wake then took those rows for the bundle's own and left the bundle's edited copies out. The brief had missed it.
+- Not changed: Duplicate, which adds every memory under a new id, and `preserveIds`, where the preflight answers.
+- Left: #1696 (waking an archived character is refused when another character has taken one of its memory ids, which this row made possible) and #1697.

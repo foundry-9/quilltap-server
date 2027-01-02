@@ -129,6 +129,9 @@ export interface MemoryContentScope {
 /** A memory read without its vector. The vector is not missing from the row, only from this copy. */
 export type MemoryWithoutVector = Omit<Memory, 'embedding'>;
 
+/** The columns of a memory that an import compares to tell whether a character already holds it. */
+export type MemoryTextRow = Pick<Memory, 'id' | 'content' | 'summary' | 'sourceMessageId' | 'occurredAt'>;
+
 /** Every column of a memory but its vector. */
 const COLUMNS_WITHOUT_VECTOR = lightColumns(memories);
 
@@ -313,6 +316,19 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     batchSize: number,
   ): AsyncGenerator<Memory[], void, unknown> {
     yield* this.readInBatches([...COLUMNS_WITHOUT_VECTOR, 'embedding'], { characterId }, { batchSize });
+  }
+
+  /**
+   * Stream the columns of one character's memories that the text comparison
+   * needs (`id`, `content`, `summary`, `sourceMessageId`, `occurredAt`), in
+   * batches and in the order of their ids, without reading the vectors.
+   *
+   * A failed read throws and never looks like the end of the corpus. A row in
+   * which one of the five columns is damaged is left out with a warning in the
+   * log.
+   */
+  async *findTextInBatches(characterId: string): AsyncGenerator<MemoryTextRow[], void, unknown> {
+    yield* this.readInBatches(['id', 'content', 'summary', 'sourceMessageId', 'occurredAt'], { characterId });
   }
 
   /**
@@ -2208,6 +2224,28 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error reading the ids of a character\'s memories as stored',
       { characterId },
+    );
+  }
+
+  /**
+   * Which character holds each of these memory ids, read raw so a damaged row
+   * still counts as here and its id as taken. No fallback: a failed read
+   * throws, since "not here" would let an import add a duplicate.
+   */
+  async findHoldersByIds(ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    return this.safeQuery(
+      async () => {
+        const list = sqlInList(ids);
+        const rows = await rawQuery<Array<{ id: string; characterId: string }>>(
+          `SELECT id, characterId FROM memories WHERE id IN ${list.sql}`,
+          list.params,
+        );
+        logger.debug('Read memory holders by ids', { asked: ids.length, found: rows.length });
+        return new Map(rows.map((row) => [row.id, row.characterId]));
+      },
+      'Error reading memory holders by ids',
+      { count: ids.length },
     );
   }
 

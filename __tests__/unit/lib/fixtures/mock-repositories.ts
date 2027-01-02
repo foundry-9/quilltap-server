@@ -69,6 +69,9 @@ export interface MockMemoriesRepository {
   findById: jest.Mock<(id: string) => Promise<Memory | null>>;
   findByCharacterId: jest.Mock<(characterId: string) => Promise<Memory[]>>;
   countByCharacterIds: jest.Mock<(characterIds: readonly string[]) => Promise<Map<string, number>>>;
+  /** What an import asks before it adds a memory: none of them is here. */
+  findHoldersByIds: jest.Mock<(ids: readonly string[]) => Promise<Map<string, string>>>;
+  findTextInBatches: jest.Mock<(characterId: string) => AsyncGenerator<Memory[], void, unknown>>;
   findAll: jest.Mock<() => Promise<Memory[]>>;
   create: jest.Mock<(data: Partial<Memory>) => Promise<Memory>>;
   update: jest.Mock<(id: string, data: Partial<Memory>) => Promise<Memory | null>>;
@@ -295,6 +298,8 @@ export function createMockMemoriesRepository(): MockMemoriesRepository {
     findById: jest.fn<(id: string) => Promise<Memory | null>>().mockResolvedValue(null),
     findByCharacterId: jest.fn<(characterId: string) => Promise<Memory[]>>().mockResolvedValue([]),
     countByCharacterIds: jest.fn<(characterIds: readonly string[]) => Promise<Map<string, number>>>().mockResolvedValue(new Map()),
+    findHoldersByIds: jest.fn<(ids: readonly string[]) => Promise<Map<string, string>>>().mockResolvedValue(new Map()),
+    findTextInBatches: jest.fn<(characterId: string) => AsyncGenerator<Memory[], void, unknown>>().mockImplementation(async function* () {}),
     findAll: jest.fn<() => Promise<Memory[]>>().mockResolvedValue([]),
     create: jest.fn<(data: Partial<Memory>) => Promise<Memory>>(),
     update: jest.fn<(id: string, data: Partial<Memory>) => Promise<Memory | null>>().mockResolvedValue(null),

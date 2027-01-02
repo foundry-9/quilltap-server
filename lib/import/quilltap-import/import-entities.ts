@@ -1,8 +1,10 @@
 /**
  * Conflict-strategy importers for the remaining user-data entities: tags,
  * roleplay templates, projects, chats (with messages), and memories. Memories
- * are remap-only — they always insert, rewriting their character/chat/project/
- * tag FKs through the id maps populated by the earlier import phases.
+ * rewrite their character/chat/project/tag FKs through the id maps populated by
+ * the earlier import phases; under `skip` and `overwrite` (without
+ * `preserveIds`) a memory its character already holds is skipped untouched,
+ * while under `duplicate` every memory inserts under a new id.
  *
  * @module import/quilltap-import/import-entities
  */
@@ -33,6 +35,7 @@ import { archivedRotationOf } from '@/lib/backup/chat-rotation';
 import { replayTranscript, replayWhatLands, refusedRowWarnings, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
 import { countChatMessages } from '@/lib/backup/chat-rows';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
+import { findHeldMemory, idForArriving, readHeldMemories, type ArrivingMemory, type HeldMemories } from './held-memory';
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
@@ -603,13 +606,26 @@ async function rowsHere(
 }
 
 /**
- * Insert imported memories, remapping every FK through the id maps.
+ * Import memories, remapping every FK through the id maps.
+ *
+ * Under `skip` and `overwrite` (when `preserveIds` is not set), asks
+ * {@link readHeldMemories} once before the first insert which memories each
+ * character already holds (by id, else by exact content, summary, mapped
+ * source message and event date). Any held memory is skipped untouched (its
+ * vector and dates included), while a new one takes its file id when that id is
+ * valid and free so a later re-import finds it even after edits. Memories aimed
+ * at an archived character here are skipped with one warning per character so
+ * they cannot shadow the archive bundle at rehydration. If what is already here
+ * cannot be read, no memory of the file is imported. Under `duplicate` nothing
+ * is looked up and every memory inserts under a new id; under `preserveIds` the
+ * preflight decides what is already here.
  *
  * Deliberately uses the raw repository rather than admission (`admitCandidate`):
  * admission can silently absorb near-duplicates, reinforce an existing row
  * instead of inserting, or lose rows entirely when the embedding provider is
  * down — none of which is acceptable for an import, where the user asked for
- * exactly these rows.
+ * exactly these rows. An exact match is skipped here, and nothing is merged,
+ * reinforced or judged by meaning.
  *
  * Returns the created memory IDs (alongside the counts) so the orchestrator
  * can enqueue targeted re-embedding — imported memories arrive with a NULL
@@ -626,33 +642,159 @@ export async function importMemories(
   let skipped = 0;
   const createdIds: Array<{ id: string; characterId: string }> = [];
 
-  // Memory ids are minted up front so digest <-> cold-member references
-  // (`supersededById`, `consolidatedFrom`) can follow their targets even when
-  // the target appears later in the bundle. With `preserveIds` the source id
-  // is kept, so the map is the identity.
-  const memoryIdMap = new Map<string, string>();
-  for (const memory of memories) {
-    memoryIdMap.set(memory.id, options.preserveIds ? memory.id : randomUUID());
-  }
-  const remapMemoryRef = (ref: string): string => memoryIdMap.get(ref) ?? ref;
+  // Under Skip and Overwrite (without `preserveIds`), check archived holders
+  // and read what each character already holds once, before the first insert.
+  const checkHeld =
+    !options.preserveIds &&
+    (options.conflictStrategy === 'skip' || options.conflictStrategy === 'overwrite');
+
+  type ResolvedHolder =
+    | { id: string; archived: false }
+    | { id: string; archived: true; name: string }
+    | null;
 
   // A holder the bundle does not carry resolves to the instance's own row of
-  // that id when one exists and is not an archived tombstone (bug 240).
-  const localHolders = new Map<string, string | null>();
-  const resolveMemoryHolder = async (id: string): Promise<string | null> => {
-    const mapped = idMaps.characters.get(id);
-    if (mapped) return mapped;
-    if (!localHolders.has(id)) {
-      // Raw read: a character whose vault is unreadable still owns its memories.
-      const local = await getRepositories().characters.findByIdRaw(id);
-      const usable = local && !local.archivedAt ? local.id : null;
-      if (local && !usable) {
-        moduleLogger.debug('Memory names an archived local character; not reviving it', { characterId: id });
-      }
-      localHolders.set(id, usable);
+  // that id (bug 240). Under `checkHeld`, a holder mapped through
+  // `idMaps.characters` is also read raw so an archived character here is seen
+  // before any memory is compared or inserted. Each character is read at most
+  // once; the promise is cached so a failed read is settled once and never
+  // retried for later memories of the same character.
+  const localHolders = new Map<string, Promise<ResolvedHolder>>();
+  const readHolderRaw = (characterId: string, knownPresent: boolean): Promise<ResolvedHolder> => {
+    let pending = localHolders.get(characterId);
+    if (!pending) {
+      pending = (async (): Promise<ResolvedHolder> => {
+        // Raw read: a character whose vault is unreadable still owns its memories.
+        const local = await getRepositories().characters.findByIdRaw(characterId);
+        if (local?.archivedAt) {
+          moduleLogger.debug('Memory names an archived local character; not reviving it', { characterId });
+          return { id: local.id, archived: true, name: local.name };
+        }
+        if (local) return { id: local.id, archived: false };
+        return knownPresent ? { id: characterId, archived: false } : null;
+      })();
+      localHolders.set(characterId, pending);
     }
-    return localHolders.get(id) ?? null;
+    return pending;
   };
+  const resolveMemoryHolder = (id: string): Promise<ResolvedHolder> => {
+    const mapped = idMaps.characters.get(id);
+    if (mapped) {
+      return checkHeld ? readHolderRaw(mapped, true) : Promise.resolve({ id: mapped, archived: false });
+    }
+    return readHolderRaw(id, false);
+  };
+
+  let held: HeldMemories | null = null;
+  const arrivingByIndex = new Map<number, ArrivingMemory>();
+  const archivedIndices = new Set<number>();
+  const archivedCharacters = new Map<string, string>();
+
+  if (checkHeld) {
+    for (let index = 0; index < memories.length; index++) {
+      const memory = memories[index];
+      let holder: ResolvedHolder;
+      try {
+        holder = await resolveMemoryHolder(memory.characterId);
+      } catch {
+        // Settled as a failure in `localHolders`; the write loop reports it for
+        // each memory of this character.
+        continue;
+      }
+      if (!holder) continue;
+      if (holder.archived) {
+        archivedIndices.add(index);
+        if (!archivedCharacters.has(holder.id)) {
+          archivedCharacters.set(holder.id, holder.name);
+        }
+        continue;
+      }
+      arrivingByIndex.set(index, {
+        id: memory.id,
+        characterId: holder.id,
+        content: memory.content,
+        summary: memory.summary,
+        sourceMessageId: memory.sourceMessageId
+          ? remapImportedMessageId(idMaps, memory.chatId, memory.sourceMessageId)
+          : null,
+        occurredAt: memory.occurredAt ?? null,
+      });
+    }
+
+    try {
+      held = await readHeldMemories([...arrivingByIndex.values()], repos.memories, {
+        retiring: options.retiring,
+      });
+    } catch (error) {
+      moduleLogger.warn('Could not check which imported memories are already here', {
+        memoryCount: memories.length,
+        error: getErrorMessage(error),
+      });
+      warnings.push("None of the file's memories were imported: could not check which of them are already here.");
+      return { imported: 0, skipped: memories.length, createdIds: [] };
+    }
+
+    if (archivedIndices.size > 0) {
+      for (const name of archivedCharacters.values()) {
+        warnings.push(
+          `The memories of "${name}" were not imported, because the character is archived. Rehydrate the character, then import the file again.`
+        );
+      }
+      moduleLogger.debug('Left out imported memories for archived characters', {
+        skippedMemories: archivedIndices.size,
+        archivedCharacters: archivedCharacters.size,
+      });
+    }
+  }
+
+  // Destination ids are settled up front so digest <-> cold-member and related
+  // references (`supersededById`, `consolidatedFrom`, `relatedMemoryIds`) can
+  // follow their targets even when the target appears later in the bundle.
+  // Under Skip and Overwrite (without `preserveIds`), a memory already here
+  // maps to the row here, an archived character's memory maps to itself (its
+  // archive bundle brings that id back at the wake), and a new one takes its
+  // file id when valid and free; under `preserveIds` the source id is kept;
+  // under `duplicate` fresh ids are minted.
+  const memoryIdMap = new Map<string, string>();
+  const heldIndices = new Set<number>();
+  if (held) {
+    let heldById = 0;
+    let heldByText = 0;
+    for (let index = 0; index < memories.length; index++) {
+      const memory = memories[index];
+      if (archivedIndices.has(index)) {
+        // Keep the file's id: the archive bundle holds this character's
+        // memories under their own ids and will bring them back at the wake,
+        // so references to them from other memories stay pointed there.
+        memoryIdMap.set(memory.id, memory.id);
+        continue;
+      }
+      const arriving = arrivingByIndex.get(index);
+      if (!arriving) {
+        memoryIdMap.set(memory.id, randomUUID());
+        continue;
+      }
+      const existingId = findHeldMemory(arriving, held);
+      if (existingId) {
+        memoryIdMap.set(memory.id, existingId);
+        heldIndices.add(index);
+        if (existingId === memory.id) heldById++;
+        else heldByText++;
+      } else {
+        memoryIdMap.set(memory.id, idForArriving(memory.id, held));
+      }
+    }
+    moduleLogger.debug('Checked imported memories against what is already here', {
+      arrived: memories.length,
+      heldById,
+      heldByText,
+    });
+  } else {
+    for (const memory of memories) {
+      memoryIdMap.set(memory.id, options.preserveIds ? memory.id : randomUUID());
+    }
+  }
+  const remapMemoryRef = (ref: string): string => memoryIdMap.get(ref) ?? ref;
 
   // Who a memory is about, and the chat and project it came from, resolve by
   // one rule: the row this import wrote (or matched), else, when ids are
@@ -678,7 +820,8 @@ export async function importMemories(
     return here.has(id) ? id : null;
   };
 
-  for (const memory of memories) {
+  for (let index = 0; index < memories.length; index++) {
+    const memory = memories[index];
     try {
       // Skip-if-present rehydrate (spec §6/F4): the memory is already back —
       // a partial restore being re-run. The surviving row wins.
@@ -690,11 +833,21 @@ export async function importMemories(
       // Remap character ID: a character in the bundle, else one this instance
       // already holds (a chats-only export carries its memories but not its
       // cast — bug 240).
-      const newCharacterId = await resolveMemoryHolder(memory.characterId);
-      if (!newCharacterId) {
+      const holder = await resolveMemoryHolder(memory.characterId);
+      if (checkHeld && holder?.archived) {
+        skipped++;
+        continue;
+      }
+      if (!holder || holder.archived) {
         warnings.push(
           `Memory references non-existent character ${memory.characterId}`
         );
+        skipped++;
+        continue;
+      }
+      const newCharacterId = holder.id;
+
+      if (heldIndices.has(index)) {
         skipped++;
         continue;
       }
