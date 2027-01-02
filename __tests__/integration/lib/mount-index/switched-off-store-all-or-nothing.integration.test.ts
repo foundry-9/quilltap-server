@@ -504,8 +504,7 @@ describe('the default scenario', () => {
     const ways = [
       () => location.update(next.path, { name: 'Sun', body: 'It clears at last.', isDefault: true } as never),
       () => location.create({ filename: 'Rain', name: 'Rain', body: 'It pours.', isDefault: true } as never),
-      () => location.setDefault(next.path),
-      () => location.setDefault(null),
+      () => location.update(next.path, { isDefault: true }),
     ];
     for (const way of ways) await refusalOf(way);
     expect(contentsOf(location.mountPointId)).toBe(before);

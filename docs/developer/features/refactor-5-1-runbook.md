@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 226 of 552 rows have landed; the last is S11.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 227 of 552 rows have landed; the last is S2.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -273,7 +273,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S1.P5 | Settings that decide something |  | B |  | #1224 (L018), #1225 (L019), #1226 (L020), #1227 (L031) | 2026-12-28 |
 | S2.P1 | A settings patch door |  | B |  | #1231 (L037) | 2026-12-28 |
 | S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047 (#1658), L052 (#1659) | 2027-01-01 |
-| S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
+| S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045 (#1667), L051 (#1668), #1669 | 2027-01-01 |
 | S5.P1 | An unreadable body is a 400 |  | B |  | #1327 (L083), #1328 (L087), #1329 (L088) | 2026-12-28 |
 | S5.P3 | A failure says what failed |  | B |  | #1340 (L091), #1341 (L092) | 2026-12-28 |
 | S5.P4 | Key import goes through the key store |  | B |  | #1350 (L086) | 2026-12-29 |
@@ -1152,3 +1152,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S6.P6 landed with no rework. `invalidateFrozenArchive` drops the archive in the server and tells the job child to drop its copy, through a new invalidate target and one listener the dispatcher registers. Two more cases of the same rule were closed: memories deleted by a job in the child were announced in neither process (Re-extract Memories, the pass after a scene close), and an archive being read while its character's archives were dropped was cached with the old rows. Three partial-failure cases, older than the row, are in #1664.
 - 2027-01-01 — S4.P6 landed with no rework. A chat judged dangerous whose move to Unmoderated failed, or whose server stopped between the commit and the move, is moved by the next scheduled danger scan from the stored verdict (`awaitsClassifierSwitch`), with no classifier call and no job. `applyConciergeFlip` now clears the verdict and the refusal ledger before it writes Moderated, so the scan cannot undo a return to Moderated after a partial failure. Open, and for the owner: a check still running when a chat is returned to Moderated stores its verdict afterwards and moves the chat (older than the row; #1665 item 1).
 - 2027-01-01 — S11.P7 landed with no rework. In `archiveCharacter` the commit has its own `try`; after a throw it asks `characters.findArchiveHolder` who holds the new bundle (the door the rules name, which throws when it cannot tell) in place of the strict raw read the entry names. Held: the archive goes on. Not held: the bundle is discarded. Unreadable: the bundle is kept and the error is reported. The mirrored fault in the wake (`rehydrateCharacter`) was reproduced and left; it is item 1 of #1670 and wants a row.
+- 2027-01-01 — S2.P3 landed with no rework. An update of a General, project or group scenario is laid over the file as it is when it is written, through `editDatabaseDocument`, and changes only the fields it names; Set as default, Archive and Restore send only their flag; a new scenario is create-only. The spec's unverified item (two scenarios created at once under one name) was shown by a failing test and filed as #1669. `setDefault` is gone from the store location. A conflict from the door answers 409 with a plain sentence. The scenario editor still sends every field; that and the rest of what it left are in #1671.

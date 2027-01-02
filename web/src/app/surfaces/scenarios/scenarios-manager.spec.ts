@@ -136,9 +136,10 @@ describe('ScenariosManager', () => {
     refuse = false;
     radio().click();
     await until(fixture, () => expect(radio().checked).toBe(true));
+    expect(last().body).toEqual({ isDefault: true });
     expect(pageText()).not.toContain('The file is locked.');
     button('Archive').click();
-    await until(fixture, () => expect(last().body).toMatchObject({ archived: true, isDefault: false }));
+    await until(fixture, () => expect(last().body).toEqual({ archived: true, isDefault: false }));
   });
 
   it('has the Host set a scene for this shelf, and reads the shelf again when it is filed', async () => {

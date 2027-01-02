@@ -67,19 +67,19 @@ On the **Scenarios** page you can:
 - **Edit** changes an existing scenario. Press **Save changes** when done.
 - **Rename** changes the file name only.
 - **Delete** removes the file after you confirm. Chats that already used the scenario are not affected, because its text was copied into the chat when it began.
-- The radio button at the start of a row makes that scenario the general default. The old default is demoted.
+- The radio button at the start of a row makes that scenario the general default. The old default is demoted. Only that setting changes, so an edit you made to the text somewhere else is kept.
 - **Ask the Host to set the scene** asks the Host to research and write a scene. See [Scenario Builder](scenario-builder.md).
 
 On a wide window the **Edit**, **Rename**, **Archive**, and **Delete** buttons are shown in each row. On a narrow window they move into a **⋮** menu at the end of the row.
 
 ## Archiving a scenario
 
-Archiving hides a scenario you no longer want in the lists but do not want to delete, such as a seasonal scene. Press **Archive** on a row. The scenario disappears from the New Chat list, the in-chat picker, and this page. The file stays, with `archived: true` added to its header.
+Archiving hides a scenario you no longer want in the lists but do not want to delete, such as a seasonal scene. Press **Archive** on a row. The scenario disappears from the New Chat list, the in-chat picker, and this page. The file stays, with `archived: true` added to its header. Its text is not touched.
 
 To see archived scenarios, tick **Show archived** on this page. They return with an **Archived** badge and a **Restore** button. The same checkbox sits under the scenario list on the New Chat form and in the chat sidebar, where archived scenarios can be picked.
 
 - A chat that already uses a scenario you archive carries on unchanged.
-- An archived scenario cannot be the default. If you archive the current default, the scope has no default until you choose another or restore the old one.
+- An archived scenario cannot be the default. If you archive the current default, there is no general default until you choose one. Restoring the scenario does not make it the default again.
 - Unticking **Show archived** hides them again.
 
 ## Picking a scenario for a new chat
@@ -114,6 +114,9 @@ The page shows a warning. Edit one file, or use the radio button on the one you 
 
 **A message says the front matter cannot be read.**
 The file's header has a mistake, such as a missing closing `---` line or a value with a colon in it that is not in quotation marks. Saving, archiving, or choosing the scenario as the default is refused, so that the header is not lost. The message says what is wrong. Open the file in Quilltap General, correct it, and try again.
+
+**A message says somebody else was saving this scenario at the same time.**
+The file changed twice while Quilltap was saving your change, for example from another window. Nothing of yours was saved. Try again.
 
 **I changed a scenario but my existing chat did not change.**
 A chat gets a copy of the text when it starts. Use **Change scenario** in the chat's sidebar to apply a different one.

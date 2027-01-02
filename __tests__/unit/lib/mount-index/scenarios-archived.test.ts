@@ -36,7 +36,6 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 import {
   buildScenarioFileContent,
   buildScenarioList,
-  isScenarioContentArchived,
   parseScenarioDoc,
 } from '@/lib/mount-index/scenarios-common';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
@@ -119,7 +118,7 @@ describe('buildScenarioFileContent — archived serialisation', () => {
   it('writes `archived: true` when archived', () => {
     const content = buildScenarioFileContent({ name: 'Alpha', archived: true, body: 'Body.' });
     expect(content).toContain('archived: true');
-    expect(isScenarioContentArchived(content)).toBe(true);
+    expect(parseScenarioDoc(doc('alpha.md', content))?.archived).toBe(true);
   });
 
   it('omits the key entirely when active — never writes `archived: false`', () => {

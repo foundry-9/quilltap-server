@@ -39,17 +39,19 @@ export interface ScenarioMutateResponse {
   warnings: string[]
 }
 
+/** A change to one scenario: a field that is left out stays as the file has it. */
 export interface ScenarioUpdateInput {
   name?: string
+  /** An empty one removes it. */
   description?: string
   isDefault?: boolean
-  /** Omit to leave the file's current archived state untouched. */
   archived?: boolean
-  body: string
+  body?: string
 }
 
 export interface ScenarioCreateInput extends ScenarioUpdateInput {
   filename: string
+  body: string
 }
 
 /** How a write ended: done, or the sentence to show. */
@@ -62,7 +64,8 @@ export interface ScenarioEditorInput {
   /** Only when creating. */
   filename?: string
   name: string
-  description?: string
+  /** Empty when there is none, so that saving takes an old one away. */
+  description: string
   isDefault: boolean
   body: string
 }
@@ -79,25 +82,15 @@ export function scenarioItemUrl(basePath: string, scenarioPath: string, showArch
   return withArchivedParam(`${basePath}/${encodePathSegment(scenarioPath)}${query}`, showArchived)
 }
 
-/** "Set default" is a PUT with the existing fields and `isDefault: true`. */
-export function defaultScenarioInput(current: Scenario): ScenarioUpdateInput {
-  return {
-    name: current.name,
-    ...(current.description !== undefined && { description: current.description }),
-    isDefault: true,
-    body: current.body,
-  }
+/** "Set as default" names the flag alone: the listed text may be older than the file's. */
+export function defaultScenarioInput(): ScenarioUpdateInput {
+  return { isDefault: true }
 }
 
-/** Archiving or restoring is a PUT with the existing fields and `archived`. */
-export function archivedScenarioInput(current: Scenario, archived: boolean): ScenarioUpdateInput {
-  return {
-    name: current.name,
-    ...(current.description !== undefined && { description: current.description }),
-    // An archived scenario can never be the default; drop the claim on the
-    // way in rather than leaving a dead `isDefault: true` in the file.
-    isDefault: archived ? false : current.isDefault,
-    archived,
-    body: current.body,
-  }
+/**
+ * Archiving or restoring names `archived` alone, for the same reason. An archived
+ * scenario can never be the default, so archiving drops that claim as well.
+ */
+export function archivedScenarioInput(archived: boolean): ScenarioUpdateInput {
+  return archived ? { archived, isDefault: false } : { archived }
 }

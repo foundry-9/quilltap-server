@@ -64,7 +64,7 @@ describe('injectScenarioMutator', () => {
     expect(client.getQueryState(queryKeys.scenarios.general(false))?.isInvalidated).toBe(false);
   });
 
-  it('addresses one file by its bare name, and sends the fields it already has', async () => {
+  it('addresses one file by its bare name, and sends only what is changed', async () => {
     const answer = { path: 'Scenarios/inn.md', scenarios: [TAVERN], warnings: [] };
     const odd = scenario({ path: 'Scenarios/The Old Inn.md', filename: 'The Old Inn', isDefault: true, description: undefined });
     const at = '/api/v1/scenarios/The%20Old%20Inn';
@@ -77,18 +77,14 @@ describe('injectScenarioMutator', () => {
     });
     await mutator.setScenarioArchived(odd.path, true);
     // An archived scenario cannot stay the default.
-    expect(requests.at(-1)?.body).toEqual({ name: 'The Tavern', isDefault: false, archived: true, body: 'Once upon a time.' });
+    expect(requests.at(-1)?.body).toEqual({ archived: true, isDefault: false });
+    await mutator.setScenarioArchived(odd.path, false);
+    expect(requests.at(-1)?.body).toEqual({ archived: false });
     await mutator.setDefaultScenario(TAVERN.path);
-    expect(requests.at(-1)?.body).toEqual({
-      name: 'The Tavern',
-      description: 'A cozy inn at the crossroads.',
-      isDefault: true,
-      body: 'Once upon a time.',
-    });
+    expect(requests.at(-1)?.body).toEqual({ isDefault: true });
     expect(await mutator.renameScenario(odd.path, 'inn')).toEqual({ ok: true, path: 'Scenarios/inn.md' });
     expect(requests.at(-1)?.body).toEqual({ newFilename: 'inn' });
     expect(await mutator.deleteScenario(TAVERN.path)).toEqual({ ok: true });
-    expect(await mutator.setDefaultScenario('Scenarios/gone.md')).toEqual({ ok: false, error: 'Scenario not found in current list' });
   });
 
   it('answers a refusal with the server’s sentence, else with what failed', async () => {

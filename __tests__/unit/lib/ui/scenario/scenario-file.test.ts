@@ -3,21 +3,7 @@
  * of "set default" and archive / restore.
  */
 
-import { archivedScenarioInput, defaultScenarioInput, scenarioItemUrl, type Scenario } from '@/lib/ui/scenario/scenario-file'
-
-const scenario: Scenario = {
-  path: 'Scenarios/The Gala.md',
-  filename: 'The Gala.md',
-  name: 'The Gala',
-  description: 'An evening out',
-  isDefault: true,
-  rawIsDefault: true,
-  archived: false,
-  body: 'Lamps are lit.',
-  lastModified: '',
-  createdAt: '',
-  updatedAt: '',
-}
+import { archivedScenarioInput, defaultScenarioInput, scenarioItemUrl } from '@/lib/ui/scenario/scenario-file'
 
 describe('scenarioItemUrl', () => {
   it('addresses a file by its bare, encoded name', () => {
@@ -32,33 +18,13 @@ describe('scenarioItemUrl', () => {
   })
 })
 
-describe('the writes made from a listed file', () => {
-  it('sets the default with the fields as they are', () => {
-    expect(defaultScenarioInput({ ...scenario, isDefault: false })).toEqual({
-      name: 'The Gala',
-      description: 'An evening out',
-      isDefault: true,
-      body: 'Lamps are lit.',
-    })
+describe('the writes that change one thing', () => {
+  it('name the default and nothing else', () => {
+    expect(defaultScenarioInput()).toEqual({ isDefault: true })
   })
 
-  it('leaves out a description the file has none of', () => {
-    const bare = { ...scenario, description: undefined }
-    expect(defaultScenarioInput(bare)).not.toHaveProperty('description')
-    expect(archivedScenarioInput(bare, true)).not.toHaveProperty('description')
-  })
-
-  it('drops the default on archiving', () => {
-    expect(archivedScenarioInput(scenario, true)).toEqual({
-      name: 'The Gala',
-      description: 'An evening out',
-      isDefault: false,
-      archived: true,
-      body: 'Lamps are lit.',
-    })
-  })
-
-  it('keeps the default on restoring', () => {
-    expect(archivedScenarioInput(scenario, false)).toMatchObject({ isDefault: true, archived: false })
+  it('name the archived flag, and drop the default on archiving', () => {
+    expect(archivedScenarioInput(true)).toEqual({ archived: true, isDefault: false })
+    expect(archivedScenarioInput(false)).toEqual({ archived: false })
   })
 })

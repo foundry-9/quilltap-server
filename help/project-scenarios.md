@@ -44,7 +44,7 @@ Open the **Scenarios** card on the project page. Its title shows how many scenar
 - **Rename** changes the file name. The text stays the same.
 - **Archive** hides the scenario from every picker. **Restore** brings it back.
 - **Delete** removes the file after you confirm. It cannot be undone. Chats that already started with the scenario are not changed, because the text was copied into the chat when it began.
-- The radio button at the start of a row sets that scenario as the project default. Archived scenarios cannot be the default. If you archive the default, the project has none until you choose another.
+- The radio button at the start of a row sets that scenario as the project default. Archived scenarios cannot be the default. If you archive the default, the project has none until you choose another, and restoring the scenario does not make it the default again. Choosing a default, archiving and restoring do not touch a scenario's text, so an edit you made somewhere else is kept.
 - **Show archived** shows archived scenarios with an **Archived** badge.
 - **Ask the Host to set the scene** has a Quilltap helper called the Host research a place and time you name and write a scene. When it is ready, **Save as scenario…** files it in this project or somewhere else. This uses a model and may cost money. See Scenario Builder.
 
@@ -94,6 +94,10 @@ The card shows a warning. Choose one with the radio button. Quilltap rewrites th
 ### A message says the front matter cannot be read
 
 The scenario's file starts with a `---` line, but the settings below it have a mistake, such as a missing closing `---` line or a value with a colon in it that is not in quotation marks. Saving, archiving, or choosing the scenario as the default is refused, so that the settings in the file are not lost. The message says what is wrong. Open the file in the project's document store, correct it, and try again.
+
+### A message says somebody else was saving this scenario at the same time
+
+The file changed twice while Quilltap was saving your change, for example from another window. Nothing of yours was saved. Try again.
 
 ### I edited a scenario, but an old chat did not change
 

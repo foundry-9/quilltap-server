@@ -169,11 +169,10 @@ export class ScenarioEditorModal implements OnInit {
 
     this.saving.set(true);
     try {
-      const description = this.description().trim();
       const result = await this.save()({
         ...(this.isEdit() ? {} : { filename }),
         name,
-        ...(description && { description }),
+        description: this.description().trim(),
         isDefault: this.isDefault(),
         body,
       });

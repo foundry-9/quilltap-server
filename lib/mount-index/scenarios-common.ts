@@ -37,12 +37,13 @@ import { resolveFileItemId } from '@/lib/utils/stable-uuid';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { guardDocumentWrites, writeDatabaseDocument, type DocumentToWrite } from '@/lib/mount-index/database-store';
+import { editDatabaseDocument, guardDocumentWrites, type DocumentToWrite } from '@/lib/mount-index/database-store';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { afterSaving } from '@/lib/mount-index/save-each';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import {
   parseFrontmatter,
+  readFrontmatterForWrite,
   serializeFrontmatter,
   updateFrontmatterInContent,
 } from '@/lib/doc-edit/markdown-parser';
@@ -70,16 +71,16 @@ export const createScenarioSchema = z.object({
   body: z.string().min(1, 'Scenario body cannot be empty'),
 });
 
-/** PUT body for updating a scenario's content + frontmatter. */
+/** PUT body for updating a scenario: only what it names is changed ({@link patchScenarioText}). */
 export const updateScenarioSchema = z.object({
   name: z.string().min(1).max(200).optional(),
+  /** An empty one removes it. */
   description: z.string().max(500).optional(),
   isDefault: z.boolean().optional(),
-  /** Omit to leave the current archived state alone; the serializer rewrites
-   *  the whole file, so an unmentioned flag would otherwise be dropped. */
   archived: z.boolean().optional(),
-  body: z.string().min(1, 'Scenario body cannot be empty'),
+  body: z.string().min(1, 'Scenario body cannot be empty').optional(),
 });
+export type UpdateScenarioInput = z.infer<typeof updateScenarioSchema>;
 
 /** POST ?action=rename body. */
 export const renameScenarioSchema = z.object({
@@ -126,16 +127,6 @@ export interface ListScenariosResult {
 function isArchivedFrontmatter(data: Record<string, unknown> | null): boolean {
   if (!data) return false;
   return data.archived === true || data.archived === 'true';
-}
-
-/**
- * Read the `archived` flag straight off raw file content. PUT handlers use this
- * to preserve the flag when the request body doesn't mention `archived` — the
- * serializer rewrites the whole file, so an unmentioned flag would otherwise be
- * silently dropped and the scenario would un-archive itself on the next edit.
- */
-export function isScenarioContentArchived(content: string): boolean {
-  return isArchivedFrontmatter(parseFrontmatter(content).data);
 }
 
 /**
@@ -256,11 +247,16 @@ export function buildScenarioList(
   return { scenarios, warnings };
 }
 
+/** The text of a scenario that is the default, as it reads when it is not; null when it does not say it is. */
+const demotedText = (text: string): string | null =>
+  (parseFrontmatter(text).data?.isDefault === true ? updateFrontmatterInContent(text, { isDefault: false }) : null);
+
 /** The documents of a folder that say they are the default and are not `keep`, each as it reads without. */
-function demotionsOf(docs: readonly DocMountDocument[], keep: string | null): DocumentToWrite[] {
-  return docs
-    .filter((doc) => !(keep !== null && sameStorePath(doc.relativePath, keep)) && parseFrontmatter(doc.content).data?.isDefault === true)
-    .map((doc) => ({ relativePath: doc.relativePath, content: updateFrontmatterInContent(doc.content, { isDefault: false }) }));
+function demotionsOf(docs: readonly DocMountDocument[], keep: string): Array<{ relativePath: string; content: string }> {
+  return docs.flatMap((doc) => {
+    const content = sameStorePath(doc.relativePath, keep) ? null : demotedText(doc.content);
+    return content === null ? [] : [{ relativePath: doc.relativePath, content }];
+  });
 }
 
 const scenarioDocs = (mountPointId: string, folderName: string) =>
@@ -280,49 +276,47 @@ export async function guardScenarioDefault(mountPointId: string, scenario: Docum
 }
 
 /**
- * Set a single file as the scope's default, or clear the default when
- * `defaultPath` is null. Sequenced multi-file write:
- *   1. Set `isDefault: true` on the chosen file (skipped when clearing).
+ * Make one file the scope's default. Sequenced multi-file write:
+ *   1. Set `isDefault: true` on the chosen file.
  *   2. Demote any other files that had `isDefault: true` to `isDefault: false`.
+ * Each flag is changed in the text as it is when it is written
+ * (`editDatabaseDocument`), so an edit made since the folder was read stands.
  *
  * A store that takes no write refuses all of it: every file is asked about before
  * the first is written. One that is switched off in between stops it, and the error
  * says what was saved. Any other failure to demote leaves the
  * alphabetical-tiebreaker rule to handle the consequence (a soft warning surfaces
- * to the user).
+ * to the user). A chosen file that is gone changes nothing: the old default stays.
  *
  * @throws FrontmatterUnreadableError when the chosen file has frontmatter that
  *   cannot be read. Nothing is changed: the old default stays.
  */
 export async function setScenarioDefaultInFolder(
   mountPointId: string,
-  defaultPath: string | null,
+  defaultPath: string,
   folderName: string,
 ): Promise<void> {
   const docs = await scenarioDocs(mountPointId, folderName);
-
-  const chosen = docs.find((doc) => doc.relativePath === defaultPath);
-  if (defaultPath !== null && !chosen) {
-    throw new Error(`Cannot set default — scenario not found: ${defaultPath}`);
-  }
-  const promoted = chosen ? updateFrontmatterInContent(chosen.content, { isDefault: true }) : null;
+  const listed = docs.find((doc) => sameStorePath(doc.relativePath, defaultPath));
+  const promote = (text: string) => patchScenarioProperties(text, { isDefault: true });
   const demotions = demotionsOf(docs, defaultPath);
   await guardDocumentWrites(
     mountPointId,
-    [...(chosen && promoted !== null ? [{ relativePath: chosen.relativePath, content: promoted }] : []), ...demotions],
+    [...(listed ? [{ relativePath: listed.relativePath, content: promote(listed.content) ?? listed.content }] : []), ...demotions],
     'scenarios.default',
   );
 
-  const saved: string[] = [];
-  if (chosen && promoted !== null && promoted !== chosen.content) {
-    await writeDatabaseDocument(mountPointId, chosen.relativePath, promoted);
-    saved.push(chosen.relativePath);
+  const chosen = await editDatabaseDocument(mountPointId, defaultPath, ({ text }) => promote(text));
+  if (chosen.outcome === 'absent') {
+    logger.debug('The scenario that was to be the default is gone; the old default stays', { mountPointId, relativePath: defaultPath });
+    return;
   }
 
-  for (const { relativePath, content } of demotions) {
+  const saved = chosen.outcome === 'written' ? [defaultPath] : [];
+  for (const { relativePath } of demotions) {
     try {
-      await writeDatabaseDocument(mountPointId, relativePath, content as string);
-      saved.push(relativePath);
+      const { outcome } = await editDatabaseDocument(mountPointId, relativePath, ({ text }) => demotedText(text));
+      if (outcome === 'written') saved.push(relativePath);
     } catch (error) {
       if (isStoreShut(error)) throw afterSaving(error, saved);
       logger.warn('Failed to demote a previously-default scenario; alphabetical tiebreaker will compensate', {
@@ -333,7 +327,52 @@ export async function setScenarioDefaultInFolder(
       });
     }
   }
+  logger.debug('Scenarios: set the default', { mountPointId, relativePath: defaultPath, saved });
 }
+
+/**
+ * Change properties in a scenario's text; null for a value removes the key. A block
+ * that already says all of it is left as it is written, and the answer is null.
+ */
+function patchScenarioProperties(text: string, properties: Record<string, unknown>): string | null {
+  const read = readFrontmatterForWrite(text);
+  const current = read.kind === 'block' ? read.data : {};
+  const changed = Object.entries(properties).filter(([key, value]) => (current[key] ?? null) !== value);
+  return changed.length === 0 ? null : updateFrontmatterInContent(text, Object.fromEntries(changed));
+}
+
+/**
+ * A scenario's text with the fields of `patch` in it, or null when nothing changes.
+ * A field the patch does not name stays as it is, and so does every property that is
+ * not one of Quilltap's. An empty description removes it, and so does `false` for a
+ * flag: a missing key means no. A file that carries no id gets, when it is changed,
+ * the one it has been answering to, which is made from where it is.
+ *
+ * @throws FrontmatterUnreadableError when a block is there and cannot be read, or never ends
+ */
+export function patchScenarioText(
+  text: string,
+  patch: UpdateScenarioInput,
+  { mountPointId, relativePath }: { mountPointId: string; relativePath: string },
+): string | null {
+  const patched = patchScenarioProperties(text, {
+    ...(patch.name !== undefined && { name: patch.name.trim() || null }),
+    ...(patch.description !== undefined && { description: patch.description.trim() || null }),
+    ...(patch.isDefault !== undefined && { isDefault: patch.isDefault || null }),
+    ...(patch.archived !== undefined && { archived: patch.archived || null }),
+  });
+  const newBody = patch.body !== undefined && patch.body.trim() !== scenarioBodyOf(text) ? patch.body : null;
+  if (patched === null && newBody === null) return null;
+
+  const id = resolveFileItemId(parseFrontmatter(text).data?.id, 'scenario', mountPointId, relativePath);
+  const withId = patchScenarioProperties(patched ?? text, { id }) ?? patched ?? text;
+  if (newBody === null) return withId;
+  // There is a block: it has the id.
+  return `${withId.slice(0, parseFrontmatter(withId).bodyStartOffset)}\n${newBody}`;
+}
+
+/** What a scenario says: the text below its frontmatter, trimmed. Empty for a file that is no scenario. */
+export const scenarioBodyOf = (text: string): string => text.slice(parseFrontmatter(text).bodyStartOffset).trim();
 
 /**
  * Build the full `.md` file content for a scenario from its inputs. Pulls

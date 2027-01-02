@@ -121,13 +121,13 @@ What already works and stays:
 | L042 | medium | An autonomous turn's clothes or inventory change undoes the person's change to the same character | `lib/wardrobe/outfit-displacement.ts`, `applyDisplacement`; `lib/inventory/equip.ts`, `writeCarriedSet` | traced | S2.P11 |
 | L043 | medium | The head-and-shoulders backfill puts back the physical description it read before its model call | `lib/background-jobs/handlers/character-headshoulders-backfill.ts` | traced; the job is queued once per database | S2.P10 |
 | L044 | medium | Auto-Configure overwrites profile edits made while it runs, and applies results for a model no longer selected | `lib/profiles/routes/descriptors.ts`, `handleAutoConfigureProfile` | traced | S2.P6 |
-| L045 | medium | Set as default or Archive on a store scenario reverts a newer edit of its text | `lib/scenarios/location.ts`, `update`; `lib/ui/scenario/scenario-file.ts`, `defaultScenarioInput` | traced | S2.P3 |
+| L045 | medium | Set as default or Archive on a store scenario reverts a newer edit of its text | `lib/scenarios/location.ts`, `update`; `lib/ui/scenario/scenario-file.ts`, `defaultScenarioInput` | traced | S2.P3 (#1667) |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `server/routes/v1/tags/[id]/route.ts`, `DELETE` | traced; the second half has no reachable gap today | closed by S11.P14 |
 | L047 | low | Marking a letter announced can bring back a letter discarded meanwhile | `lib/post-office/mailbox.ts`, `markAlerted` | traced, through `read_mail` in an autonomous turn | S2.P2 (#1658) |
 | L048 | low | After a failed read or write, an outfit change is reported as saved when it was not, or undresses everyone in the chat | `lib/database/repositories/chats.repository.ts`, `setEquippedOutfit` | traced; needs one read to fail and the next to succeed, or the chat to go | S2.P11 |
 | L049 | low | Two project roster changes made close together lose one | `server/routes/v1/projects/[id]/actions/roster.ts` | traced; needs a body that arrives after its headers | S2.P13 |
 | L050 | low | Keeping one Calliope proposal from two windows applies its changes twice | `server/routes/v1/calliope/[id]/route.ts`, `handleKeep` | traced, unproven: no wait that lets another request in was found | S2.P6 |
-| L051 | low | Updating a scenario clears the name, description and default flag the update does not mention | `lib/scenarios/location.ts`, `update` | traced; API callers only | S2.P3 |
+| L051 | low | Updating a scenario clears the name, description and default flag the update does not mention | `lib/scenarios/location.ts`, `update` | traced; API callers only | S2.P3 (#1668) |
 | L052 | low | The shared wardrobe move can overwrite an item already in Quilltap General | `lib/startup/move-shared-wardrobe-to-general.ts` | traced; upgrades from before 4.7 | S2.P2 (#1659) |
 | L053 | low | Rolling back an outfit after a change in the same reply goes one outfit too far | `lib/wardrobe/history/rollback.ts`, `rollbackWardrobe` | traced | S2.P12 |
 | L307 (#1239) | low | The Run Tool form says nothing is stored in a project, group or general state that it could not read | `lib/tools/operator-form/resolve.ts`, `statePathChoices` | traced; left by S2.P22 | S2.P24 |
@@ -144,7 +144,7 @@ None of these was given a second reading. The named phase removes the cause, or 
 | unverified: frontmatter keys a person added to an item are lost when another item is saved | item family parsers | S2.P15, S2.P16 |
 | unverified: two duplicates made at once in the Atlas or Disguises can land under one name | `lib/atlas/item-mutations.ts`, `lib/disguises/item-mutations.ts` | S2.P23 |
 | unverified: a transfer lands the record as it was before its pictures were copied | `lib/mount-index/item-transfer.ts` | S11.P9 |
-| unverified: a store scenario created twice at once replaces the first | `lib/scenarios/location.ts`, `create` | S2.P3 |
+| unverified: a store scenario created twice at once replaces the first | `lib/scenarios/location.ts`, `create` | S2.P3 (#1669; shown by a failing test) |
 | unverified: a custom tool takes a character it could not find for one with an empty fact sheet | `lib/tools/handlers/run-custom-handler.ts` | S2.P9 |
 | unverified: the operator's edited text is dropped when accepting standing facts meets a changed file | `acceptStandingProposal` | S2.P6 keeps the live row; S5.P32 carries the edited text back in its 409 |
 | unverified: re-applying an embedding profile puts an old vector back over one made meanwhile | `lib/embedding/reapply-profile.ts` | S3.P4 |
@@ -990,3 +990,47 @@ Left as they are:
 - **An old row whose types cannot be read** becomes a file with none, which the wardrobe does not list. This is older.
 - **The three memory suites with their own job child** (`cursor-follows-its-message`, `fold-cursor-commits`, `scene-close-cursor`) are left to S17.P14. `scene-close-cursor` was run on the helper as a trial and passed.
 - Left: #1661.
+
+### S2.P3 — 2027-01-01
+
+L045 and L051 were reproduced and are fixed, and so was the unverified item of §4.2 about two scenarios created at once: both requests answered 201 and one text was lost. Nothing was struck. On the old code every case of the new integration suite failed, and it failed for its own reason when the request carried the `body` that was then required.
+
+Landed as planned:
+
+- `updateScenarioSchema` makes `body` optional. An empty `description` was allowed already; it now removes the line.
+- `ScenarioLocation.update` goes through `editDatabaseDocument`, and the refusal of front matter that cannot be read is asked of the text that is being replaced.
+- `create` is create-only, and a name that was taken after the look is the same 400 as one that was taken before it.
+- `setScenarioDefaultInFolder` uses the door for the chosen file and for each one it demotes.
+- "Set as default" sends `{ isDefault: true }`, "Archive" `{ archived: true, isDefault: false }` and "Restore" `{ archived: false }`. The editor always sends `description`.
+
+Beyond the plan, in the same class:
+
+- **A property that is not one of Quilltap's stays in the file,** and the block is left as it is written when only the text changes. This comes with merging the patch. S2.P17 still moves the store scenarios to `renderRecord`.
+- **An update that changes nothing writes nothing.**
+- **A save that loses to another one twice is a 409 with a sentence,** in `scenarioErrorResponse`; it would have been a 500.
+- **The default is found under another letter case of its name.** `PUT .../TEA` with `isDefault: true` for `tea.md` saved the file and then answered 500.
+
+Departures:
+
+- `StoreScenarioLocation.setDefault` is gone: only tests called it. With it went the clearing of a default by `setScenarioDefaultInFolder(…, null)`. `update({ isDefault: false })` clears one. `isScenarioContentArchived` had no caller left and is gone too.
+- The two helpers take no scenario, and the shelf no longer looks a scenario up in its list before it asks. One that is not there is the server's 404.
+- A chosen scenario that is deleted before the old default is demoted leaves the old default in place, and the request is a 404.
+- A scenario file with no text, which no list shows and every read answers with 404, is a 404 for an update that brings no text. Without `body` in the request the update would have written to it first.
+- The races are in `__tests__/integration/lib/scenarios/scenario-updates.integration.test.ts`, on a real store and the real routes. `location.test.ts` runs on a stand-in for the store, which now has the door as well (`editOverFiles`).
+
+What the guards do to an ordinary request: an edit by one person is written as before. A new scenario under a free name is made, and one whose name is taken is refused as before. A change made while another is being written is laid over it. The same field: the last write stands.
+
+The five questions:
+
+1. *What changes while it runs?* The patch is laid over the text that is replaced, once more if that changed. The list of files to demote is read before, and each is asked again at its write whether it is still a default.
+2. *What does a failed step leave?* A failed read of the file writes nothing. When the new default is saved and the old one cannot be demoted, two files say they are the default: the first by name wins and the page warns, as before. A store that is shut in between says what was saved.
+3. *Who else writes these files?* The documents core (a person in the Scriptorium or Document Mode, a character's tools), which has its own check. A character's scenarios go through the characters repository.
+4. *Where else does it run?* In the server only, from the routes of the three tiers. Files of older versions have no id and get theirs at the first change.
+5. *Zero, two, many?* No other default, two and more are each demoted in turn. An empty request answers the list.
+
+Left as they are:
+
+- **The editor sends all its fields,** so a save from an editor that was open while somebody else edited the scenario still replaces their text, and its checkbox can take the default back. S5 gives it expected values.
+- **Two scenarios made the default at the same moment** can each demote the other, which leaves none. This is older. It needs one lock over the folder.
+- **A file that is saved by somebody and then deleted, in the two moments of one update,** is answered with the 409 and not a 404 (#1661). Nothing is made again.
+- Left: #1671.

@@ -13,9 +13,8 @@
  *     a crafted `[scenarioPath]` from reading outside `Scenarios/`.
  *   - **A read never provisions.** An owner without a store is a 404 naming
  *     the remedy, not a freshly minted store.
- *   - **PUT preserves an unmentioned archived flag.** The serializer rewrites
- *     the whole file, so an omitted `archived` would silently un-archive the
- *     scenario — a tombstone quietly resurrected.
+ *   - **PUT keeps what the body does not mention.** An omitted `archived` never
+ *     un-archives the scenario, a tombstone quietly resurrected.
  *   - **Rename refuses to clobber.** A colliding name is a 400, not a move that
  *     eats the destination.
  *   - **`?includeArchived` is honoured on every list that comes back**, or the
@@ -51,6 +50,7 @@ jest.mock('@/lib/mount-index/ensure-owner-store', () => ({
 jest.mock('@/lib/mount-index/database-store', () => ({
   guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: jest.fn(),
+  editDatabaseDocument: jest.fn(),
   deleteDatabaseDocument: jest.fn(),
   moveDatabaseDocument: jest.fn(),
   readDatabaseDocument: jest.fn(),
@@ -67,11 +67,11 @@ import {
 } from '@/lib/mount-index/scenario-item-route-factory';
 import {
   deleteDatabaseDocument,
+  editDatabaseDocument,
   moveDatabaseDocument,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
-import { isScenarioContentArchived } from '@/lib/mount-index/scenarios-common';
-import { makeScenarioStores, type FakeScenarioStores } from '../../../helpers/scenario-stores';
+import { editOverFiles, makeScenarioStores, type FakeScenarioStores } from '../../../helpers/scenario-stores';
 import { scenarioItemRoute } from '@/lib/api/contract/families/scenarios'
 
 const mockWrite = jest.mocked(writeDatabaseDocument);
@@ -133,6 +133,7 @@ beforeEach(() => {
     stores.put(mountPointId, path, content);
     return undefined as never;
   });
+  jest.mocked(editDatabaseDocument).mockImplementation((...args) => editOverFiles(stores, mockWrite, ...args));
   mockDelete.mockImplementation(async (mountPointId: string, path: string) =>
     stores.files.delete(`${mountPointId}|${path}`) as never,
   );
@@ -261,7 +262,6 @@ describe('PUT', () => {
     stores.put(MOUNT, 'Scenarios/old.md', '---\nisDefault: true\n---\nOld.');
     const { PUT } = handlers();
 
-    // Choosing a default and archiving are saves of the whole file from the list.
     const res = await PUT(req('https://x.test/', { body: 'Pour.', isDefault: true }), ctx(), { id: 'proj-1', scenarioPath: 'tea' });
 
     expect(res.status).toBe(409);
@@ -276,7 +276,7 @@ describe('PUT', () => {
     await PUT(req('https://x.test/', { body: 'new body' }), ctx(), { id: 'proj-1', scenarioPath: 'tea' });
 
     const written = mockWrite.mock.calls[0][2] as string;
-    expect(isScenarioContentArchived(written)).toBe(true);
+    expect(written).toContain('archived: true');
   });
 
   it('honours an explicit archived: false', async () => {
@@ -289,7 +289,7 @@ describe('PUT', () => {
     });
 
     const written = mockWrite.mock.calls[0][2] as string;
-    expect(isScenarioContentArchived(written)).toBe(false);
+    expect(written).not.toContain('archived');
   });
 
   it('404s rather than creating a file that is not there', async () => {

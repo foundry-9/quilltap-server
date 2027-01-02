@@ -47,7 +47,6 @@ export interface ScenarioMutator {
 
 const NO_SCENARIOS: Scenario[] = [];
 const NO_WARNINGS: string[] = [];
-const NOT_LISTED = { ok: false, error: 'Scenario not found in current list' } as const;
 
 /** The sentence for a write that came to nothing. */
 function refusal(err: unknown, verb: string): { ok: false; error: string } {
@@ -128,7 +127,6 @@ export function injectScenarioMutator(
       return refusal(err, 'update');
     }
   };
-  const listed = (scenarioPath: string) => scenarios().find((scenario) => scenario.path === scenarioPath);
 
   return {
     scenarios,
@@ -168,13 +166,7 @@ export function injectScenarioMutator(
         return refusal(err, 'delete');
       }
     },
-    setDefaultScenario: async (scenarioPath) => {
-      const current = listed(scenarioPath);
-      return current ? updateScenario(scenarioPath, defaultScenarioInput(current)) : NOT_LISTED;
-    },
-    setScenarioArchived: async (scenarioPath, archived) => {
-      const current = listed(scenarioPath);
-      return current ? updateScenario(scenarioPath, archivedScenarioInput(current, archived)) : NOT_LISTED;
-    },
+    setDefaultScenario: (scenarioPath) => updateScenario(scenarioPath, defaultScenarioInput()),
+    setScenarioArchived: (scenarioPath, archived) => updateScenario(scenarioPath, archivedScenarioInput(archived)),
   };
 }

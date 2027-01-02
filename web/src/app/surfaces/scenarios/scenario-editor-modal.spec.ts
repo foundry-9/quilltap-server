@@ -107,14 +107,14 @@ describe('ScenarioEditorModal', () => {
     expect(host.save).not.toHaveBeenCalled();
   });
 
-  it('saves what was written, trimmed, and closes', async () => {
+  it('saves what was written, trimmed, with an emptied description as such, and closes', async () => {
     await open(scenario());
     await type(fixture, labelled('Name'), ' The Inn ');
     await type(fixture, labelled('Description (optional)'), '  ');
     labelled('Use this scenario as the general default for new chats').click();
     button('Save changes').click();
     await settle(fixture);
-    expect(host.save).toHaveBeenCalledExactlyOnceWith({ name: 'The Inn', isDefault: true, body: 'Once upon a time.' });
+    expect(host.save).toHaveBeenCalledExactlyOnceWith({ name: 'The Inn', description: '', isDefault: true, body: 'Once upon a time.' });
     expect(host.open()).toBeNull();
   });
 

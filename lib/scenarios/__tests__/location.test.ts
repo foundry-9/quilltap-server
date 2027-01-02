@@ -36,6 +36,7 @@ const mockMove = jest.fn()
 jest.mock('@/lib/mount-index/database-store', () => ({
   guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: (...args: unknown[]) => mockWrite(...args),
+  editDatabaseDocument: (mount: string, path: string, change: never) => editOverFiles(stores, mockWrite, mount, path, change),
   deleteDatabaseDocument: jest.fn(async () => true),
   moveDatabaseDocument: (...args: unknown[]) => mockMove(...args),
   readDatabaseDocument: jest.fn(),
@@ -54,8 +55,7 @@ import {
 } from '@/lib/scenarios/location'
 import { parseScenarioFile } from '@/lib/characters/vault/parsers'
 import { sanitizeFileName } from '@/lib/mount-index/character-vault'
-import { isScenarioContentArchived } from '@/lib/mount-index/scenarios-common'
-import { makeScenarioStores, type FakeScenarioStores } from '../../../__tests__/helpers/scenario-stores'
+import { editOverFiles, makeScenarioStores, type FakeScenarioStores } from '../../../__tests__/helpers/scenario-stores'
 
 const GENERAL_MOUNT = '00000000-0000-4000-8000-000000000001'
 const PROJECT_MOUNT = '00000000-0000-4000-8000-000000000002'
@@ -204,7 +204,7 @@ describe('the character tier', () => {
   it('is read-only: character scenarios are written through the characters repository', async () => {
     const location = await resolveScenarioLocation('character', 'char-1', stores.repos)
     expect(location).not.toHaveProperty('create')
-    expect(location).not.toHaveProperty('setDefault')
+    expect(location).not.toHaveProperty('update')
   })
 })
 
@@ -256,29 +256,41 @@ describe('the store tiers', () => {
     })
   })
 
-  it('keeps an archived flag an update never mentions', async () => {
-    stores.put(GENERAL_MOUNT, 'Scenarios/tea.md', '---\narchived: true\n---\nTea.')
+  it('leaves the text of somebody’s newer edit when only the default is set', async () => {
+    stores.put(GENERAL_MOUNT, 'Scenarios/tea.md', '---\nname: Tea\n---\nTea.')
     const location = await resolveScenarioLocation('general', null, stores.repos)
-    await location!.update('Scenarios/tea.md', { body: 'Stronger tea.' })
-    expect(isScenarioContentArchived(stores.files.get(`${GENERAL_MOUNT}|Scenarios/tea.md`)!)).toBe(true)
+    await location!.list()
+    stores.put(GENERAL_MOUNT, 'Scenarios/tea.md', '---\nname: Tea\n---\nTea, and a caller.')
+    await expect(location!.update('Scenarios/tea.md', { isDefault: true })).resolves.toMatchObject({
+      name: 'Tea', isDefault: true, body: 'Tea, and a caller.',
+    })
+  })
+
+  it('keeps the name, the description and both flags when only the text is updated', async () => {
+    stores.put(GENERAL_MOUNT, 'Scenarios/tea.md', '---\nname: High Tea\ndescription: At four\nisDefault: true\narchived: true\n---\nTea.')
+    const location = await resolveScenarioLocation('general', null, stores.repos)
+    await expect(location!.update('Scenarios/tea.md', { body: 'Stronger tea.' })).resolves.toMatchObject({
+      name: 'High Tea', description: 'At four', rawIsDefault: true, archived: true, body: 'Stronger tea.',
+    })
   })
 
   it('keeps the old default when the new one has front matter that cannot be read', async () => {
     stores.put(GENERAL_MOUNT, 'Scenarios/a.md', '---\nisDefault: true\n---\nA.')
     stores.put(GENERAL_MOUNT, 'Scenarios/b.md', '---\nname: B: the second\n---\nB.')
     const location = await resolveScenarioLocation('general', null, stores.repos)
-    await expect(location!.setDefault('Scenarios/b.md')).rejects.toMatchObject({ name: 'FrontmatterUnreadableError' })
+    await expect(location!.update('Scenarios/b.md', { isDefault: true })).rejects.toMatchObject({ name: 'FrontmatterUnreadableError' })
     expect(mockWrite).not.toHaveBeenCalled()
     // One that is not chosen is no obstacle to the others.
-    await location!.setDefault(null)
-    expect(mockWrite.mock.calls.map(([, path]) => path)).toEqual(['Scenarios/a.md'])
+    stores.put(GENERAL_MOUNT, 'Scenarios/c.md', 'C.')
+    await location!.update('Scenarios/c.md', { isDefault: true })
+    expect(mockWrite.mock.calls.map(([, path]) => path)).toEqual(['Scenarios/c.md', 'Scenarios/a.md'])
   })
 
-  it('clears the default when asked for none', async () => {
+  it('clears the default when asked to', async () => {
     stores.put(GENERAL_MOUNT, 'Scenarios/a.md', '---\nisDefault: true\n---\nA.')
     const location = await resolveScenarioLocation('general', null, stores.repos)
-    await location!.setDefault(null)
+    await location!.update('Scenarios/a.md', { isDefault: false })
     const { scenarios } = await location!.list()
-    expect(scenarios[0].isDefault).toBe(false)
+    expect(scenarios[0]).toMatchObject({ isDefault: false, rawIsDefault: false })
   })
 })

@@ -1183,7 +1183,9 @@ Every scenario is addressed through one chokepoint, `resolveScenarioLocation` / 
 
 Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault`, `archived`). The general, project and group tiers share one endpoint shape (`/api/v1/scenarios`, `/api/v1/projects/[id]/scenarios`, `/api/v1/groups/[id]/scenarios`). Each collection route ensures the backing store and its `Scenarios/` folder exist first. Frontmatter is parsed and default-conflict resolution applied on read.
 
-`[scenarioPath]` is the URL-encoded filename relative to `Scenarios/`; a bare filename, with or without `.md`, is accepted and the prefix applied server-side. `..` segments are rejected. `PUT` answers `409` and changes nothing when the file's frontmatter is there and cannot be read (a YAML error, or no closing `---`): the whole file is rewritten, so the properties in it would be lost.
+`[scenarioPath]` is the URL-encoded filename relative to `Scenarios/`; a bare filename, with or without `.md`, is accepted and the prefix applied server-side. `..` segments are rejected. `PUT` answers `409` and changes nothing when the file's frontmatter is there and cannot be read (a YAML error, or no closing `---`).
+
+`PUT` changes only the fields it names (`name`, `description`, `isDefault`, `archived`, `body`, all optional), in the file as it is when it is written. An empty `description` removes it, `false` removes a flag, and any other property in the frontmatter stays. A file that was deleted meanwhile is a `404` and is not made again; one that somebody else saved at the same moment, twice in a row, is a `409` with nothing of the request saved. `POST` never replaces a file: a name that is taken is a `400`, also when two requests ask for it at once.
 
 #### Archived scenarios
 
@@ -1191,7 +1193,7 @@ Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault
 - `includeArchived` is honored by every tier's collection `GET`, by `GET /api/v1/groups?action=scenarios`, and by item-level `PUT`, `POST ?action=rename` and `DELETE`, which return a freshly listed set that still contains the row just changed.
 - An archived scenario never wins default-conflict resolution: its `isDefault` is `false` even when listed, while `rawIsDefault` reflects what the file says.
 - A location's read ignores the flag, so a chat that already resolved an archived scenario keeps working.
-- On `PUT`, `archived` is optional and preserving: the whole file is rewritten from the body, and omitting `archived` keeps its current state.
+- On `PUT`, omitting `archived` keeps its current state, as for every field.
 
 #### General tier specifics
 

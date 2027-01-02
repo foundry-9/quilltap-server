@@ -43,6 +43,7 @@ import {
   resolveScenarioLocation,
   type StoreScenarioLocation,
 } from '@/lib/scenarios/location';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
 import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toError } from '@/lib/error-utils';
@@ -86,6 +87,10 @@ export function scenarioErrorResponse(error: unknown): ApiResponse | null {
   }
   if (error instanceof z.ZodError) {
     return badRequest(`Invalid request body: ${error.issues.map(i => i.message).join('; ')}`);
+  }
+  if (error instanceof DatabaseStoreError && error.code === 'CONFLICT') {
+    logger.debug('A scenario was not written: it was changed each time it was to be', { error: error.message });
+    return conflict('Somebody else was saving this scenario at the same time. Your change was not saved. Try again.');
   }
   return storeWriteErrorResponse(error);
 }
@@ -165,7 +170,7 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
   );
 
   // ==========================================================================
-  // PUT — update scenario content + frontmatter
+  // PUT — change what the body names
   // ==========================================================================
 
   const PUT = createContextParamsHandler<P>(

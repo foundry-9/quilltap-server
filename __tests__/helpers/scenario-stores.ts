@@ -43,6 +43,27 @@ export interface FakeScenarioStores {
   }
 }
 
+/**
+ * `editDatabaseDocument` over `files`, for a suite that stands in for the store's
+ * module. What it writes goes to `write`, the suite's `writeDatabaseDocument`.
+ * Nobody saves in between here: that is for the suites on a real store.
+ */
+export async function editOverFiles(
+  stores: FakeScenarioStores,
+  write: (mountPointId: string, relativePath: string, content: string) => unknown,
+  mountPointId: string,
+  relativePath: string,
+  change: (current: { text: string; mtime: number }) => string | null,
+): Promise<{ outcome: 'written' | 'unchanged' | 'absent' }> {
+  const key = [...stores.files.keys()].find((at) => sameStorePath(at, `${mountPointId}|${relativePath}`))
+  if (key === undefined) return { outcome: 'absent' }
+  const text = stores.files.get(key)!
+  const next = change({ text, mtime: 0 })
+  if (next === null || next === text) return { outcome: 'unchanged' }
+  await write(mountPointId, relativePath, next)
+  return { outcome: 'written' }
+}
+
 const STAMP = '2026-10-12T00:00:00.000Z'
 
 function docFor(mountPointId: string, relativePath: string, content: string) {
