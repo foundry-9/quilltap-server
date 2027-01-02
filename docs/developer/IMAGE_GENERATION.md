@@ -422,7 +422,7 @@ Generated images are saved to your private database and are backed by your user 
 
 Generate images using your configured LLM providers.
 
-**Access**: Quilltap is single-user and has no login, so there is no session or cookie to send. The server answers a request whose `Host` it recognizes (loopback, an IP address, `BASE_URL` or a name in `QUILLTAP_ALLOWED_HOSTS`), and a browser request must come from Quilltap's own pages. A client that sends no `Origin`, such as `curl` or the CLI, is answered. See [Network Access](../../help/network-access.md).
+**Access**: Quilltap is single-user and has no login, so there is no session or cookie to send. The server answers a request whose `Host` it recognizes (loopback, the host of `BASE_URL`, one listed in `QUILLTAP_ALLOWED_HOSTS`, or, when the server is not bound to loopback, any IP address), and a browser request must come from Quilltap's own pages. A client that sends no `Origin`, such as `curl` or the CLI, is answered. See [Network Access](../../help/network-access.md).
 
 **Request Body**:
 
@@ -786,7 +786,7 @@ result.images.forEach((img) => {
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Forbidden" | The request-origin gate refused the `Host`, or the request came from another site | Use the address Quilltap is served at, or add the host name to `QUILLTAP_ALLOWED_HOSTS` |
+| "Forbidden" | The request-origin gate refused the `Host`, or the request came from another site | Use the address Quilltap is served at, or add the host name or IP address to `QUILLTAP_ALLOWED_HOSTS` |
 | "Validation error" | Invalid input | Check prompt (1-4000 chars), profileId is valid UUID |
 | "Image profile not found" / "is a connection profile, not an image profile" | Wrong profileId | Use an image profile's UUID |
 | "Provider does not support" | Wrong provider | Use an image-capable provider (OpenAI, Google, Grok) |

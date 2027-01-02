@@ -78,6 +78,26 @@ describe('authenticateUpgrade', () => {
     expect(mockGetServerSession).not.toHaveBeenCalled();
   });
 
+  it('refuses an upgrade addressed to an unlisted IP address when the server is bound to loopback', async () => {
+    const saved = process.env.QUILLTAP_HOST;
+    const toNetworkAddress = () =>
+      authenticateUpgrade(req({ host: '192.168.1.20:3000', origin: 'http://192.168.1.20:3000' }));
+    try {
+      process.env.QUILLTAP_HOST = '127.0.0.1';
+      expect(await toNetworkAddress()).toEqual({
+        ok: false,
+        reason: 'host not allowed (192.168.1.20); add it to QUILLTAP_ALLOWED_HOSTS',
+      });
+      expect(mockGetServerSession).not.toHaveBeenCalled();
+
+      process.env.QUILLTAP_HOST = '0.0.0.0';
+      expect(await toNetworkAddress()).toEqual({ ok: true, userId: 'user-1' });
+    } finally {
+      if (saved === undefined) delete process.env.QUILLTAP_HOST;
+      else process.env.QUILLTAP_HOST = saved;
+    }
+  });
+
   it('refuses a cross-site upgrade flagged by Sec-Fetch-Site', async () => {
     const result = await authenticateUpgrade(
       req({ host: 'localhost:3000', 'sec-fetch-site': 'cross-site' }),

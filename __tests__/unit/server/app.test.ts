@@ -79,6 +79,25 @@ describe('the origin gate', () => {
     expect(pages).not.toHaveBeenCalled()
   })
 
+  it.each(['/salon', '/api/v1/things'])('goes by the bind for an IP address in Host: %s', async (path) => {
+    const saved = process.env.QUILLTAP_HOST
+    const ask = () => handleRequest(request(path, { headers: { host: '192.168.1.20:3000' } }), { pages, router })
+    try {
+      process.env.QUILLTAP_HOST = '127.0.0.1'
+      const res = await ask()
+      const expected = proxyRefusal('host not allowed (192.168.1.20); add it to QUILLTAP_ALLOWED_HOSTS')
+      expect({ status: res.status, type: res.headers.get('content-type'), body: await res.text() }).toEqual(expected)
+      expect(pages).not.toHaveBeenCalled()
+      expect(routeGet).not.toHaveBeenCalled()
+
+      process.env.QUILLTAP_HOST = '0.0.0.0'
+      expect((await ask()).status).toBe(200)
+    } finally {
+      if (saved === undefined) delete process.env.QUILLTAP_HOST
+      else process.env.QUILLTAP_HOST = saved
+    }
+  })
+
   it('answers an /api OPTIONS with the 204 proxy.ts sent', async () => {
     const res = await handleRequest(request('/api/v1/things', { method: 'OPTIONS' }), { pages, router })
     const expected = { status: 204, type: null, body: '' }

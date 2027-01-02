@@ -211,15 +211,22 @@ describe('createDevProxyUpgrade', () => {
     expect(upstreamHosts).toHaveLength(before)
   })
 
-  it('refuses a socket addressed to a host this server does not answer to', async () => {
-    const ws = new WebSocket(`ws://127.0.0.1:${frontPort}/`, { headers: { Host: 'evil.example' } })
-    const status = await new Promise<number | string>((resolve) => {
-      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0))
-      ws.on('open', () => resolve('opened'))
-      ws.on('error', () => resolve('error'))
-    })
-    ws.terminate()
-    expect(status).toBe(403)
+  it.each(['evil.example', '192.168.1.20:3000'])('refuses a socket addressed to a host this server does not answer to: %s', async (host) => {
+    const saved = process.env.QUILLTAP_HOST
+    process.env.QUILLTAP_HOST = '127.0.0.1'
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${frontPort}/`, { headers: { Host: host } })
+      const status = await new Promise<number | string>((resolve) => {
+        ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0))
+        ws.on('open', () => resolve('opened'))
+        ws.on('error', () => resolve('error'))
+      })
+      ws.terminate()
+      expect(status).toBe(403)
+    } finally {
+      if (saved === undefined) delete process.env.QUILLTAP_HOST
+      else process.env.QUILLTAP_HOST = saved
+    }
   })
 
   it('answers 502 when the dev server is not there', async () => {

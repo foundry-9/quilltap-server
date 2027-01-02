@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 229 of 552 rows have landed; the last is S6.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 230 of 552 rows have landed; the last is S5.P35 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -278,7 +278,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S5.P3 | A failure says what failed |  | B |  | #1340 (L091), #1341 (L092) | 2026-12-28 |
 | S5.P4 | Key import goes through the key store |  | B |  | #1350 (L086) | 2026-12-29 |
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
-| S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
+| S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  | D13 | 2027-01-01 |
 | S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
 | S4.P4 | Confirmed text is tried again | S4.P3 | B |  | #1358 (L065) | 2026-12-29 |
 | S4.P5 | Status sets with names | S5.P2 | B |  | #1232 (L076) | 2026-12-28 |
@@ -1156,3 +1156,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S2.P3 landed with no rework. An update of a General, project or group scenario is laid over the file as it is when it is written, through `editDatabaseDocument`, and changes only the fields it names; Set as default, Archive and Restore send only their flag; a new scenario is create-only. The spec's unverified item (two scenarios created at once under one name) was shown by a failing test and filed as #1669. `setDefault` is gone from the store location. A conflict from the door answers 409 with a plain sentence. The scenario editor still sends every field; that and the rest of what it left are in #1671.
 - 2027-01-01 — S11.P4 landed after one rework round. After the row goes, a deleted character leaves its groups, every project roster (`removeFromRosters`) and other characters' partner fields (`characters.removePartnerFromAll`); each step stands alone and a failure is logged. Memory ids are read raw and throwing before the chats go and again after; a failed read, retirement or exclusive-chat delete stops the delete and the character stays. Its reader found that the new stop made Reset Built-in Characters lose a built-in and its id when the second one's memories could not be deleted; the rework lets the reset go on under `keepReferences`. Not flagged W, but two Angular views now read the groups again after a delete. What it left is #1676.
 - 2027-01-01 — S6.P7 landed after one rework round. The realtime topic `all` is sent as the last act of restore, Delete All Data, import and the picture repair, also when the run stopped halfway; a window reads every prefix again on it, and an open Salon reads its chat whole. `themeRegistry` publishes `themes`, and `ThemeService` listens for `themes` and `settings`. L113's server half had landed on 2026-12-30; the window half was shown and fixed here. Its reader found that `help/settings.md` still said a theme does not reach another window; corrected, with a test that holds the sentence. A two-window look is waiting on the owner. What it left is #1677.
+- 2027-01-01 — S5.P35 landed with no rework: the owner's decision D13. With a loopback bind the origin gate accepts an IP address in Host only when it is loopback or when `BASE_URL` or `QUILLTAP_ALLOWED_HOSTS` names it; any other bind, the Docker image's included, goes on accepting every IP address. It has no ledger item and no bug issue. A reverse proxy on the same computer that is opened by a bare IP address now needs that address in `QUILLTAP_ALLOWED_HOSTS`; the 403 names it. What it left is #1678.

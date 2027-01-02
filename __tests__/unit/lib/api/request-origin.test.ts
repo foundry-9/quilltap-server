@@ -10,9 +10,14 @@ import {
   isAllowedHost,
 } from '@/lib/api/request-origin';
 
+const mockDebug = jest.fn();
+jest.mock('@/lib/logger', () => ({
+  logger: { child: () => ({ debug: (...args: unknown[]) => mockDebug(...args) }) },
+}));
+
 const none = { origins: [] as string[], hostPatterns: [] as string[] };
-const api = { requireSameOrigin: true, allowedHosts: [] as string[], allowedOrigins: none };
-const page = { requireSameOrigin: false, allowedHosts: [] as string[], allowedOrigins: none };
+const api = { requireSameOrigin: true, allowedHosts: [] as string[], allowedOrigins: none, loopbackBind: true };
+const page = { requireSameOrigin: false, allowedHosts: [] as string[], allowedOrigins: none, loopbackBind: true };
 
 describe('hostnameOf', () => {
   it('strips ports and keeps IPv6 brackets', () => {
@@ -23,22 +28,40 @@ describe('hostnameOf', () => {
 });
 
 describe('isAllowedHost', () => {
-  it('answers to loopback names and IP literals', () => {
-    for (const host of ['localhost:3000', 'app.localhost', '127.0.0.1:3000', '[::1]:3000', '10.0.0.7:3000']) {
-      expect(isAllowedHost(host, [])).toBe(true);
-    }
+  const LOOPBACK = ['localhost:3000', 'app.localhost', '127.0.0.1:3000', '127.0.0.2', '[::1]:3000', '[::ffff:7f00:1]:3000'];
+  const ELSEWHERE = ['10.0.0.7:3000', '192.168.1.20', '0.0.0.0:3000', '[fe80::1]:3000', '[2001:db8::5]', '[::]:3000'];
+
+  it.each([true, false])('answers to loopback names and addresses (loopback bind: %s)', (loopbackBind) => {
+    for (const host of LOOPBACK) expect([host, isAllowedHost(host, [], loopbackBind)]).toEqual([host, true]);
   });
 
-  it('refuses an unknown host name', () => {
-    expect(isAllowedHost('attacker.example:3000', [])).toBe(false);
-    expect(isAllowedHost('localhost.attacker.example', [])).toBe(false);
+  it('answers to any IP address when the bind is not loopback', () => {
+    for (const host of ELSEWHERE) expect([host, isAllowedHost(host, [], false)]).toEqual([host, true]);
   });
 
-  it('answers to configured names and wildcard subdomains', () => {
-    expect(isAllowedHost('quill.example.com', ['quill.example.com'])).toBe(true);
-    expect(isAllowedHost('a.example.com', ['*.example.com'])).toBe(true);
-    expect(isAllowedHost('example.com', ['*.example.com'])).toBe(false);
-    expect(isAllowedHost('badexample.com', ['*.example.com'])).toBe(false);
+  it('refuses an unlisted IP address that is not loopback when the bind is', () => {
+    for (const host of ELSEWHERE) expect([host, isAllowedHost(host, [], true)]).toEqual([host, false]);
+  });
+
+  it('answers to a listed IP address under a loopback bind, and to no other', () => {
+    const listed = ['192.168.1.20', '[2001:db8::5]'];
+    expect(isAllowedHost('192.168.1.20:3000', listed, true)).toBe(true);
+    expect(isAllowedHost('[2001:DB8::5]:3000', listed, true)).toBe(true);
+    expect(isAllowedHost('192.168.1.21:3000', listed, true)).toBe(false);
+    expect(isAllowedHost('[2001:db8::6]:3000', listed, true)).toBe(false);
+  });
+
+  it.each([true, false])('refuses an unknown host name (loopback bind: %s)', (loopbackBind) => {
+    expect(isAllowedHost('attacker.example:3000', [], loopbackBind)).toBe(false);
+    expect(isAllowedHost('localhost.attacker.example', [], loopbackBind)).toBe(false);
+    expect(isAllowedHost('127.0.0.1.attacker.example', [], loopbackBind)).toBe(false);
+  });
+
+  it.each([true, false])('answers to configured names and wildcard subdomains (loopback bind: %s)', (loopbackBind) => {
+    expect(isAllowedHost('quill.example.com', ['quill.example.com'], loopbackBind)).toBe(true);
+    expect(isAllowedHost('a.example.com', ['*.example.com'], loopbackBind)).toBe(true);
+    expect(isAllowedHost('example.com', ['*.example.com'], loopbackBind)).toBe(false);
+    expect(isAllowedHost('badexample.com', ['*.example.com'], loopbackBind)).toBe(false);
   });
 });
 
@@ -171,6 +194,91 @@ describe('checkRequestOrigin', () => {
       expect(
         checkRequestOrigin({ host: '127.0.0.1:3000', origin: 'http://nas.local:9000', secFetchSite: null }, options).ok,
       ).toBe(true);
+    });
+  });
+
+  describe('the address the server is bound to', () => {
+    const SETTINGS = ['QUILLTAP_HOST', 'HOSTNAME', 'BASE_URL', 'QUILLTAP_ALLOWED_HOSTS'] as const;
+    const saved = new Map<string, string | undefined>();
+
+    beforeEach(() => {
+      for (const name of SETTINGS) {
+        saved.set(name, process.env[name]);
+        delete process.env[name];
+      }
+    });
+
+    afterEach(() => {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    /** As `server/app.ts` and the upgrades ask: nothing but whether the origin half applies. */
+    const ask = (host: string, origin: string | null = null, requireSameOrigin = true) =>
+      checkRequestOrigin({ host, origin, secFetchSite: null }, { requireSameOrigin });
+
+    const refused = {
+      ok: false,
+      reason: 'host not allowed (192.168.1.20); add it to QUILLTAP_ALLOWED_HOSTS',
+    };
+
+    it('refuses an unlisted IP address on the default bind, with and without an Origin, pages included', () => {
+      expect(ask('192.168.1.20:3000')).toEqual(refused);
+      expect(ask('192.168.1.20:3000', 'http://192.168.1.20:3000')).toEqual(refused);
+      expect(ask('192.168.1.20:3000', null, false)).toEqual(refused);
+    });
+
+    it.each([
+      ['QUILLTAP_HOST', '127.0.0.1', false],
+      ['QUILLTAP_HOST', 'localhost', false],
+      ['QUILLTAP_HOST', '::1', false],
+      ['QUILLTAP_HOST', '0.0.0.0', true],
+      ['QUILLTAP_HOST', '192.168.1.20', true],
+      ['HOSTNAME', '127.0.0.1', false],
+      ['HOSTNAME', '0.0.0.0', true],
+      ['HOSTNAME', 'my-machine', false],
+    ] as const)('reads the bind from %s=%s', (name, value, answered) => {
+      process.env[name] = value;
+      expect(ask('192.168.1.20:3000', 'http://192.168.1.20:3000').ok).toBe(answered);
+      expect(ask('localhost:3000', 'http://localhost:3000').ok).toBe(true);
+      expect(ask('rebound.example:3000').ok).toBe(false);
+    });
+
+    it('goes by QUILLTAP_HOST when both are set', () => {
+      process.env.QUILLTAP_HOST = '127.0.0.1';
+      process.env.HOSTNAME = '0.0.0.0';
+      expect(ask('192.168.1.20:3000')).toEqual(refused);
+    });
+
+    it.each([
+      ['QUILLTAP_ALLOWED_HOSTS', 'nas.local, 192.168.1.20', '192.168.1.20:3000'],
+      ['QUILLTAP_ALLOWED_HOSTS', '[2001:DB8::5]', '[2001:db8::5]:3000'],
+      ['BASE_URL', 'http://192.168.1.20:3000', '192.168.1.20:3000'],
+      ['BASE_URL', 'http://[2001:db8::5]:3000/', '[2001:db8::5]:3000'],
+    ])('answers on a loopback bind to an IP address that %s=%s names', (name, value, host) => {
+      process.env[name] = value;
+      expect(ask(host, `http://${host}`)).toEqual({ ok: true });
+      expect(ask('192.168.1.99:3000').ok).toBe(false);
+    });
+
+    it('takes the bind from the caller when it is given', () => {
+      process.env.QUILLTAP_HOST = '0.0.0.0';
+      const input = { host: '192.168.1.20:3000', origin: null, secFetchSite: null };
+      expect(checkRequestOrigin(input, { requireSameOrigin: true, loopbackBind: true })).toEqual(refused);
+      delete process.env.QUILLTAP_HOST;
+      expect(checkRequestOrigin(input, { requireSameOrigin: true, loopbackBind: false })).toEqual({ ok: true });
+    });
+
+    it('names the setting that decided the bind in a debug line when it refuses a Host', () => {
+      mockDebug.mockClear();
+      process.env.HOSTNAME = '127.0.0.1';
+      ask('192.168.1.20:3000');
+      expect(mockDebug).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ host: '192.168.1.20', loopbackBind: true, bindSource: 'HOSTNAME' }),
+      );
     });
   });
 });

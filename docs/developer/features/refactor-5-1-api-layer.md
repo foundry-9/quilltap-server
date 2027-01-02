@@ -862,3 +862,19 @@ The fence asks that a class which keeps a numeric status of its own extends `Dom
 Left: a refusal inside a route whose own catch answers a 500 is still hidden, which the sweeps end (S5.P10 to S5.P19). `createContextFreeHandler` maps nothing until `serveFree` (S5.P9). A refused delete of the last item of a shelf never reaches the mapping: with no item left to write, `projectArrayIntoVaultFolder` only logs the refusal, and the four families' deletes, and a move's delete at the source, answer success while the file stays. `refactor-5-1-ownership-and-deletes.md` has the change that makes them throw.
 
 The window for saving a picture (`save-image-dialog.ts`) read every 409 as "already in this album". A store whose folder is away now answers 409 `CONFLICT` through the mapping, so the window goes by the code `ALREADY_SAVED` and shows the sentence of any other refusal. Its test in `own-dialogs.spec.ts` failed before.
+
+### S5.P35 — 2027-01-01
+
+D13 is built. The case "answers to loopback names and IP literals" held the old rule for `10.0.0.7`; it is split by bind. Nothing was struck.
+
+Landed as planned: with a loopback bind, `isAllowedHost` accepts an IP address in `Host` only when it is loopback or listed. `checkRequestOrigin` reads the bind with `resolveBindAddress` when the caller gives no `loopbackBind`, and no caller changed. A refused `Host` also writes a debug line with the setting that decided the bind.
+
+Departures:
+
+- `isAllowedHost` takes `loopbackBind` as a required argument, so no caller can forget it.
+- `0.0.0.0` and `[::]` are IP addresses that are not loopback, and are refused under a loopback bind too. Some systems let a browser open `http://0.0.0.0:3000` on a loopback listener; that now gets the 403.
+- Cases were added to `app.test.ts` (a page and an API call) and `dev-proxy.test.ts` (the reload socket), besides `upgrade-auth.test.ts`.
+- `API.md` and the checklist of `DEPLOYMENT.md` say the rule too. `api-and-security.md` said that only `server/main.ts` calls `resolveBindAddress`; the instance lock and the Almanack already did.
+
+Limits: `QUILLTAP_HOST` set to a name other than `localhost` counts as not loopback, as `resolveBindAddress` has it, even if the name resolves to loopback, so such a server goes on answering to any IP address. An IPv6 address must be listed as a browser writes it (shortened, in brackets); the 403 names it in that form.
+- Left: #1678.

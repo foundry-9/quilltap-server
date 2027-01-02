@@ -4,28 +4,41 @@
  * Quilltap is single-user and has no login, so the only thing standing between
  * the API and a hostile web page in the operator's own browser is the question
  * "did this request come from Quilltap's own pages?" This module is the one
- * place that question is answered. Both the HTTP gate (`handleRequest` in
- * `server/app.ts`) and the
- * WebSocket upgrade check (`lib/realtime/upgrade-auth.ts`) call it; nothing
- * else should re-derive the rule.
+ * place that question is answered. The HTTP gate (`handleRequest` in
+ * `server/app.ts`), the WebSocket upgrade check (`lib/realtime/upgrade-auth.ts`)
+ * and the development server's reload socket (`server/http/dev-proxy.ts`) call
+ * it; nothing else should re-derive the rule.
  *
  * The rule, in two parts:
  *
- *  1. **The `Host` must be one we answer to.** Loopback names (`localhost`,
- *     `*.localhost`, `127.0.0.1`, `[::1]`), any IP literal, the host of
+ *  1. **The `Host` must be one we answer to.** Loopback names and addresses
+ *     (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`), the host of
  *     `BASE_URL`, and anything listed in `QUILLTAP_ALLOWED_HOSTS`. A page on an
  *     attacker's domain that re-points its DNS at this machine still sends its
  *     own name as `Host`, so refusing unknown names is what defeats DNS
- *     rebinding. IP literals are allowed because rebinding needs a name.
+ *     rebinding. Any other IP address depends on what the server is bound to
+ *     (`resolveBindAddress`, `lib/net/bind-address.ts`). Bound to loopback, a
+ *     request that names another address came through something that forwards
+ *     to it (or is for `0.0.0.0`, which some systems take to loopback), so such
+ *     an address must be named in one of those two settings.
+ *     Bound to anything else, the Docker image included, it answers to every
+ *     IP address: the machine has addresses nobody listed, and rebinding needs
+ *     a name.
  *  2. **A browser request must be same-origin.** When the browser says where a
  *     request came from (`Origin`, `Sec-Fetch-Site`), it must be this origin.
  *     A request carrying neither is a non-browser client (the CLI, the
  *     Electron shell's probes, `curl`), which is not the threat here.
  *
- * Pure and dependency-free so the HTTP gate, the upgrade check and tests share it.
+ * It reads the environment only for what the caller does not pass.
  *
  * @module lib/api/request-origin
  */
+
+import { logger } from '@/lib/logger';
+import { resolveBindAddress } from '@/lib/net/bind-address';
+import { isLoopbackAddress } from '@/lib/net/ip-classifier';
+
+const log = logger.child({ module: 'request-origin' });
 
 /** Environment variable listing extra host names the server answers to. */
 export const ALLOWED_HOSTS_ENV = 'QUILLTAP_ALLOWED_HOSTS';
@@ -56,6 +69,12 @@ export interface RequestOriginOptions {
    * read from the environment (`allowedOriginsFromEnv`).
    */
   allowedOrigins?: AllowedOrigins;
+  /**
+   * Whether the server is bound to loopback, where an IP address in `Host`
+   * that is not loopback must be listed. Defaults to what `QUILLTAP_HOST` and
+   * `HOSTNAME` decide, as `server/main.ts` binds.
+   */
+  loopbackBind?: boolean;
 }
 
 /**
@@ -157,11 +176,20 @@ function matchesPattern(hostname: string, pattern: string): boolean {
   return hostname === pattern;
 }
 
-/** Whether the server should answer a request addressed to this `Host`. */
-export function isAllowedHost(hostHeader: string, allowedHosts: readonly string[]): boolean {
+/**
+ * Whether the server should answer a request addressed to this `Host`.
+ * `loopbackBind` says whether it is bound to loopback, where an IP address
+ * other than loopback has to be listed like a name.
+ */
+export function isAllowedHost(
+  hostHeader: string,
+  allowedHosts: readonly string[],
+  loopbackBind: boolean,
+): boolean {
   const hostname = hostnameOf(hostHeader);
   if (!hostname) return false;
-  if (isLoopbackName(hostname) || isIpLiteral(hostname)) return true;
+  if (isLoopbackName(hostname)) return true;
+  if (isIpLiteral(hostname) && (!loopbackBind || isLoopbackAddress(hostname))) return true;
   return allowedHosts.some((pattern) => matchesPattern(hostname, pattern));
 }
 
@@ -181,7 +209,14 @@ export function checkRequestOrigin(
   const allowedHosts = options.allowedHosts ?? allowedHostsFromEnv();
   const host = input.host?.trim();
   if (!host) return { ok: false, reason: 'missing Host header' };
-  if (!isAllowedHost(host, allowedHosts)) {
+  const bind = resolveBindAddress({ quilltapHost: process.env.QUILLTAP_HOST, hostname: process.env.HOSTNAME });
+  const loopbackBind = options.loopbackBind ?? bind.loopback;
+  if (!isAllowedHost(host, allowedHosts, loopbackBind)) {
+    log.debug('Host is not one the server answers to', {
+      host: hostnameOf(host),
+      loopbackBind,
+      bindSource: options.loopbackBind === undefined ? bind.source : 'caller',
+    });
     return { ok: false, reason: `host not allowed (${hostnameOf(host)}); add it to ${ALLOWED_HOSTS_ENV}` };
   }
 

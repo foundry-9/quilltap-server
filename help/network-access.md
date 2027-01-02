@@ -37,22 +37,25 @@ When Quilltap listens on anything other than this computer, it writes a warning 
 
 **Docker.** Publish the port without the `127.0.0.1:` prefix.
 
-Then, on the other device, go to `http://` followed by your computer's IP address and the port, for example `http://192.168.1.20:3000`. Quilltap accepts a visit by IP address with no further setup.
+Then, on the other device, go to `http://` followed by your computer's IP address and the port, for example `http://192.168.1.20:3000`. Once Quilltap listens on your network in one of these ways, it accepts a visit by IP address with no further setup.
 
 ## Use a name instead of an IP address
 
-Quilltap refuses requests addressed to a host name it does not know. This protects you from a malicious web page that tricks your browser into talking to your Quilltap. These addresses are always accepted:
+Quilltap refuses requests addressed to a host name it does not know. This protects you from a malicious web page that tricks your browser into talking to your Quilltap. These addresses are accepted without any setup:
 
 - `localhost` and names ending in `.localhost`
-- Any IP address
+- This computer's own local addresses, `127.0.0.1` and `[::1]`
+- Any other IP address, but only when Quilltap listens on your network (`--host 0.0.0.0`, **Open to the network**, or Docker)
 
-To use any other name, such as `nas.local` or a domain served by a reverse proxy, list it in the `QUILLTAP_ALLOWED_HOSTS` environment variable, separated by commas:
+When Quilltap listens only on this computer, which is the default outside Docker, it refuses any other IP address unless you list it. You will usually meet this only if another program on the same computer, such as a reverse proxy, passes visits on to Quilltap. It also applies to `http://0.0.0.0:3000`: open `http://localhost:3000` instead.
+
+To use any other name, such as `nas.local` or a domain served by a reverse proxy, list it in the `QUILLTAP_ALLOWED_HOSTS` environment variable, separated by commas. The list can hold IP addresses too; write an IPv6 address in square brackets:
 
 ```
-QUILLTAP_ALLOWED_HOSTS=nas.local,quill.example.com
+QUILLTAP_ALLOWED_HOSTS=nas.local,quill.example.com,192.168.1.20
 ```
 
-`*.example.com` accepts every subdomain. The host name in `BASE_URL`, if you set it, is accepted automatically. For requests from a browser page, `BASE_URL` must match the page's address exactly, including `http` or `https` and the port. A name in `QUILLTAP_ALLOWED_HOSTS` is accepted on any port. Restart Quilltap after changing environment variables.
+`*.example.com` accepts every subdomain. The host name or IP address in `BASE_URL`, if you set it, is accepted automatically. For requests from a browser page, `BASE_URL` must match the page's address exactly, including `http` or `https` and the port. A name or address in `QUILLTAP_ALLOWED_HOSTS` is accepted on any port. Restart Quilltap after changing environment variables.
 
 ## Requests from other web sites
 
@@ -65,7 +68,7 @@ Never forward a port from your router straight to Quilltap, and do not publish i
 If you need access from outside your home:
 
 - Put it behind a VPN you control, or
-- Put it behind a reverse proxy or single-sign-on gate that asks for credentials, and set `BASE_URL` to the public address.
+- Put it behind a reverse proxy or single-sign-on gate that asks for credentials, and set `BASE_URL` to the public address. If the proxy runs on the same computer as Quilltap and you open it by a bare IP address, such as `http://192.168.1.20`, Quilltap refuses the visit when the proxy passes that address on. Set `BASE_URL` to it, or add the IP address to `QUILLTAP_ALLOWED_HOSTS`.
 
 HTTPS keeps the conversation private on the way, but it does not check who is connecting.
 
@@ -74,7 +77,7 @@ HTTPS keeps the conversation private on the way, but it does not check who is co
 **Quilltap says "port 3000 on 127.0.0.1 is already in use" and stops.** Two programs cannot listen on the same port. Quilltap may already be running: open `http://localhost:3000` to see. If something else uses the port, stop it, or start Quilltap on another port, for example `quilltap start --port 3005`. To run two instances at once, give each its own port. Quilltap checks the port before it opens your data, so nothing is lost.
 
 **Another device gets "Forbidden" or a blank error.**
-The address it used is probably a name Quilltap does not know. Use the IP address, or add the name to `QUILLTAP_ALLOWED_HOSTS` and restart.
+The address it used is probably one Quilltap does not know. The message names it: "host not allowed", then the name or IP address. Add that to `QUILLTAP_ALLOWED_HOSTS` and restart. If it is a name and Quilltap listens on your network, you can use the computer's IP address instead. If it is an IP address, Quilltap is listening only on this computer and a reverse proxy or other program is passing visits on to it.
 
 **The other device cannot connect at all.**
 Check that Quilltap was started with `--host 0.0.0.0` (or **Open to the network** ticked), that both devices are on the same network, and that your firewall allows the port. In Docker, check the `-p` mapping.
