@@ -105,6 +105,8 @@ What happens to the record when you withdraw:
 - If some characters already received it, the record stays, and the characters who have not yet received it are removed from the note.
 - A standing note that has been delivered even once keeps its record.
 
+If you imported a copy of the chat, the original and the copy each have their own note. Withdrawing it in one leaves the other as it is.
+
 If you send two informs to the same character before they speak, they get both, in the order you wrote them, separated by a horizontal rule.
 
 ## Edge cases

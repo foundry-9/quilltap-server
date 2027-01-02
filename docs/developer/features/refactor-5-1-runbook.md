@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 231 of 552 rows have landed; the last is S6.P5 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 232 of 552 rows have landed; the last is S14.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -304,7 +304,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S14.P5 | An imported room waits to be started |  | B W |  | L271 (#1635) | 2027-01-01 |
 | S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
-| S14.P10 | A copied inform can be withdrawn |  | B |  | L278 | |
+| S14.P10 | A copied inform can be withdrawn |  | B |  | L278 (#1681) | 2027-01-01 |
 | S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
 | S13.P2 | A digest is found by one scan |  | B |  | #1432 (L258) | 2026-12-29 |
 | S13.P11 | memories?messageId= is retired |  | B |  | L262 (#1513) | 2026-12-31 |
@@ -1159,3 +1159,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S6.P7 landed after one rework round. The realtime topic `all` is sent as the last act of restore, Delete All Data, import and the picture repair, also when the run stopped halfway; a window reads every prefix again on it, and an open Salon reads its chat whole. `themeRegistry` publishes `themes`, and `ThemeService` listens for `themes` and `settings`. L113's server half had landed on 2026-12-30; the window half was shown and fixed here. Its reader found that `help/settings.md` still said a theme does not reach another window; corrected, with a test that holds the sentence. A two-window look is waiting on the owner. What it left is #1677.
 - 2027-01-01 — S5.P35 landed with no rework: the owner's decision D13. With a loopback bind the origin gate accepts an IP address in Host only when it is loopback or when `BASE_URL` or `QUILLTAP_ALLOWED_HOSTS` names it; any other bind, the Docker image's included, goes on accepting every IP address. It has no ledger item and no bug issue. A reverse proxy on the same computer that is opened by a bare IP address now needs that address in `QUILLTAP_ALLOWED_HOSTS`; the 403 names it. What it left is #1678.
 - 2027-01-01 — S6.P5 landed after one rework round. `seatIdentityStack` builds a seat's identity stack from what is stored now; `buildTurnSystemPrompt` and the in-scene restatement use it, and no turn reads the copy kept on the chat (a fence holds that). L101 was struck: its test passed on `main`, because an earlier row already drops every stored stack when an operator seat arrives. Beyond the entry: the blocks after the stack no longer name the voice chosen for the turn, so switching who the operator speaks as leaves the first system block byte-identical. Its reader found the help pages and the changelog promised the edit "in every chat", which is false for a Courier seat in delta mode; the pages now name the exception, and a test holds it. The live look is waiting on the owner. What it left is #1680.
+- 2027-01-01 — S14.P10 landed with no rework. An import as duplicates gives a chat's Inform rows one new batch id of their own (`remapChatInform`), an overwrite keeps its own, and the two repository reads and `handleCancelInform` are scoped by chat, so each of two chats that hold one batch id withdraws only its own rows. An older fault beside it, a failed delete answered as a withdrawal, is item 1 of #1683.

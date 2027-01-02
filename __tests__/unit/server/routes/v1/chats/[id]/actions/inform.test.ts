@@ -276,7 +276,7 @@ describe('chats [id] inform actions', () => {
       const body = await res.json()
 
       expect(res.status).toBe(201)
-      expect(ctx.repos.chatInforms.clearRecordMessage).toHaveBeenCalledWith(BATCH_ID)
+      expect(ctx.repos.chatInforms.clearRecordMessage).toHaveBeenCalledWith(CHAT_ID, BATCH_ID)
       expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
       expect(body.message).toBeNull()
       expect(body.batchId).toBe(BATCH_ID)
@@ -436,15 +436,47 @@ describe('chats [id] inform actions', () => {
       expect(ctx.repos.chatInforms.deletePendingByBatch).not.toHaveBeenCalled()
     })
 
-    it('400s on a batch belonging to another conversation', async () => {
-      ctx.repos.chatInforms.findByBatchId.mockResolvedValue([
-        makeRow({ chatId: 'someone-elses-chat' }),
-      ])
+    describe('with two chats holding one batch id', () => {
+      const COPY_ID = '3f1c9f4a-1111-4a2b-9c3d-000000000002'
+      const COPY_RECORD_ID = '3f1c9f4a-1111-4a2b-9c3d-000000000010'
+      let stored: ReturnType<typeof makeRow>[]
 
-      const res = await handleCancelInform(makeRequest({ batchId: BATCH_ID }), CHAT_ID, ctx)
+      beforeEach(() => {
+        stored = [
+          makeRow({ id: 'row-0' }),
+          makeRow({ id: 'row-1', participantId: BOB }),
+          makeRow({ id: 'copy-0', chatId: COPY_ID, recordMessageId: COPY_RECORD_ID }),
+        ]
+        const inBatch = (chatId: string, batchId: string) => (row: ReturnType<typeof makeRow>) =>
+          row.chatId === chatId && row.batchId === batchId
+        ctx.repos.chatInforms.findByBatchId.mockImplementation(async (chatId: string, batchId: string) =>
+          stored.filter(inBatch(chatId, batchId)))
+        ctx.repos.chatInforms.deletePendingByBatch.mockImplementation(async (chatId: string, batchId: string) => {
+          const before = stored.length
+          stored = stored.filter((row) => !inBatch(chatId, batchId)(row))
+          return before - stored.length
+        })
+      })
 
-      expect(res.status).toBe(400)
-      expect(ctx.repos.chatInforms.deletePendingByBatch).not.toHaveBeenCalled()
+      it.each([
+        ['the original', CHAT_ID, 2, RECORD_ID, ['copy-0']],
+        ['the copy', COPY_ID, 1, COPY_RECORD_ID, ['row-0', 'row-1']],
+      ])('withdraws the rows of %s and leaves the other', async (_which, chatId, removed, recordId, left) => {
+        const res = await handleCancelInform(makeRequest({ batchId: BATCH_ID }), chatId, ctx)
+
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ success: true, removed, recordDeleted: true })
+        expect(ctx.repos.chats.deleteMessagesByIds).toHaveBeenCalledWith(chatId, [recordId])
+        expect(stored.map((row) => row.id)).toEqual(left)
+      })
+
+      it('404s in a chat that has no row of the batch, and touches neither', async () => {
+        const res = await handleCancelInform(makeRequest({ batchId: BATCH_ID }), 'a-third-chat', ctx)
+
+        expect(res.status).toBe(404)
+        expect(stored).toHaveLength(3)
+        expect(ctx.repos.chatInforms.deletePendingByBatch).not.toHaveBeenCalled()
+      })
     })
   })
 })

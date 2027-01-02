@@ -419,7 +419,7 @@ export const ID_FIELD_EXEMPTIONS: ReadonlyArray<{ entity: IdEntity; path: string
   { entity: 'imageProfile', path: 'apiKeyId', reason: 'keys never travel' },
   { entity: 'embeddingProfile', path: 'apiKeyId', reason: 'keys never travel' },
   { entity: 'disguiseTimeline', path: 'snapshot.disguiseId', reason: 'a disguise id (frontmatter `id:`); travels verbatim with the disguise file' },
-  { entity: 'chatInform', path: 'batchId', reason: 'a group key, not a row reference (restore reissues it consistently)' },
+  { entity: 'chatInform', path: 'batchId', reason: 'a group key, not a row reference (restore reissues it consistently; import does too, for a chat that got new message ids: remapChatInform)' },
   { entity: 'llmLog', path: 'autonomousRunId', reason: 'an opaque run token, not a row reference' },
   { entity: 'llmLog', path: 'storytellerRoundId', reason: 'an opaque round token, not a row reference' },
   { entity: 'docMountFileLink', path: 'linkGroupId', reason: 'a hard-link group key, not a row reference (restore reissues it consistently)' },

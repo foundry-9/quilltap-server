@@ -172,7 +172,7 @@ async function keepInformsWithoutRecord(
 ): Promise<void> {
   logger.warn('[Chats v1] Inform record could not be posted — continuing', { chatId, batchId });
   try {
-    await repos.chatInforms.clearRecordMessage(batchId);
+    await repos.chatInforms.clearRecordMessage(chatId, batchId);
   } catch (error) {
     logger.warn('[Chats v1] Informs still name a record that was not posted', {
       chatId,
@@ -251,12 +251,11 @@ async function withdrawBatch(
   batchId: string,
   repos: RequestContext['repos'],
 ): Promise<ApiResponse> {
-  const rows = await repos.chatInforms.findByBatchId(batchId);
+  // This chat's rows only: a copy of the chat may hold the same batch id.
+  const rows = await repos.chatInforms.findByBatchId(chatId, batchId);
   if (rows.length === 0) {
+    logger.debug('[Chats v1] No such inform batch in this chat', { chatId, batchId });
     return notFound('Inform batch');
-  }
-  if (rows.some((row) => row.chatId !== chatId)) {
-    return badRequest('That inform belongs to another conversation.');
   }
 
   // On a standing row `consumedAt` stamps its first delivery, so this reads
@@ -265,7 +264,7 @@ async function withdrawBatch(
   const permanent = rows.some((row) => row.permanent);
   const recordMessageId = rows.find((row) => row.recordMessageId)?.recordMessageId ?? null;
 
-  const removed = await repos.chatInforms.deletePendingByBatch(batchId);
+  const removed = await repos.chatInforms.deletePendingByBatch(chatId, batchId);
 
   let recordDeleted = false;
   if (!anyConsumed && recordMessageId) {

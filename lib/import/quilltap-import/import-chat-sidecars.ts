@@ -203,8 +203,8 @@ async function writeInforms(scope: ChatSidecarScope): Promise<number> {
   const { idMaps, repos, warnings } = scope;
   /** Source inform id → the id it was created under here. */
   const informIds = new Map<string, string>();
-  /** Per destination chat: the seats and the message ids it actually has. */
-  const knownByChatId = new Map<string, { participantIds: Set<string>; messageIds: Set<string> }>();
+  /** Per destination chat: the seats and the message ids it actually has, and its new batch ids. */
+  const knownByChatId = new Map<string, Parameters<typeof remapChatInform>[2]>();
 
   const knownFor = async (chatId: string) => {
     const cached = knownByChatId.get(chatId);
@@ -224,7 +224,7 @@ async function writeInforms(scope: ChatSidecarScope): Promise<number> {
       if (scope.replacing) throw error;
       moduleLogger.warn('Failed to read chat while importing informs', { chatId, error: getErrorMessage(error) });
     }
-    const known = { participantIds, messageIds };
+    const known = { participantIds, messageIds, newBatchIds: new Map<string, string>() };
     knownByChatId.set(chatId, known);
     return known;
   };
@@ -261,7 +261,11 @@ async function writeInforms(scope: ChatSidecarScope): Promise<number> {
       dropRow(scope, 'inform', error);
     }
   }
-  moduleLogger.debug('Imported chat informs', { imported: informIds.size, dropped });
+  moduleLogger.debug('Imported chat informs', {
+    imported: informIds.size,
+    dropped,
+    newBatchIds: [...knownByChatId.values()].reduce((sum, known) => sum + known.newBatchIds.size, 0),
+  });
 
   await reconcileCourierDeliveries(
     scope.chats, idMaps, informIds, repos, warnings, scope.replacing ? isFailedWrite : undefined

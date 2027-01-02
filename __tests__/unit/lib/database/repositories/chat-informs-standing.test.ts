@@ -101,7 +101,7 @@ describe('ChatInformsRepository — standing informs', () => {
       row({ id: 'standing-undelivered', batchId: 'batch-standing', permanent: true }),
     ])
 
-    const removed = await repo.deletePendingByBatch('batch-standing')
+    const removed = await repo.deletePendingByBatch(CHAT, 'batch-standing')
 
     expect(removed).toBe(2)
     expect(deleted).toEqual(['standing-delivered', 'standing-undelivered'])
@@ -110,7 +110,7 @@ describe('ChatInformsRepository — standing informs', () => {
   it('still keeps a consumed one-shot row when its batch is cancelled', async () => {
     const { repo, deleted } = repoWith([oneShotSpent, oneShotOld])
 
-    await repo.deletePendingByBatch('batch-x')
+    await repo.deletePendingByBatch(CHAT, 'batch-x')
 
     expect(deleted).toEqual(['oneshot-old'])
   })

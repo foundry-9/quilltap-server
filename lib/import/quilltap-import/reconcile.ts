@@ -7,6 +7,7 @@
  * @module import/quilltap-import/reconcile
  */
 
+import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -85,6 +86,11 @@ export type ChatInformRemapResult =
  *   was created under a fresh id and its messages reminted (bug 228) — and a
  *   message import that warned and continued leaves a hole either way.
  *
+ * `batchId` is no reference: it holds the rows of one post together. A chat
+ * that got new message ids is a copy, so its batches get new ids too, and a
+ * withdrawal in one chat never names the other's. `known.newBatchIds` is that
+ * chat's map, filled here.
+ *
  * A row whose seat or whose Host record is missing is **dropped**: an inform
  * aimed at nobody would sit pending forever, and a record pointer into empty
  * space is a transcript lie. A missing `consumedByMessageId` only costs the
@@ -93,7 +99,12 @@ export type ChatInformRemapResult =
 export function remapChatInform(
   inform: ChatInform,
   idMaps: IdMappingState,
-  known: { participantIds: ReadonlySet<string>; messageIds: ReadonlySet<string> }
+  known: {
+    participantIds: ReadonlySet<string>;
+    messageIds: ReadonlySet<string>;
+    /** Batch id in the file → batch id here, for this one chat. */
+    newBatchIds: Map<string, string>;
+  }
 ): ChatInformRemapResult {
   const chatId = idMaps.chats.get(inform.chatId) ?? inform.chatId;
 
@@ -130,7 +141,9 @@ export function remapChatInform(
     consumedByMessageIdCleared,
     data: {
       chatId,
-      batchId: inform.batchId,
+      batchId: idMaps.messages.has(inform.chatId)
+        ? newBatchId(inform.batchId, known.newBatchIds)
+        : inform.batchId,
       participantId: inform.participantId,
       contentMarkdown: inform.contentMarkdown,
       recordMessageId,
@@ -140,6 +153,16 @@ export function remapChatInform(
       consumedByMessageId: consumedByMessageIdCleared ? null : consumedByMessageId,
     },
   };
+}
+
+/** One new id for each batch id. What is no id stays as it is, for the schema to refuse. */
+function newBatchId(batchId: string, newBatchIds: Map<string, string>): string {
+  if (typeof batchId !== 'string' || batchId === '') return batchId;
+  const known = newBatchIds.get(batchId);
+  if (known) return known;
+  const fresh = randomUUID();
+  newBatchIds.set(batchId, fresh);
+  return fresh;
 }
 
 type CourierDelivery = NonNullable<MessageEvent['pendingExternalDelivery']>;

@@ -11,6 +11,9 @@
  * withdraws it. `consumedAt` / `consumedByMessageId` on such a row record only
  * its first delivery. `isInformInForce` is the one definition of "still owed".
  *
+ * A batch is named by its chat and its `batchId` together, never by the id
+ * alone: imports made before 5.1 gave a copied chat the original's batch ids.
+ *
  * One row per (batch × target). Because the body is duplicated per target,
  * consumption is a single-row write — there is no shared array for a buffered
  * job-child write to clobber when two seats consume in the same batch.
@@ -163,12 +166,12 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
     );
   }
 
-  /** Every row of one batch, consumed included. */
-  async findByBatchId(batchId: string): Promise<ChatInform[]> {
+  /** Every row of one batch of a chat, consumed included. */
+  async findByBatchId(chatId: string, batchId: string): Promise<ChatInform[]> {
     return this.safeQuery(
-      async () => this.findByFilter({ batchId } as TypedQueryFilter<ChatInform>),
+      async () => this.findByFilter({ chatId, batchId } as TypedQueryFilter<ChatInform>),
       'Error finding informs by batch ID',
-      { batchId },
+      { chatId, batchId },
       []
     );
   }
@@ -232,10 +235,11 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
    * The batch's record could not be posted: its rows name no message, rather
    * than one that is not there. Returns how many rows were changed.
    */
-  async clearRecordMessage(batchId: string): Promise<number> {
-    const count = await this.updateMany({ batchId } as TypedQueryFilter<ChatInform>, { recordMessageId: null });
+  async clearRecordMessage(chatId: string, batchId: string): Promise<number> {
+    const count = await this.updateMany({ chatId, batchId } as TypedQueryFilter<ChatInform>, { recordMessageId: null });
     logger.debug('Inform batch left without a record message', {
       collection: 'chat_informs',
+      chatId,
       batchId,
       count,
     });
@@ -283,10 +287,10 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
    * ends). A seat that already consumed a one-shot passage keeps its row, so a
    * later swipe of that turn still re-applies it.
    */
-  async deletePendingByBatch(batchId: string): Promise<number> {
+  async deletePendingByBatch(chatId: string, batchId: string): Promise<number> {
     return this.safeQuery(
       async () => {
-        const rows = await this.findByBatchId(batchId);
+        const rows = await this.findByBatchId(chatId, batchId);
         let count = 0;
         for (const row of rows) {
           if (!isInformInForce(row)) continue;
@@ -294,13 +298,14 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
         }
         logger.debug('Pending informs deleted by batch', {
           collection: 'chat_informs',
+          chatId,
           batchId,
           count,
         });
         return count;
       },
       'Error deleting pending informs by batch',
-      { batchId },
+      { chatId, batchId },
       0
     );
   }

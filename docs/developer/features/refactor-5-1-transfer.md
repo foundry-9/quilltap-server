@@ -98,7 +98,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
 | L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
-| L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
+| L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 (#1681) |
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 (#1530) |
 | L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
 | L281 (#1306) | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
@@ -1101,3 +1101,13 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - **Departure, declared by the commit: an allowance in `room-busy-chokepoint.test.ts`** for the new file, which compares `runState` with `'running'`. The fence's door asks the database about a room that is here; this function reads a row from a file that has no turn yet, so the allowance is right. The brief had missed the fence.
 - Left: #1636.
 
+**S14.P10, 2027-01-01. A copied inform can be withdrawn.** Closes L278. On a real instance, after a Duplicate import, the withdrawal was refused in the copy and in the original ("That inform belongs to another conversation."). Nothing was struck.
+
+- `remapChatInform` gives the informs of a chat that got new message ids new batch ids, one for each batch of each chat. A chat that kept its ids (an overwrite, a wake) keeps them. Two chats of one file that share a batch id, as a pair from an older import does, are parted.
+- `findByBatchId` and `deletePendingByBatch` take the chat id first, as the other finders of that repository do. So pairs made by earlier imports can be withdrawn, each by itself.
+- Tests: the cases §6 names, and `__tests__/integration/lib/import/inform-copy-withdrawn.integration.test.ts`, which exports, imports and withdraws on a real database.
+- **Departure: `clearRecordMessage` takes the chat id too.** S3.P2 added it after this spec was written, and it is the third method that named a batch by its id alone. Its one caller passes a batch id made a moment before, so nothing was wrong yet.
+- **Departure: a batch of another chat is now a 404, where it was a 400.** The read asks for this chat's rows only, so it cannot tell the two apart. `API.md` says so.
+- Backup needed no change: a Replace keeps batch ids, and Import as New Data already gave new ones, one map for the whole file. A pair that shared an id before it shares one after it, which no longer matters.
+- Left: `deletePendingByBatch` still writes row by row (S3.P15), and with `findByBatchId` still answers empty when the database fails (the strict reads of S1).
+- Left: #1683.

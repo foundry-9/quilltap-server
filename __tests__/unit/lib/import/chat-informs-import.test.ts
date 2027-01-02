@@ -16,6 +16,8 @@
  *     space is a lie)
  *   - a missing `consumedByMessageId` only nulls that field: the row is still
  *     a real historical inform, it simply loses its swipe anchor
+ *   - a chat that got new message ids gets new batch ids; one that kept its
+ *     ids keeps them
  */
 
 import { createMockExportManifest, generateId } from '../fixtures/test-factories'
@@ -44,7 +46,9 @@ jest.mock('@/lib/logger', () => ({
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remapChatInform, remapDeliveryInforms } from '@/lib/import/quilltap-import/reconcile'
+import { writeChatSidecars } from '@/lib/import/quilltap-import/import-chat-sidecars'
 import { getRepositories } from '@/lib/repositories/factory'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 import { insertTranscriptOver } from '../../../helpers/insert-transcript'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 
@@ -375,6 +379,7 @@ describe('remapChatInform', () => {
   const known = {
     participantIds: new Set([ALICE]),
     messageIds: new Set([RECORD_MESSAGE_ID, ASSISTANT_MESSAGE_ID]),
+    newBatchIds: new Map<string, string>(),
   }
 
   it('rewrites the chat id and leaves a null record pointer alone', () => {
@@ -413,6 +418,71 @@ describe('remapChatInform', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.reason).toContain(BOB)
+  })
+})
+
+describe('the batch ids of imported informs', () => {
+  const OTHER_CHAT_ID = 'another-chat-in-the-file'
+
+  /** Write the informs of chats that are in already; `copies` got new ids, chat and messages. */
+  async function batchIdsWritten(rows: Array<Record<string, unknown>>, copies: string[]) {
+    const repos = fakeRepositories({
+      chats: {
+        findById: jest.fn(async (id: string) => ({ id, participants: [{ id: ALICE }, { id: BOB }] }) as never),
+        getMessages: jest.fn(async () => []),
+      },
+      chatInforms: { create: jest.fn(async (data: object) => ({ ...data, id: generateId() }) as never) },
+    })
+    const chatIds = [...new Set(rows.map((row) => row.chatId as string))]
+    await writeChatSidecars({
+      data: { chatInforms: rows } as never,
+      chats: chatIds.map((id) => ({ id, messages: [] })) as never,
+      idMaps: {
+        chats: new Map(chatIds.map((id) => [id, copies.includes(id) ? `copy-of-${id}` : id])),
+        messages: new Map(copies.map((id) => [id, new Map()])),
+      } as never,
+      repos: repos.container,
+      warnings: [],
+      replacing: false,
+    }, ['chatInforms'])
+    return repos.mocks.chatInforms.create.mock.calls.map(([data]) => data.batchId)
+  }
+  const pending = (overrides: Record<string, unknown>) => inform({ recordMessageId: null, ...overrides })
+
+  it('gives the rows of a duplicate one new batch id for each batch', async () => {
+    const [alice, other, bob] = await batchIdsWritten([
+      pending({ participantId: ALICE }),
+      pending({ participantId: ALICE, batchId: 'batch-2' }),
+      pending({ participantId: BOB }),
+    ], [OLD_CHAT_ID])
+
+    expect(alice).toBe(bob)
+    expect(other).not.toBe(alice)
+    expect(['batch-1', 'batch-2']).not.toContain(alice)
+    expect(['batch-1', 'batch-2']).not.toContain(other)
+  })
+
+  it('keeps the batch id of an overwritten chat', async () => {
+    expect(await batchIdsWritten([
+      pending({ participantId: ALICE }),
+      pending({ participantId: BOB }),
+    ], [])).toEqual(['batch-1', 'batch-1'])
+  })
+
+  it('parts two chats of one file that hold the same batch id', async () => {
+    const [first, second] = await batchIdsWritten([
+      pending({}),
+      pending({ chatId: OTHER_CHAT_ID }),
+    ], [OLD_CHAT_ID, OTHER_CHAT_ID])
+
+    expect(first).not.toBe(second)
+  })
+
+  it('leaves a damaged batch id for the schema to refuse', async () => {
+    expect(await batchIdsWritten([
+      pending({ batchId: undefined }),
+      pending({ batchId: 7 }),
+    ], [OLD_CHAT_ID])).toEqual([undefined, 7])
   })
 })
 

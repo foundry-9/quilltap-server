@@ -1134,6 +1134,9 @@ One row per (batch x target) — every row a single post produced shares a
 then a single-row write, with no read-modify-write of a shared array that a
 buffered job-child write could clobber.
 
+- A batch is named by `chatId` and `batchId` together. An import that gives a
+  chat new message ids gives its batches new ids too, but copies imported before
+  5.1 hold the same batch ids as their originals.
 - `participantId` is a **chat participant id**, never a character id — the same
   rule `chat_messages.targetParticipantIds` follows.
 - `recordMessageId` links every row of a batch to the Host record message that
