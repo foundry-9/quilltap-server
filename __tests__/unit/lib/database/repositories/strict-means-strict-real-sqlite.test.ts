@@ -84,6 +84,7 @@ type RepositoryRead = [repo: string, method: string, args: unknown[], empty: unk
 /** The repositories whose reads throw under their plain names (S1.P16), with what each read answers when it finds nothing. */
 const THROWING_READS: RepositoryRead[] = [
   ['docMountLinkMeta', 'findLinkIdsFiledFor', [[ID]], []],
+  ['docMountLinkMeta', 'findFilingTimes', [ID], new Map()],
   ['docMountBlobs', 'findById', [ID], null],
   ['docMountBlobs', 'findByFileId', [ID], null],
   ['docMountBlobs', 'readData', [ID], null],
@@ -323,7 +324,7 @@ describe('a read inside withStrictRepositoryFailures', () => {
       Object.getOwnPropertyNames(Object.getPrototypeOf(repos[key]))
         .filter((name) => /^(find|list|read)/.test(name) && !name.endsWith('OrThrow'))
         // They have no fallback to suspend: they throw in or out of the scope.
-        .filter((name) => name !== 'findAllWithLiveLink' && name !== 'findLinkIdsFiledFor' && !name.startsWith('readEvery'))
+        .filter((name) => name !== 'findAllWithLiveLink' && name !== 'findLinkIdsFiledFor' && name !== 'findFilingTimes' && !name.startsWith('readEvery'))
         .filter((name) => !SCOPED_READS.some(([repo, method]) => repo === key && method === name))
         .map((name) => `${key}.${name}`));
     expect(missing).toEqual([]);

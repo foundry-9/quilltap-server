@@ -100,6 +100,56 @@ export interface CachedAvatar extends StoredFileRecord {
 }
 
 /**
+ * The rolls of a key that one character's chat may be given again, newest
+ * first: several may hold one key (other painters' takes, a forced repaint),
+ * and the newest is the one that won it.
+ */
+function reusableRolls(
+  holders: readonly DocMountLinkMeta[],
+  characterId: string,
+  { allowUncensored }: { allowUncensored: boolean },
+): DocMountLinkMeta[] {
+  return [...holders]
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .filter((meta) => {
+      // The key is the prompt, and two characters can share a name and a
+      // description. Never hand one character another's face.
+      if (!meta.tags?.includes(characterId)) return false;
+      if (allowUncensored || !isUncensoredGeneration(meta.generationModeration)) return true;
+      logger.debug('[AvatarCache] Skipping an uncensored portrait for a chat that may not use one', {
+        context: 'wardrobe.avatar-cache',
+        characterId,
+        linkId: meta.linkId,
+        generationModeration: meta.generationModeration,
+      });
+      return false;
+    });
+}
+
+/**
+ * Whether {@link lookupCachedAvatar} can hand this roll to a chat: it is the
+ * newest of its configuration for a character it is tagged with, or the newest
+ * that a chat without the uncensored desk may have. The stale-chat sweep asks
+ * before it deletes one. Null when it cannot be told, because the roll records
+ * no configuration or no character.
+ *
+ * @throws when the rolls cannot be read, inside `withStrictRepositoryFailures`
+ */
+export async function isReusableAvatar(
+  repos: Pick<StoredFileRecordRepos, 'docMountLinkMeta'>,
+  roll: Pick<DocMountLinkMeta, 'linkId' | 'generationKey' | 'tags'>,
+): Promise<boolean | null> {
+  if (!roll.generationKey || roll.tags.length === 0) return null;
+  const holders = await repos.docMountLinkMeta.findByGenerationKey(roll.generationKey);
+  const isReusable = roll.tags.some((tag) => [true, false].some((allowUncensored) =>
+    reusableRolls(holders, tag, { allowUncensored })[0]?.linkId === roll.linkId));
+  logger.debug('[AvatarCache] Asked whether a roll can be used again', {
+    context: 'wardrobe.avatar-cache', linkId: roll.linkId, holders: holders.length, isReusable,
+  });
+  return isReusable;
+}
+
+/**
  * Look up a cached avatar for a configuration.
  *
  * Reads the link meta (`doc_mount_link_meta`): the live links whose meta
@@ -141,30 +191,7 @@ export async function lookupCachedAvatar(
     return null;
   }
 
-  // Newest first — several rolls may hold one key (other painters' takes, a
-  // forced repaint), and the newest holder is the one that won it.
-  const ordered = [...holders].sort((a, b) =>
-    String(b.createdAt).localeCompare(String(a.createdAt)),
-  );
-
-  const candidates: DocMountLinkMeta[] = [];
-  for (const meta of ordered) {
-    // The key is the prompt, and two characters can share a name and a
-    // description. Never hand one character another's face.
-    if (!meta.tags?.includes(characterId)) {
-      continue;
-    }
-    if (!options.allowUncensored && isUncensoredGeneration(meta.generationModeration)) {
-      logger.debug('[AvatarCache] Skipping an uncensored portrait for a chat that may not use one', {
-        context: 'wardrobe.avatar-cache',
-        characterId,
-        linkId: meta.linkId,
-        generationModeration: meta.generationModeration,
-      });
-      continue;
-    }
-    candidates.push(meta);
-  }
+  const candidates = reusableRolls(holders, characterId, options);
 
   if (candidates.length > 0) {
     let records: StoredFileRecord[];
@@ -193,7 +220,7 @@ export async function lookupCachedAvatar(
         context: 'wardrobe.avatar-cache',
         characterId,
         linkId: meta.linkId,
-        holders: ordered.length,
+        holders: holders.length,
       });
       return { linkId: meta.linkId, link, meta };
     }
@@ -202,7 +229,7 @@ export async function lookupCachedAvatar(
   logger.debug('[AvatarCache] Miss', {
     context: 'wardrobe.avatar-cache',
     characterId,
-    holders: ordered.length,
+    holders: holders.length,
   });
   return null;
 }

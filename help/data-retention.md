@@ -29,11 +29,29 @@ Once a chat passes the threshold, the nightly sweep clears:
 
 - **Regenerable caches**: the compression cache, pre-rendered message text, and the precompiled character introductions Quilltap builds for each chat. Nothing you can read is lost, and whatever a later reply needs is made again automatically.
 - **Model scratch work** on old messages: the raw provider replies, the thinking or reasoning traces, and memory-extraction debug logs. The messages themselves are untouched.
-- **Superseded generated images**: old story backgrounds and outfit avatars the chat no longer uses. The current ones always stay, and so does anything you saved to a gallery or made a character's avatar. A picture also stays while Quilltap cannot tell whether a gallery holds it, for example because a document store's folder is on a drive that is not connected.
+- **Superseded pictures**: old story backgrounds and old portraits that Quilltap drew for the chat and that nothing shows any more.
+
+## Which pictures are cleared
+
+Only two kinds of picture are ever cleared from an idle chat: story backgrounds, and the portraits Quilltap draws of a character in an outfit. Even then, a picture stays when any of these is true:
+
+- The chat shows it now.
+- It is in a photo album, or somebody has filed it in another folder of a character's document store.
+- A character uses it as their portrait, or as their avatar in any chat.
+- It is a portrait, and older messages in any chat are drawn with it.
+- It is the newest portrait of that character in that outfit. Quilltap uses it again when the character next wears the outfit.
+- It is an older portrait for which Quilltap did not record the outfit.
+- A message in another chat has it attached, another chat uses it as its background or as a portrait, or it was also filed for another chat.
+- It is a project's background or your profile picture.
+- It is less than a day old.
+
+An old background or portrait goes even if a message in the same idle chat announced it. That message then shows a placeholder instead of the picture. To keep a picture, save it to a photo album.
+
+When Quilltap cannot read what still uses a picture, it keeps the picture and tries again the next day. A picture also stays while Quilltap cannot tell whether an album holds it, for example because a document store's folder is on a drive that is not connected.
 
 ## What is never cleared
 
-At any age, Quilltap keeps your messages, attachments, memories, conversation summaries, search indexes for conversations, and anything you saved on purpose.
+At any age, Quilltap keeps your messages, files you attached, pictures a character made with the image tool, memories, conversation summaries, search indexes for conversations, and anything you saved to a photo album.
 
 ## Search stays complete
 
@@ -84,7 +102,7 @@ Lower the retention window if your chats are old, and shorten LLM log retention.
 That is the cleared caches being rebuilt. Later turns are fast again.
 
 **Will this delete my old chats?**
-No. It only clears rebuildable working data.
+No. It clears rebuildable working data and the old pictures described under **Which pictures are cleared**, above.
 
 **The setting looks right, but old chats are not tidied.**
 Quilltap tidies nothing when it cannot read this setting or the saved value is damaged. It tries again the next day, and the server log says so. If the saved value is damaged, the card says so, and shows 30. Enter the number of days you want, which can be 30, and the setting is saved afresh.

@@ -120,7 +120,7 @@ Setting the variable matters beyond timestamps. Scheduled autonomous rooms, the 
 
 ## Data Retention and Taboo
 
-**Data Retention** (in **Context & Memory**) sets how many days a chat can sit unused before Quilltap's nightly cleanup removes its regenerable working data, such as compression caches and old generated images. The conversation itself is never touched. The setting is called **Keep inactive chats' working data for**, accepts 1 to 3650 days, and defaults to 30. It applies to all chats. See [Data Retention](data-retention.md).
+**Data Retention** (in **Context & Memory**) sets how many days a chat can sit unused before Quilltap's nightly cleanup removes its regenerable working data, such as compression caches, and old story backgrounds and portraits that nothing shows any more. The conversation itself is never touched. The setting is called **Keep inactive chats' working data for**, accepts 1 to 3650 days, and defaults to 30. It applies to all chats. See [Data Retention](data-retention.md).
 
 **Taboo** (in **Characters & Prompts**) is a list of phrases that no character should use. Every character is told to avoid each phrase, including close variants, and to say the plain thing instead. The list holds up to 500 phrases of up to 200 characters each, and applies to the whole instance. See [Taboo](taboo.md).
 

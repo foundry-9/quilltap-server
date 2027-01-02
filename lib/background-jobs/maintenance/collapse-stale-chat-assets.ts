@@ -1,17 +1,14 @@
 /**
  * Stale-chat asset collapse
  *
- * When a chat has gone quiet (no activity for STALE_CHAT_RETENTION_DAYS), the
- * generated story-backgrounds and wardrobe avatars it accumulated over its
- * lifetime are mostly dead weight: only the *currently-referenced* ones
- * (`chat.storyBackgroundImageId` and each `chat.characterAvatars[].imageId`)
- * still matter. This sweep deletes every other GENERATED image linked to the
- * stale chat, releasing the orphaned bytes through the existing hard-link GC.
+ * When a chat has gone quiet (no activity for the stale-chat window), the story
+ * backdrops and outfit portraits it accumulated over its lifetime are mostly
+ * dead weight. This sweep deletes the superseded ones, and the bytes with them
+ * when no other link holds them.
  *
- * It is gated on CHAT staleness, never per-asset age — an active chat is never
- * touched no matter how many backgrounds it has piled up. The collapse is
- * non-destructive to the story: it removes only superseded background/avatar
- * variants, never messages or memories.
+ * It is gated on CHAT staleness, never per-asset age: an active chat is never
+ * touched no matter how many backgrounds it has piled up. It removes no message
+ * and no memory.
  *
  * ## Why this runs on the parent process
  * Deletion bottoms out in `docMountFileLinks.deleteWithGC`, which opens a write
@@ -19,50 +16,66 @@
  * child (readonly connection + buffered writes), so this is invoked inline by
  * the parent-side maintenance scheduler, not as a background job.
  *
- * ## What it reads and what it deletes
- * `chat.storyBackgroundImageId` and `chat.characterAvatars[].imageId` hold
- * the picture's `doc_mount_file_links.id` (the story-background and
- * character-avatar handlers bind the link their bridge wrote). The candidates
- * are the stored files filed for the chat (subjects of their links, what
- * `files.linkedTo` held) whose link meta says GENERATED / IMAGE (refactor 4.17
- * Phase 8, `findStoredFilesBySubject`). A candidate is deleted by its link,
- * where it now is, through its store's own delete door (`deleteFile`,
- * `lib/mount-index/file-ops.ts`), never a raw link delete. Refactor 4.17
- * Phase 11: no `files` row stands behind it any more; the link is the file.
- * The keep-set is resolved through `resolveStoredFileImage` and matched on
- * both id AND content sha256.
+ * ## What may go
+ * Only a superseded story backdrop or outfit portrait (the owner's ruling, D20
+ * in docs/developer/features/refactor-5-1.md; refactor 5.1, S11.P11). A
+ * candidate is a picture filed for the chat (a subject of its link) whose meta
+ * says GENERATED / IMAGE, that is where the Lantern stores a backdrop or the
+ * avatar job a portrait, and that bears the mark of it: the name a backdrop was
+ * stored under, or a portrait's key ({@link kindsOf}). A picture made with the
+ * image tool has neither, wherever somebody moves it. One whose kind cannot be
+ * told is never a candidate, nor is one less than a day old ({@link isNew}).
  *
- * ## Safety
- * A generated image the user saved to an album/gallery or promoted to a
- * character default is intentional content and must survive. We skip a
- * candidate when ANY of these holds (when unsure, skip):
- *  - its id is in the keep-set, or its sha256 matches a kept asset's sha256;
- *  - its bytes also surface as a `photos/` album link or a 'character'-vault
- *    link (via the sha256 reverse index); or
- *  - its link is referenced as a character `defaultImageId` or an
- *    `avatarOverrides[].imageId`; or
- *  - its link is itself a `photos/` link.
+ * ## What stays
+ * When unsure, a candidate stays. It stays when any of these holds:
+ *  - the chat shows it now, by its id or by the same bytes;
+ *  - an album holds it, or any place in a character's vault other than a
+ *    portrait's own link there ({@link skipReason});
+ *  - it is a portrait and the newest of its outfit, which the avatar cache may
+ *    hand out again, or it records no outfit;
+ *  - something still shows it ({@link whatStillShows}): an old line of any chat
+ *    (the avatar timeline), a message of another chat, another chat's backdrop or
+ *    portraits, another chat it is filed for, a character, a project or the
+ *    operator's profile.
  *
- * Each of these is read strictly: a picture that cannot be judged, because a
- * read failed or a character's list of avatars is damaged, is kept and the
- * sweep goes on. What a character uses is asked of its row
- * (`characters.findPictureUsers`), so an unreadable vault hides nothing.
+ * A message of the quiet chat itself does not protect a picture: the Lantern
+ * announces every backdrop, so none would ever go. What the text of a line shows
+ * is no use, as everywhere; only attachments count.
  *
- * And if a chat's keep-set can't be fully resolved (a keep-id resolution
- * throws), the whole chat's collapse is skipped for that run rather than risk
- * deleting a current asset whose protecting sha256 went missing.
+ * ## How it goes
+ * 1. What no chat decides (projects, characters, the profile) is read once. When
+ *    it cannot be, the sweep stops there: any picture may be in use.
+ * 2. Each quiet chat is gone through for its superseded pictures.
+ * 3. What still shows them is asked once for all chats together. The messages
+ *    come last, and only for pictures that nothing else keeps: one pass, in
+ *    slices, and none when there is no such picture.
+ * 4. Each picture is asked about again just before it goes: whether it is still
+ *    the same picture, its chat as it is then, and the messages stored since.
+ *
+ * A read that fails is thrown, never taken for "nothing": in 2 it keeps the
+ * picture, or all of the chat's, and in 1 and 3 every picture. The summary counts
+ * what was not done and says why, and so does one warning.
  */
 
 import { logger } from '@/lib/logger';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
-import { findStoredFilesBySubject, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { findPicturesShown } from '@/lib/files/files-of-deleted-chats';
+import { filedFolderPaths, isRefiledPath } from '@/lib/files/refiled-folder';
+import { readStoredFileBytes, resolveStoredFileImage } from '@/lib/files/stored-file-ref';
+import { findStoredFilesByLinkIds, findStoredFilesBySubject, storedFileNameOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { isVaultAvatarPath } from '@/lib/file-storage/bridge-path-helpers';
+import { isReusableAvatar } from '@/lib/image-gen/avatar-cache';
+import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
+import { isAvatarFile, isStoryBackgroundFile } from '@/lib/photos/generated-image-kind';
 import { readPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { isInAlbum } from '@/lib/photos/album-places';
+import type { MessageMark } from '@/lib/database/repositories/chats-messages.ops';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveStaleChatDays, retentionCutoff } from './retention-constants';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 
 const moduleLogger = logger.child({ module: 'maintenance.collapse-stale-chat-assets' });
 
@@ -82,6 +95,14 @@ export interface StaleChatCollapseSummary {
    * through the deletion chokepoint, so this is an estimate, not a guarantee.
    */
   bytesReleasedEstimate: number;
+  /** Stale chats none of whose pictures could be judged, because a read failed. */
+  chatsNotDone: number;
+  /** Pictures, in the other chats, that were kept because a read failed. */
+  picturesNotJudged: number;
+  /** Pictures that were to go and whose store did not delete them: one that is switched off, for example. */
+  picturesRefused: number;
+  /** Why, each reason once. Empty when nothing was left undone. */
+  notDoneBecause: string[];
 }
 
 /**
@@ -105,13 +126,16 @@ export interface StaleChatCollapseSummary {
  *
  * Takes only the fields it reads (`id`, `updatedAt`) so callers that scan
  * with raw SQL don't have to hydrate full ChatMetadata rows.
+ *
+ * @throws when the messages cannot be read: `updatedAt` stands in for a chat that
+ *   has no played message, never for one that could not be asked
  */
 export async function isStale(
   chat: Pick<ChatMetadata, 'id' | 'updatedAt'>,
   cutoffMs: number,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<boolean> {
-  const lastPlayedAt = await repos.chats.getLastPlayedMessageAt(chat.id);
+  const lastPlayedAt = await withStrictRepositoryFailures(() => repos.chats.getLastPlayedMessageAt(chat.id));
   const lastActivity = lastPlayedAt ?? chat.updatedAt;
   if (!lastActivity) return false; // unknown activity — never touch
   const ms = new Date(lastActivity).getTime();
@@ -121,11 +145,13 @@ export async function isStale(
 
 /**
  * Walk every chat and apply `collapse` to each one that is stale at
- * `cutoffMs`. Chats are processed independently: a throw is handed to
- * `onFailure` and the walk continues, so one bad chat cannot abort the rest.
+ * `cutoffMs`. Chats are processed independently: a throw, also of the question
+ * whether the chat is stale, is handed to `onFailure` and the walk continues, so
+ * one bad chat cannot abort the rest.
  * Staleness is decided one chat at a time through {@link isStale} —
  * deliberately not batched — so every stale-gated sweep asks the identical
- * question.
+ * question. Others get a turn between chats, so a `chat` may be older than what
+ * is stored: what a collapse goes by, it reads again.
  *
  * @returns how many chats were scanned and how many of them were stale
  */
@@ -137,15 +163,15 @@ export async function forEachStaleChat(
 ): Promise<{ chatsScanned: number; staleChats: number }> {
   const allChats = await repos.chats.findAll();
   let staleChats = 0;
-  for (const chat of allChats) {
-    if (!(await isStale(chat, cutoffMs, repos))) continue;
-    staleChats++;
+  await forEachRow(allChats, async (chat) => {
     try {
+      if (!(await isStale(chat, cutoffMs, repos))) return;
+      staleChats++;
       await collapse(chat);
     } catch (error) {
       onFailure(chat, error);
     }
-  }
+  });
   return { chatsScanned: allChats.length, staleChats };
 }
 
@@ -182,9 +208,8 @@ async function buildKeepSet(
     // a copy of the current background/avatar filed under another link is
     // guarded ONLY by its sha256 (the bound link id won't match the copy's),
     // so a transient resolve failure that drops the sha could make the
-    // *current* asset look deletable. The caller wraps each chat in try/catch,
-    // so a throw here aborts this chat's collapse before any deletion ("when
-    // unsure, skip") and it retries on the next sweep. A clean `null` (the id
+    // *current* asset look deletable. A throw here keeps every
+    // picture of the chat ("when unsure, skip"), and the next sweep tries again. A clean `null` (the id
     // names no link) is safe: there is no live asset to protect.
     const resolved = await resolveStoredFileImage(id, repos);
     if (resolved?.sha256) keepShas.add(resolved.sha256);
@@ -193,26 +218,98 @@ async function buildKeepSet(
   return { keepIds, keepShas };
 }
 
+type PictureKind = 'backdrop' | 'portrait';
+
+interface Candidate {
+  chatId: string;
+  record: StoredFileRecord;
+  kind: PictureKind;
+}
+
 /**
- * Decide whether a candidate generated image is safe to delete. Returns a
- * reason string when it must be SKIPPED, or null when it is safe to reap.
- * Throws when it cannot tell.
+ * How the Lantern has named every backdrop since there were any
+ * (`handlers/story-background.ts`). The link keeps the name through a move, a
+ * rename and an import. The image tool's pictures have another.
+ */
+const BACKDROP_NAME = /^story_background_/i;
+
+/** For this long after it was made or filed, a picture may still be on its way into its chat. */
+const NEW_FOR_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Which of a chat's generated pictures are backdrops and which are portraits, by
+ * link id; any other is left out. Told by where the picture is, or was filed
+ * before an upgrade, a restore or an import filed it again: `generated/` counts
+ * in the Lantern's own store only, `images/history/` in a character's vault only,
+ * and the folders `story-backgrounds/` and `character-avatars/` in a project's own
+ * store, where the jobs write them, or for a file that was filed again. In any
+ * other store such a folder is the person's.
+ *
+ * The place alone is not enough, for somebody may have moved a picture there: a
+ * backdrop has its name ({@link BACKDROP_NAME}), and a portrait its
+ * `generationKey`, for which {@link skipReason} asks.
+ */
+async function kindsOf(
+  records: readonly StoredFileRecord[],
+  projectStores: ReadonlySet<string>,
+  repos: ReturnType<typeof getRepositories>,
+): Promise<Map<string, PictureKind>> {
+  const kinds = new Map<string, PictureKind>();
+  if (records.length === 0) return kinds;
+  const folders = await filedFolderPaths(records.map(({ link }) => link), repos, { strict: true });
+  const lantern = await getBuiltInStoreIdOrThrow('lanternBackgroundsMountPointId');
+  const vaults = new Map<string, boolean>();
+  await forEachRow(records, async ({ linkId, link }) => {
+    const { mountPointId, relativePath } = link;
+    const filed = { folderPath: isRefiledPath(relativePath) || projectStores.has(mountPointId) ? folders.get(linkId) : null };
+    if (isStoryBackgroundFile(filed, mountPointId === lantern ? [relativePath] : [])) {
+      if (BACKDROP_NAME.test(storedFileNameOf(link))) kinds.set(linkId, 'backdrop');
+      return;
+    }
+    let isInVault = false;
+    if (isVaultAvatarPath(relativePath)) {
+      isInVault = vaults.get(mountPointId)
+        ?? (await repos.docMountPoints.findById(mountPointId))?.storeType === 'character';
+      vaults.set(mountPointId, isInVault);
+    }
+    if (isAvatarFile(filed, isInVault ? [relativePath] : [])) kinds.set(linkId, 'portrait');
+  });
+  return kinds;
+}
+
+/**
+ * Whether a picture was made, stored or filed for the chat less than a day ago,
+ * or may have been. A job stores its picture before the chat is pointed at it,
+ * and an import files what its chats are to show before they show it; an import
+ * that finds the bytes here files an old link, so the filing counts as well. Of
+ * the three times the latest decides, and one that cannot be read counts as now.
+ * A move changes none of them.
+ */
+function isNew({ link, meta }: StoredFileRecord, filedAt: string | undefined, now: number): boolean {
+  const times = [link.createdAt, meta?.createdAt, filedAt].map((time) => Date.parse(String(time)));
+  return !times.every((time) => time < now - NEW_FOR_MS);
+}
+
+/**
+ * Why a candidate stays, as far as the picture itself and the chat tell, or null
+ * when it may go if nothing else shows it ({@link whatStillShows}). Throws when
+ * it cannot tell.
  */
 async function skipReason(
-  record: StoredFileRecord,
-  keepIds: Set<string>,
-  keepShas: Set<string>,
+  { record, kind }: Candidate,
+  { keepIds, keepShas }: Awaited<ReturnType<typeof buildKeepSet>>,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<string | null> {
   if (keepIds.has(record.linkId)) return 'current';
   if (record.link.sha256 && keepShas.has(record.link.sha256)) return 'current-sha';
 
-  // Saved to a character album / user gallery, or hard-linked into a vault:
-  // intentional content the user kept. The bytes are deduped by sha256, so any
-  // such save surfaces here regardless of which feature created it.
+  // Saved to an album, or linked into a vault: content somebody kept. The same
+  // bytes are found in every store by their hash. A portrait's own link in the
+  // vault is where the avatar job put it, and says nothing.
   if (record.link.sha256) {
     const summary = await readPhotoLinkSummaryBySha256(record.link.sha256, repos);
-    if (summary.linkers.some((l) => l.isPhotoAlbum || l.mountStoreType === 'character')) {
+    const isOwnPlace = (linkId: string) => kind === 'portrait' && linkId === record.linkId;
+    if (summary.linkers.some((l) => l.isPhotoAlbum || (l.mountStoreType === 'character' && !isOwnPlace(l.linkId)))) {
       return 'album-or-vault-link';
     }
   }
@@ -220,154 +317,304 @@ async function skipReason(
   // The link itself is an album picture: never a superseded leftover.
   if (await isInAlbum(record.link, repos, { strict: true })) return 'album-link';
 
-  // Promoted to a character default or used as an avatar override (possibly in
-  // another, still-active chat): character-level content, out of scope.
-  if (await isCharacterReferenced(record.linkId, repos)) return 'character-reference';
-
+  if (kind === 'portrait') {
+    const isReusable = record.meta ? await isReusableAvatar(repos, record.meta) : null;
+    if (isReusable === null) return 'no-outfit-recorded';
+    if (isReusable) return 'newest-of-its-outfit';
+  }
   return null;
 }
 
-/** True when a link id is any character's default or avatar override. */
-async function isCharacterReferenced(
-  linkId: string,
-  repos: ReturnType<typeof getRepositories>,
-): Promise<boolean> {
-  return (await repos.characters.findPictureUsers([linkId])).length > 0;
-}
-
 /**
- * Delete one candidate: its link where it now is, through its store's own
- * delete door (`deleteFile`, `lib/mount-index/file-ops.ts`: the link's meta,
- * subjects and aliases go with it, and the content when no other link holds
- * it). True when it went.
+ * Which of these pictures something still shows, and what. A picture is asked
+ * for by its link id, by its content's id, which some old lines hold, and by the
+ * `files.id`s it had before 4.17. Each question is one read for all of them, the
+ * cheap ones first, and a picture that one keeps is not asked about again. So
+ * the messages are read only for those that nothing else keeps, and only the ones
+ * stored after `messagesAfter`. `readTo` is where that reading ended.
  *
- * Not `deleteStoredFile`: this sweep runs with no one to ask, and has always
- * deleted a superseded picture without asking what still names it (a message
- * attachment shows the deleted-picture placeholder). The door would either
- * refuse such a picture or rewrite the message; which the sweep should do is
- * the owner's to decide.
+ * @throws when any of it cannot be read: then none of these pictures may go
  */
-async function deleteCandidate(chatId: string, record: StoredFileRecord): Promise<boolean> {
-  moduleLogger.debug('Deleting stale-chat asset through its store', {
-    chatId,
-    linkId: record.linkId,
-    mountPointId: record.link.mountPointId,
+async function whatStillShows(
+  candidates: readonly Candidate[],
+  messagesAfter: MessageMark | null,
+  repos: ReturnType<typeof getRepositories>,
+): Promise<{ reasons: Map<string, string>; readTo: MessageMark | null }> {
+  const reasons = new Map<string, string>();
+  const named = new Map<string, Candidate[]>();
+  await forEachRow(candidates, async (candidate) => {
+    const { linkId, link } = candidate.record;
+    for (const id of new Set([linkId, link.fileId, ...(await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(linkId))])) {
+      named.set(id, [...(named.get(id) ?? []), candidate]);
+    }
   });
-  try {
-    // Loaded on use: the store's file operations pull in the write pipeline.
-    const { deleteFile } = await import('@/lib/mount-index/file-ops');
-    const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath, linkId: record.linkId });
-    return result.deleted;
-  } catch (error) {
-    moduleLogger.warn('Could not delete a stale-chat asset from its store; keeping it', {
-      chatId,
-      linkId: record.linkId,
-      error: getErrorMessage(error),
+  const isKept = ({ record }: Candidate) => reasons.has(record.linkId);
+  /** The ids of the pictures that nothing has kept so far. */
+  const idsLeft = () => [...named].filter(([, by]) => !by.every(isKept)).map(([id]) => id);
+  const keep = (id: string, reason: string, counts: (candidate: Candidate) => boolean = () => true): void => {
+    for (const candidate of named.get(id) ?? []) {
+      if (!isKept(candidate) && counts(candidate)) reasons.set(candidate.record.linkId, reason);
+    }
+  };
+
+  for (const id of await repos.avatarTimeline.findImagesNamed(idsLeft())) keep(id, 'drawn-by-old-lines');
+  if (candidates.every(isKept)) return { reasons, readTo: messagesAfter };
+
+  // An import or a repeated upload can file one picture for two chats, and each
+  // chat's gallery lists what is filed for it.
+  const left = candidates.filter((candidate) => !isKept(candidate));
+  const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIds(left.map(({ record }) => record.linkId));
+  const chats = await repos.chats.findExistingIds([...new Set([...subjects.values()].flat())]);
+  if (!chats) throw new Error('The chats that the pictures are filed for could not be read');
+  for (const candidate of left) {
+    const isForAnother = (id: string) => id !== candidate.chatId && chats.has(id);
+    if (subjects.get(candidate.record.linkId)?.some(isForAnother)) reasons.set(candidate.record.linkId, 'filed-for-another-chat');
+  }
+
+  for (const [id, use] of await findPicturesShown(idsLeft(), repos)) keep(id, use);
+  if (candidates.every(isKept)) return { reasons, readTo: messagesAfter };
+
+  const { uses, readTo } = await repos.chats.findAttachmentUsesInSlices(idsLeft(), messagesAfter);
+  for (const { fileId, chatId } of uses) keep(fileId, 'message', (candidate) => candidate.chatId !== chatId);
+  return { reasons, readTo };
+}
+
+/** What a sweep has done so far. */
+class SweepTally {
+  deleted = 0;
+  bytes = 0;
+  readonly chatsCollapsed = new Set<string>();
+  readonly chatsNotDone = new Set<string>();
+  readonly notJudged = new Set<string>();
+  readonly refused = new Set<string>();
+  readonly reasons = new Set<string>();
+
+  chatNotDone(chatId: string, error: unknown): void {
+    this.chatsNotDone.add(chatId);
+    this.because(error, 'Kept every picture of a stale chat: what it goes by could not be read', { chatId });
+  }
+
+  pictureNotJudged({ chatId, record: { linkId } }: Candidate, error: unknown): void {
+    this.notJudged.add(linkId);
+    this.because(error, 'Kept a stale-chat asset whose uses could not be read', { chatId, linkId });
+  }
+
+  pictureRefused({ chatId, record: { linkId, link } }: Candidate, error: unknown): void {
+    this.refused.add(linkId);
+    this.because(error, 'Kept a stale-chat asset that its store did not delete', { chatId, linkId, mountPointId: link.mountPointId });
+  }
+
+  private because(error: unknown, message: string, at: Record<string, unknown>): void {
+    const reason = getErrorMessage(error);
+    this.reasons.add(reason);
+    moduleLogger.debug(message, { ...at, error: reason });
+  }
+
+  /** One warning for the whole sweep, and none on an ordinary day. */
+  warnOfWhatIsUndone(): void {
+    if (this.reasons.size === 0) return;
+    moduleLogger.warn('The clean-up of quiet chats left something undone; the next one tries again', {
+      chatsNotDone: this.chatsNotDone.size,
+      picturesNotJudged: this.notJudged.size,
+      picturesRefused: this.refused.size,
+      because: [...this.reasons],
+      chatIds: [...this.chatsNotDone].slice(0, 20),
+      linkIds: [...this.notJudged, ...this.refused].slice(0, 20),
     });
-    return false;
   }
 }
 
-/** Collapse a single stale chat. Idempotent — a no-op once already collapsed. */
-async function collapseOneChat(
-  chat: ChatMetadata,
-  repos: ReturnType<typeof getRepositories>,
-): Promise<{ deleted: number; bytes: number }> {
-  const { keepIds, keepShas } = await withStrictRepositoryFailures(() => buildKeepSet(chat, repos));
+const logKept = ({ chatId, record: { linkId }, kind }: Candidate, reason: string): void =>
+  moduleLogger.debug('Kept stale-chat asset', { chatId, linkId, kind, reason });
 
-  // Generated story-backgrounds AND wardrobe avatars are both filed for the
-  // chat, with link meta source/category = GENERATED/IMAGE. By construction
-  // the only chat a generated asset is filed for is this one (the rest of its
-  // subjects are characterIds), so this never reaches another chat's assets.
-  const filed = await findStoredFilesBySubject(chat.id, repos);
-  const generated = filed.filter((record) => record.meta?.source === 'GENERATED' && record.meta.category === 'IMAGE');
-  moduleLogger.debug('Stale-chat collapse candidates', { chatId: chat.id, filed: filed.length, generated: generated.length });
+/** What one sweep goes by. */
+interface Sweep {
+  now: number;
+  cutoffMs: number;
+  projectStores: ReadonlySet<string>;
+  tally: SweepTally;
+  repos: ReturnType<typeof getRepositories>;
+  /** How far the messages have been read. */
+  messagesReadTo: MessageMark | null;
+}
 
-  let deleted = 0;
-  let bytes = 0;
-  const unjudged: string[] = [];
-  let firstError: unknown;
+/** The candidates among some pictures that are filed for a chat: see "What may go" in the module note. */
+async function candidatesAmong(chatId: string, records: readonly StoredFileRecord[], { now, projectStores, repos }: Sweep): Promise<Candidate[]> {
+  const generated = records.filter((record) => record.meta?.source === 'GENERATED' && record.meta.category === 'IMAGE');
+  if (generated.length === 0) return [];
+  const kinds = await kindsOf(generated, projectStores, repos);
+  const filedAt = await repos.docMountLinkMeta.findFilingTimes(chatId);
+  const candidates = generated.flatMap((record): Candidate[] => {
+    const kind = kinds.get(record.linkId);
+    if (kind && !isNew(record, filedAt.get(record.linkId), now)) return [{ chatId, record, kind }];
+    moduleLogger.debug('Kept stale-chat asset', { chatId, linkId: record.linkId, reason: kind ? 'less-than-a-day-old' : 'not-a-backdrop-or-portrait' });
+    return [];
+  });
+  moduleLogger.debug('Stale-chat collapse candidates', { chatId, asked: records.length, generated: generated.length, candidates: candidates.length });
+  return candidates;
+}
 
-  for (const record of generated) {
-    let skip: string | null;
+/** A stale chat's superseded pictures, as far as they and the chat tell. */
+async function supersededIn(chatId: string, sweep: Sweep): Promise<Candidate[]> {
+  const { repos, tally } = sweep;
+  const candidates = await candidatesAmong(chatId, await findStoredFilesBySubject(chatId, repos), sweep);
+  if (candidates.length === 0) return [];
+
+  // The chat was read before the walk began, and others have had turns since.
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) return [];
+  const shownNow = await buildKeepSet(chat, repos);
+  const superseded: Candidate[] = [];
+  await forEachRow(candidates, async (candidate) => {
     try {
-      skip = await withStrictRepositoryFailures(() => skipReason(record, keepIds, keepShas, repos));
+      const skip = await skipReason(candidate, shownNow, repos);
+      if (skip) logKept(candidate, skip);
+      else superseded.push(candidate);
     } catch (error) {
-      firstError ??= error;
-      unjudged.push(record.linkId);
-      continue;
+      tally.pictureNotJudged(candidate, error);
     }
-    if (skip) {
-      moduleLogger.debug('Kept stale-chat asset', { chatId: chat.id, linkId: record.linkId, reason: skip });
-      continue;
-    }
-
-    const removed = await deleteCandidate(chat.id, record);
-    if (removed) {
-      deleted++;
-      bytes += record.link.fileSizeBytes ?? 0;
-    }
-  }
-
-  if (unjudged.length > 0) {
-    moduleLogger.warn('Kept stale-chat assets whose uses could not be read', {
-      chatId: chat.id,
-      kept: unjudged.length,
-      linkIds: unjudged.slice(0, 20),
-      error: getErrorMessage(firstError),
-    });
-  }
-
-  if (deleted > 0) {
-    moduleLogger.info('Collapsed stale chat assets', {
-      chatId: chat.id,
-      deleted,
-      bytesReleasedEstimate: bytes,
-    });
-  }
-
-  return { deleted, bytes };
+  });
+  return superseded;
 }
 
 /**
- * Collapse every stale chat's superseded generated assets. Each chat is
- * processed independently so one failure cannot abort the rest.
+ * Why a picture that was to go stays after all, asked just before it goes:
+ * everything that kept others, of the world as it is now. A chat may have been
+ * given the picture back, somebody may have moved it or put another file in its
+ * place under the same link, and another chat may carry it in a message stored
+ * since the pass.
+ */
+async function whyItStays({ chatId, record: { linkId, link } }: Candidate, sweep: Sweep): Promise<string | null> {
+  const { repos, cutoffMs } = sweep;
+  // A file on disk can be another one before the index knows. First, for the
+  // disk takes time, and what is asked after it is asked without a pause.
+  if (link.source === 'filesystem') {
+    const onDisk = await readStoredFileBytes(link, { unreadable: 'throw' });
+    if (!onDisk) return 'already-gone';
+    if (sha256OfBuffer(onDisk.bytes) !== link.sha256) return 'replaced-meanwhile';
+  }
+  const chat = await repos.chats.findById(chatId);
+  if (!chat) return 'chat-gone';
+  if (!(await isStale(chat, cutoffMs, repos))) return 'chat-active-again';
+  const [there] = await findStoredFilesByLinkIds([linkId], repos);
+  if (!there) return 'already-gone';
+  if (there.link.mountPointId !== link.mountPointId || there.link.relativePath !== link.relativePath) return 'moved-meanwhile';
+  // The content row too: a write gives its file another one, or this one another hash.
+  if (there.link.sha256 !== link.sha256 || there.link.fileId !== link.fileId) return 'replaced-meanwhile';
+  const [candidate] = await candidatesAmong(chatId, [there], sweep);
+  if (!candidate) return 'no-candidate-any-more';
+  const skip = await skipReason(candidate, await buildKeepSet(chat, repos), repos);
+  if (skip) return skip;
+  const { reasons, readTo } = await whatStillShows([candidate], sweep.messagesReadTo, repos);
+  sweep.messagesReadTo = readTo;
+  return reasons.get(linkId) ?? null;
+}
+
+/**
+ * Delete a superseded picture that nothing shows: its link, through its store's
+ * own delete door (`deleteFile`, `lib/mount-index/file-ops.ts`: the link's meta,
+ * subjects and aliases go with it, and the content when no other link holds it).
+ *
+ * Not `deleteStoredFile`, which refuses a picture that any message names: a
+ * message of the quiet chat itself does not protect one, and shows the
+ * deleted-picture placeholder afterwards.
+ */
+async function deleteCandidate(candidate: Candidate, sweep: Sweep): Promise<void> {
+  const { tally } = sweep;
+  const { chatId, kind, record: { linkId, link: { mountPointId, relativePath, fileSizeBytes } } } = candidate;
+  // Loaded on use, for it pulls in the write pipeline, and before the last
+  // question, so that nothing comes between that and the delete.
+  const { deleteFile } = await import('@/lib/mount-index/file-ops');
+  let reason: string | null;
+  try {
+    reason = await withStrictRepositoryFailures(() => whyItStays(candidate, sweep));
+  } catch (error) {
+    tally.pictureNotJudged(candidate, error);
+    return;
+  }
+  if (reason) {
+    logKept(candidate, reason);
+    return;
+  }
+  try {
+    const { deleted } = await deleteFile({ mountPointId, relativePath, linkId });
+    moduleLogger.debug(deleted ? 'Deleted stale-chat asset' : 'A stale-chat asset was not there to delete', { chatId, linkId, kind, mountPointId, relativePath });
+    if (!deleted) return;
+    tally.deleted++;
+    tally.bytes += fileSizeBytes ?? 0;
+    tally.chatsCollapsed.add(chatId);
+  } catch (error) {
+    tally.pictureRefused(candidate, error);
+  }
+}
+
+/** Names no picture. Asking about it reads what asking about any picture reads, and fails as that does. */
+const NO_PICTURE = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Collapse every stale chat's superseded generated assets: see "How it goes" in
+ * the module note.
+ *
+ * @throws when the stale-chat window or the list of chats cannot be read
  */
 export async function collapseStaleChatAssets(
   now: number = Date.now(),
 ): Promise<StaleChatCollapseSummary> {
   const repos = getRepositories();
   const cutoffMs = retentionCutoff(await resolveStaleChatDays(), now).getTime();
+  const tally = new SweepTally();
 
-  let chatsCollapsed = 0;
-  let filesDeleted = 0;
-  let bytesReleasedEstimate = 0;
+  let sweep: Sweep | null = null;
+  let stoppedBy: unknown;
+  try {
+    const projectStores = await withStrictRepositoryFailures(async () => {
+      await findPicturesShown([NO_PICTURE], repos);
+      return new Set((await repos.projects.findNamesAndStores()).flatMap(({ storeId }) => storeId ?? []));
+    });
+    sweep = { now, cutoffMs, projectStores, tally, repos, messagesReadTo: null };
+  } catch (error) {
+    stoppedBy = error;
+  }
 
+  const superseded: Candidate[] = [];
   const { chatsScanned, staleChats } = await forEachStaleChat(
     repos,
     cutoffMs,
     async (chat) => {
-      const { deleted, bytes } = await collapseOneChat(chat, repos);
-      if (deleted > 0) {
-        chatsCollapsed++;
-        filesDeleted += deleted;
-        bytesReleasedEstimate += bytes;
-      }
+      // The chats are still counted: the summary says how many were not done.
+      const current = sweep;
+      if (!current) throw stoppedBy;
+      superseded.push(...await withStrictRepositoryFailures(() => supersededIn(chat.id, current)));
     },
-    (chat, error) => {
-      moduleLogger.warn('Failed to collapse stale chat — continuing', {
-        chatId: chat.id,
-        error: getErrorMessage(error),
-      });
-    },
+    (chat, error) => tally.chatNotDone(chat.id, error),
   );
 
+  if (sweep && superseded.length > 0) {
+    const current = sweep;
+    try {
+      const { reasons, readTo } = await withStrictRepositoryFailures(() => whatStillShows(superseded, null, repos));
+      current.messagesReadTo = readTo;
+      await forEachRow(superseded, async (candidate) => {
+        const reason = reasons.get(candidate.record.linkId);
+        if (reason) logKept(candidate, reason);
+        else await deleteCandidate(candidate, current);
+      });
+    } catch (error) {
+      for (const { chatId } of superseded) tally.chatNotDone(chatId, error);
+    }
+  }
+
+  tally.warnOfWhatIsUndone();
   const summary: StaleChatCollapseSummary = {
     chatsScanned,
     staleChats,
-    chatsCollapsed,
-    filesDeleted,
-    bytesReleasedEstimate,
+    chatsCollapsed: tally.chatsCollapsed.size,
+    filesDeleted: tally.deleted,
+    bytesReleasedEstimate: tally.bytes,
+    chatsNotDone: tally.chatsNotDone.size,
+    picturesNotJudged: tally.notJudged.size,
+    picturesRefused: tally.refused.size,
+    notDoneBecause: [...tally.reasons],
   };
   moduleLogger.info('Stale-chat asset collapse complete', summary);
   return summary;

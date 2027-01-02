@@ -8,6 +8,7 @@
  */
 
 import { filedFolderPaths, folderBelowRefiled, folderPathOfLink } from '@/lib/files/refiled-folder'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 
 /** Link meta by link id, each with the folder it records (or none). */
 function repos(meta: Record<string, string | null> = {}) {
@@ -72,6 +73,12 @@ describe('filedFolderPaths', () => {
     const r = { docMountLinkMeta: { findByLinkIds: jest.fn(async () => { throw new Error('db gone') }) } }
     const out = await filedFolderPaths([{ id: 'l', relativePath: 'recovered/a.webp' }], r as never)
     expect(out.get('l')).toBe('/recovered/')
+  })
+
+  it('throws with strict, for a caller that deletes by the folder', async () => {
+    const fake = fakeRepositories({})
+    fake.failReads('docMountLinkMeta', 'findByLinkIdsOrThrow')
+    await expect(filedFolderPaths([{ id: 'l', relativePath: 'recovered/a.webp' }], fake.container, { strict: true })).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 
   it('reads a re-filed import\'s folder from its path when its meta records none (refactor 4.17 Phase 8 part 2)', async () => {

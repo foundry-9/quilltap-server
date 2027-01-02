@@ -377,6 +377,22 @@ export class DocMountLinkMetaRepository {
   }
 
   /**
+   * When each link filed for this subject was filed for it, by link id: for the
+   * stale-chat sweep, which leaves alone what was filed a moment ago.
+   *
+   * @throws when it cannot be read
+   */
+  async findFilingTimes(subjectId: string): Promise<Map<string, string>> {
+    return safeQuery(async () => {
+      const rows = this.db()
+        .prepare(`SELECT "linkId", "createdAt" FROM "${SUBJECTS}" WHERE "subjectId" = ?`)
+        .all(subjectId) as Array<{ linkId: string; createdAt: string }>;
+      logger.debug('Read when links were filed for a subject', { context: LOG_CONTEXT, subjectId, found: rows.length });
+      return new Map(rows.map((row) => [row.linkId, row.createdAt]));
+    }, 'Lookup of when links were filed for a subject failed', { context: LOG_CONTEXT, subjectId });
+  }
+
+  /**
    * The links filed for any of these subjects, each once: what
    * {@link findLinksBySubjects} finds, for a caller that must know when it
    * could not be read (a delete).

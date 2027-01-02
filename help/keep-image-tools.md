@@ -8,7 +8,7 @@ url: /salon/:id
 
 Four tools let a character work with pictures in a chat: `describe_image` reads what a picture shows, `keep_image` files a picture in the character's photo album, `list_images` searches the album, and `show_image` shows a kept picture to everyone in the chat. (`show_image` was called `attach_image` before version 4.16; it does the same thing.) (A tool is an action a model can ask Quilltap to run for it. You do not call these yourself.)
 
-By default, a picture a character generates is temporary. Quilltap tidies up superseded generated pictures in chats that have been idle for a while (30 days by default; see [Data Retention](data-retention.md)). A character who wants to keep a picture, find it later, or bring it up again in conversation uses the album.
+A picture a character makes with the image tool stays with its chat, and Quilltap's daily cleanup never removes it (see [Data Retention](data-retention.md)). A character who wants to keep a picture, find it later, or bring it up again in conversation uses the album.
 
 ## Which tool does what
 

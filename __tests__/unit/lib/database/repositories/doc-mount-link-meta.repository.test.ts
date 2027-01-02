@@ -148,6 +148,16 @@ describe('DocMountLinkMetaRepository', () => {
     expect(await repo.findLinksBySubjects([])).toEqual(new Map());
   });
 
+  it('says when each link was filed for a subject, and throws when that cannot be read', async () => {
+    const [early, late] = [link(), link()];
+    const chat = randomUUID();
+    const at = (linkId: string, createdAt: string) => ({ linkId, subjectId: chat, createdAt });
+    await repo.addRows([], [at(early, '2026-01-01T00:00:00.000Z'), at(late, '2026-02-01T00:00:00.000Z')]);
+    expect(await repo.findFilingTimes(chat)).toEqual(new Map([[early, '2026-01-01T00:00:00.000Z'], [late, '2026-02-01T00:00:00.000Z']]));
+    db.exec('DROP TABLE doc_mount_link_subjects');
+    await expect(repo.findFilingTimes(chat)).rejects.toMatchObject({ code: 'READ_FAILED' });
+  });
+
   it('finds the live links holding a generation key, newest first', async () => {
     const [older, newer, other] = [link(), link(), link()];
     await repo.addRows([

@@ -62,19 +62,22 @@ export function folderPathOfLink(relativePath: string): string {
 /**
  * The folder each link in `links` was filed under: for a re-filed link (above)
  * its meta's `refiledFromFolder` when it records one, else the folder its path
- * records below the re-filed folder; for any other link its own folder. Never
- * throws: a failed meta read leaves the links' own folders (logged).
+ * records below the re-filed folder; for any other link its own folder. A failed
+ * meta read leaves the links' own folders (logged), or with `strict` is thrown:
+ * for a caller that deletes by the folder.
  */
 export async function filedFolderPaths(
   links: ReadonlyArray<{ id: string; relativePath: string }>,
   repos: Pick<RepositoryContainer, 'docMountLinkMeta'>,
+  { strict = false }: { strict?: boolean } = {},
 ): Promise<Map<string, string>> {
   const out = new Map(links.map((link) => [link.id, folderBelowRefiled(link.relativePath) ?? folderPathOfLink(link.relativePath)]))
   const refiled = links.filter((link) => isRefiledPath(link.relativePath)).map((link) => link.id)
   if (refiled.length === 0) return out
   try {
     let recorded = 0
-    for (const [linkId, meta] of await repos.docMountLinkMeta.findByLinkIds(refiled)) {
+    const metas = strict ? await repos.docMountLinkMeta.findByLinkIdsOrThrow(refiled) : await repos.docMountLinkMeta.findByLinkIds(refiled)
+    for (const [linkId, meta] of metas) {
       const folder = meta.refiledFromFolder ? normalizeFolderPath(meta.refiledFromFolder) : null
       if (folder && folder !== '/') {
         out.set(linkId, folder)
@@ -88,6 +91,7 @@ export async function filedFolderPaths(
       recorded,
     })
   } catch (error) {
+    if (strict) throw error
     logger.warn('Could not read the folders re-filed links were filed under; using their own', {
       context: LOG_CONTEXT,
       refiled: refiled.length,

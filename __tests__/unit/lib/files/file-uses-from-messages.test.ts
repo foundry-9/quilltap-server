@@ -139,6 +139,63 @@ describe('what counts as a use', () => {
     expect(rawQuery).toHaveBeenCalledTimes(1)
   })
 
+  it('finds the same in slices, and afterwards only what was stored since', async () => {
+    const chatId = chats.addChat('The Orangery')
+    const first = chats.addMessage(chatId, { attachments: [MAP] })
+    for (let n = 0; n < 4_000; n++) chats.addMessage(chatId, { attachments: n % 2 ? [KEEP] : null })
+    const last = chats.addMessage(chatId, { attachments: [SKETCH, MAP] })
+    const wanted = [MAP, SKETCH]
+
+    const pass = await chats.repository.findAttachmentUsesInSlices(wanted)
+    expect(pass.uses).toEqual(await chats.repository.findAttachmentUses(wanted))
+    expect(pass.uses.map((use) => use.messageId)).toEqual([first, last, last])
+
+    expect(await chats.repository.findAttachmentUsesInSlices(wanted, pass.readTo)).toEqual({ uses: [], readTo: pass.readTo })
+    const since = chats.addMessage(chatId, { attachments: [MAP] })
+    expect((await chats.repository.findAttachmentUsesInSlices(wanted, pass.readTo)).uses).toEqual([{ fileId: MAP, chatId, messageId: since }])
+  })
+
+  it('begins again when the last message it read is gone, between two calls and between two slices', async () => {
+    const chatId = chats.addChat('The Orangery')
+    const first = chats.addMessage(chatId, { attachments: [MAP] })
+    const rowOf = (id: string) => (chats.db.prepare('SELECT rowid AS at FROM chat_messages WHERE id = ?').get(id) as { at: number }).at
+    const drop = (from: number) => chats.db.prepare('DELETE FROM chat_messages WHERE rowid >= ?').run(from)
+    const last = chats.addMessage(chatId, { attachments: [KEEP] })
+    const { readTo } = await chats.repository.findAttachmentUsesInSlices([MAP])
+    expect(readTo).toEqual({ rowid: rowOf(last), id: last })
+
+    drop(rowOf(last))
+    const second = chats.addMessage(chatId, { attachments: [MAP] })
+    expect(rowOf(second)).toBe(readTo!.rowid)
+    const again = await chats.repository.findAttachmentUsesInSlices([MAP], readTo)
+    expect(again).toEqual({ uses: [first, second].map((messageId) => ({ fileId: MAP, chatId, messageId })), readTo: { rowid: rowOf(second), id: second } })
+
+    // 2,000 rows are one slice: its last one and all after it go while the pass rests.
+    for (let n = 0; n < 2_500; n++) chats.addMessage(chatId, { attachments: [KEEP] })
+    jest.spyOn(performance, 'now').mockImplementation(((t) => () => (t += 20))(0))
+    let third = ''
+    setImmediate(() => { drop(2_000); third = chats.addMessage(chatId, { attachments: [MAP] }) })
+    const { uses } = await chats.repository.findAttachmentUsesInSlices([MAP])
+    jest.mocked(performance.now).mockRestore()
+    expect(rowOf(third)).toBe(2_000)
+    expect(uses.map((use) => use.messageId)).toEqual([first, second, third])
+  })
+
+  it('gives others a turn between slices, sees what they store meanwhile, and throws when the messages cannot be read', async () => {
+    const chatId = chats.addChat('The Orangery')
+    for (let n = 0; n < 4_000; n++) chats.addMessage(chatId, { attachments: [KEEP] })
+    jest.spyOn(performance, 'now').mockImplementation(((t) => () => (t += 20))(0))
+    let meanwhile = ''
+    setImmediate(() => { meanwhile = chats.addMessage(chatId, { attachments: [MAP] }) })
+    const { uses } = await chats.repository.findAttachmentUsesInSlices([MAP])
+    jest.mocked(performance.now).mockRestore()
+    expect(meanwhile).not.toBe('')
+    expect(uses).toEqual([{ fileId: MAP, chatId, messageId: meanwhile }])
+
+    chats.db.exec('DROP TABLE chat_messages')
+    await expect(chats.repository.findAttachmentUsesInSlices([MAP])).rejects.toMatchObject({ code: 'READ_FAILED' })
+  })
+
   it.each([
     ['cut short', `["${MAP}", "`],
     ['no list', JSON.stringify({ file: { id: MAP } })],

@@ -114,6 +114,46 @@ async function readRecords(linkIds: readonly string[], repos: RepositoryContaine
     .map((link) => ({ link, meta: metas.get(link.id) }));
 }
 
+/** What can show a stored picture, messages apart. */
+export type PictureShownBy = 'project-background' | 'profile-picture' | 'shown-in-chat' | 'character-reference';
+
+/**
+ * Which of these pictures something shows other than a message, and one such use
+ * of each: the one rule, asked by a character's delete and by the stale-chat
+ * sweep. Which messages carry a picture is `chats.findAttachmentUses`, which is
+ * dearer, so a caller asks it last or only for what is left. Each kind of use is
+ * one read, however many pictures there are, and the characters come last.
+ *
+ * `passOver` names what does not count for who asks: the backdrop and portraits
+ * of some chats, and the portraits of a character.
+ *
+ * @throws when a use cannot be read, and a {@link PicturesUncheckedError} while
+ *   a project has no settings to be found: any picture may be its background
+ */
+export async function findPicturesShown(
+  ids: readonly string[],
+  repos: RepositoryContainer,
+  passOver: { chatIds?: ReadonlySet<string>; characterId?: string } = {},
+): Promise<Map<string, PictureShownBy>> {
+  if (ids.length === 0) return new Map();
+  const { shown, unread } = await findProjectsShowing(ids, repos);
+  if (unread.length > 0) {
+    throw new PicturesUncheckedError(
+      `the settings of ${unread.join(', ')} are missing, and any picture may be the background there. Restart Quilltap, which puts such a project to rights`,
+    );
+  }
+  const shownBy = new Map<string, PictureShownBy>();
+  const note = (use: PictureShownBy, used: Iterable<string>): void => {
+    for (const id of used) if (!shownBy.has(id)) shownBy.set(id, use);
+  };
+  note('project-background', shown);
+  note('profile-picture', (await findProfilePictures(ids, repos)).keys());
+  note('shown-in-chat', (await repos.chats.findShownPictures(ids)).filter((use) => !passOver.chatIds?.has(use.chatId)).map((use) => use.fileId));
+  note('character-reference', (await repos.characters.findPictureUsers(ids)).filter((use) => use.characterId !== passOver.characterId).map((use) => use.linkId));
+  logger.debug('Looked up which pictures something shows', { context: LOG_CONTEXT, asked: ids.length, shown: shownBy.size });
+  return shownBy;
+}
+
 /** Leaves out the pictures that something which is not deleted uses. */
 async function withoutThoseInUse(
   pictures: readonly OwnedPicture[],
@@ -121,23 +161,10 @@ async function withoutThoseInUse(
   attachmentUses: readonly AttachmentUse[],
   repos: RepositoryContainer,
 ): Promise<OwnedPicture[]> {
-  if (pictures.length === 0) return [];
   const deletedChats = new Set(chatIds);
-  const ids = pictures.map(({ linkId }) => linkId);
-  const { shown, unread } = await findProjectsShowing(ids, repos);
-  if (unread.length > 0) {
-    throw new PicturesUncheckedError(
-      `the settings of ${unread.join(', ')} are missing, and any picture may be the background there. Restart Quilltap, which puts such a project to rights`,
-    );
-  }
-  const inUse = new Set([
-    ...shown,
-    ...(await findProfilePictures(ids, repos)).keys(),
-    ...attachmentUses.filter((use) => !deletedChats.has(use.chatId)).map((use) => use.fileId),
-    ...(await repos.chats.findShownPictures(ids)).filter((use) => !deletedChats.has(use.chatId)).map((use) => use.fileId),
-    ...(await repos.characters.findPictureUsers(ids)).filter((use) => use.characterId !== characterId).map((use) => use.linkId),
-  ]);
-  return pictures.filter(({ linkId }) => !inUse.has(linkId));
+  const carried = new Set(attachmentUses.filter((use) => !deletedChats.has(use.chatId)).map((use) => use.fileId));
+  const shown = await findPicturesShown(pictures.map(({ linkId }) => linkId), repos, { chatIds: deletedChats, characterId });
+  return pictures.filter(({ linkId }) => !carried.has(linkId) && !shown.has(linkId));
 }
 
 /**

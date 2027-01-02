@@ -16,6 +16,7 @@ jest.mock('@/lib/background-jobs/maintenance/retention-constants', () => ({
   resolveStaleChatDays: async () => 30,
   retentionCutoff: (days: number, now: number) => new Date(now - days * 24 * 60 * 60 * 1000),
 }))
+jest.mock('@/lib/instance-settings', () => ({ getBuiltInStoreIdOrThrow: async () => 'mp-lantern' }))
 jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }))
 
 import { randomUUID } from 'crypto'
@@ -47,7 +48,7 @@ let folders: Map<string, string>
 
 const linkOf = ({ id, sha256, mountPointId = 'mp-lantern', relativePath = `generated/${id}.webp`, fileId = `content-${sha256}` }: Picture) => ({
   id, sha256, mountPointId, fileId, relativePath, fileName: `${id}.webp`,
-  originalMimeType: 'image/webp', originalFileName: null, fileSizeBytes: 100, createdAt: LONG_AGO, extractedText: null,
+  originalMimeType: 'image/webp', originalFileName: 'story_background_1700000000000.webp', fileSizeBytes: 100, createdAt: LONG_AGO, extractedText: null,
 })
 const links = () => pictures.map(linkOf) as never[]
 const pick = (test: (link: ReturnType<typeof linkOf>) => boolean) => (links() as ReturnType<typeof linkOf>[]).filter(test) as never
@@ -66,10 +67,21 @@ beforeEach(() => {
     chats: {
       findAll: async () => [{ id: CHAT, updatedAt: LONG_AGO, storyBackgroundImageId: SHOWN, characterAvatars: {} }] as never,
       getLastPlayedMessageAt: async () => LONG_AGO,
+      findById: async (id) => ({ id, updatedAt: LONG_AGO, storyBackgroundImageId: SHOWN, characterAvatars: {} }) as never,
+      findAttachmentUsesInSlices: async () => ({ uses: [], readTo: null }),
+      findShownPictures: async () => [],
+      findExistingIds: async () => new Set(),
     },
+    projects: { findNamesAndStores: async () => [] },
+    users: { findImages: async () => [] },
+    avatarTimeline: { findImagesNamed: async () => new Set() },
+    docMountLinkAliases: { findLegacyFileIdsByLinkId: async () => [] },
     docMountLinkMeta: {
       findLinksBySubjects: async () => new Map([[CHAT, pictures.filter((p) => p.subject !== false).map((p) => p.id)]]),
-      findByLinkIds: async (ids) => new Map(ids.map((linkId) => [linkId, { linkId, source: 'GENERATED', category: 'IMAGE', tags: [] }])) as never,
+      findByLinkIds: async (ids) => new Map(ids.map((linkId) => [linkId, { linkId, source: 'GENERATED', category: 'IMAGE', tags: [], createdAt: LONG_AGO }])) as never,
+      findByLinkIdsOrThrow: async (ids) => new Map(ids.map((linkId) => [linkId, { linkId, source: 'GENERATED', category: 'IMAGE', tags: [], createdAt: LONG_AGO }])) as never,
+      findSubjectsByLinkIds: async () => new Map(),
+      findFilingTimes: async () => new Map(pictures.map((p) => [p.id, LONG_AGO])),
     },
     docMountFileLinks: {
       findByIdsWithContent: async (ids) => pick((link) => ids.includes(link.id)),
@@ -153,8 +165,8 @@ describe('an album whose photos folder is a link', () => {
 
   beforeEach(async () => {
     shelf = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sweep-album-')))
-    await fs.mkdir(path.join(shelf, 'maps'))
-    await fs.symlink('maps', path.join(shelf, 'photos'))
+    await fs.mkdir(path.join(shelf, 'restored', 'story-backgrounds'), { recursive: true })
+    await fs.symlink('restored/story-backgrounds', path.join(shelf, 'photos'))
     folders.set('mp-shelf', shelf)
   })
 
@@ -166,11 +178,11 @@ describe('an album whose photos folder is a link', () => {
   it.each([
     ['another link to its bytes is there', () => [
       { id: PORTRAIT, sha256: 'sha-1' },
-      { id: randomUUID(), sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp', subject: false },
+      { id: randomUUID(), sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'restored/story-backgrounds/kept.webp', subject: false },
     ]],
-    ['it is there itself', () => [{ id: PORTRAIT, sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp' }]],
+    ['it is there itself', () => [{ id: PORTRAIT, sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'restored/story-backgrounds/kept.webp' }]],
     // No hash, so no summary is asked: the link alone is judged.
-    ['it is there itself and has no hash', () => [{ id: PORTRAIT, sha256: '', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp' }]],
+    ['it is there itself and has no hash', () => [{ id: PORTRAIT, sha256: '', mountPointId: 'mp-shelf', relativePath: 'restored/story-backgrounds/kept.webp' }]],
   ])('L345: keeps a picture when the link cannot be read and %s, and goes on', async (_where, filed) => {
     pictures = [...filed(), { id: OLD_BACKDROP, sha256: 'sha-old' }]
     failDiskReadsOf(path.join(shelf, 'photos'))

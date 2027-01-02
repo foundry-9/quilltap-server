@@ -56,7 +56,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
-import { ChatMessagesOps, type AttachmentsOfChats, type AttachmentUse, type RoomTextMarks } from './chats-messages.ops';
+import { ChatMessagesOps, type AttachmentsOfChats, type AttachmentUse, type MessageMark, type RoomTextMarks } from './chats-messages.ops';
 import {
   ChatTranscriptOps,
   type TranscriptInsertOptions,
@@ -852,6 +852,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /** Which messages use these files, by their `attachments`; throws when that cannot be read. */
   async findAttachmentUses(ids: readonly string[]): Promise<AttachmentUse[]> {
     return this.messagesOps.findAttachmentUses(ids);
+  }
+
+  /** The same in slices, for work that nobody waits for (`ChatMessagesOps.findAttachmentUsesInSlices`). */
+  async findAttachmentUsesInSlices(ids: readonly string[], after?: MessageMark | null): Promise<{ uses: AttachmentUse[]; readTo: MessageMark | null }> {
+    return this.messagesOps.findAttachmentUsesInSlices(ids, after);
   }
 
   /**

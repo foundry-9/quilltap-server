@@ -75,6 +75,8 @@ Click a roll to open the enlarged view, with **Download**, **Copy** and, where y
 
 Rolls do not appear in the album unless you keep them. If a delete is refused, the picture stays and an error is shown, so you are never told something was removed when it was not.
 
+Older pictures of the same outfit are removed from a chat that nobody has spoken in for the time set under **Data Retention**, unless something still uses them. The newest picture of each outfit stays. To be sure that an older one stays too, choose **Keep in the photo album**. See [Data Retention](data-retention.md).
+
 If you turn on Dynamic Backgrounds in Settings, Appearance, a character with three or more rolls gets a slowly changing collage of them behind their page. See [Dynamic Backgrounds](dynamic-backgrounds.md).
 
 ## Wardrobe Pictures

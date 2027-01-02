@@ -61,7 +61,7 @@ import {
   setLastMaintenanceSweepAt,
 } from '@/lib/instance-settings';
 import { cleanupFinishedJobs } from './queue-service';
-import { collapseStaleChatAssets } from './maintenance/collapse-stale-chat-assets';
+import { collapseStaleChatAssets, type StaleChatCollapseSummary } from './maintenance/collapse-stale-chat-assets';
 import { collapseStaleChatCaches } from './maintenance/collapse-stale-chat-caches';
 import { sweepOrphanedThumbnails } from './maintenance/sweep-orphaned-thumbnails';
 import { enqueueFoldCatchups } from './maintenance/fold-catchup';
@@ -98,7 +98,9 @@ const RECENT_RUN_WINDOW_MS = 20 * 60 * 60 * 1000;
 /** Summary returned by a single maintenance pass. */
 export interface MaintenanceSweepSummary {
   jobs: { completed: number; dead: number };
-  assets: { staleChats: number; chatsCollapsed: number; filesDeleted: number };
+  /** With what the sweep could not do, and why. */
+  assets: Pick<StaleChatCollapseSummary,
+    'staleChats' | 'chatsCollapsed' | 'filesDeleted' | 'chatsNotDone' | 'picturesNotJudged' | 'picturesRefused' | 'notDoneBecause'>;
   caches: {
     staleChats: number;
     chatsCollapsed: number;
@@ -212,7 +214,9 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
 
   const summary: MaintenanceSweepSummary = {
     jobs: { completed: 0, dead: 0 },
-    assets: { staleChats: 0, chatsCollapsed: 0, filesDeleted: 0 },
+    assets: {
+      staleChats: 0, chatsCollapsed: 0, filesDeleted: 0, chatsNotDone: 0, picturesNotJudged: 0, picturesRefused: 0, notDoneBecause: [],
+    },
     caches: {
       staleChats: 0,
       chatsCollapsed: 0,
@@ -253,6 +257,10 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
         staleChats: result.staleChats,
         chatsCollapsed: result.chatsCollapsed,
         filesDeleted: result.filesDeleted,
+        chatsNotDone: result.chatsNotDone,
+        picturesNotJudged: result.picturesNotJudged,
+        picturesRefused: result.picturesRefused,
+        notDoneBecause: result.notDoneBecause,
       };
     });
 

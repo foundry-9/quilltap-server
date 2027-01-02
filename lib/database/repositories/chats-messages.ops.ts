@@ -39,12 +39,59 @@ import {
 } from '@/lib/chat/chat-activity';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { withClosedFileMark } from '@/lib/process/closed-file-text';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 /** A message whose `attachments` name a stored file ({@link ChatMessagesOps.findAttachmentUses}). */
 export interface AttachmentUse {
   fileId: string;
   chatId: string;
   messageId: string;
+}
+
+/**
+ * The message up to which a pass over the messages came. Its rowid alone is no
+ * mark: SQLite gives the last one out again once its message is deleted, and may
+ * number them all afresh in a VACUUM. Together with the id it can be told whether
+ * it still holds.
+ */
+export interface MessageMark {
+  rowid: number;
+  id: string;
+}
+
+/** The messages stored after the first, up to and with the second. */
+interface MessageSlice {
+  after: number;
+  to: MessageMark;
+}
+
+/** Few enough that a pass over their `attachments` holds the server for some milliseconds only. */
+const MESSAGES_PER_SLICE = 2_000;
+
+/**
+ * The messages stored after `mark` in slices, those added while the slices are
+ * read included. When the mark no longer holds, which is asked before each
+ * slice, what is stored since cannot be told, and the pass begins again.
+ */
+async function* slicesOfMessages(mark: MessageMark | null): AsyncGenerator<MessageSlice> {
+  for (let last = mark; ;) {
+    if (last) {
+      const [there] = await rawQuery<Array<{ id: string }>>('SELECT "id" FROM "chat_messages" WHERE rowid = ?', [last.rowid]);
+      if (there?.id !== last.id) {
+        logger.debug('The last message that was read is gone or has another number; reading the messages from the first', { rowid: last.rowid });
+        last = null;
+      }
+    }
+    const after = last?.rowid ?? 0;
+    const [to] = await rawQuery<MessageMark[]>(
+      `SELECT rowid AS "rowid", "id" FROM "chat_messages"
+        WHERE rowid = (SELECT MAX("at") FROM (SELECT rowid AS "at" FROM "chat_messages" WHERE rowid > ? ORDER BY rowid LIMIT ?))`,
+      [after, MESSAGES_PER_SLICE],
+    );
+    if (!to) return;
+    yield { after, to };
+    last = to;
+  }
 }
 
 /** What the messages of some chats carry ({@link ChatMessagesOps.findAttachmentIdsInChats}). */
@@ -594,31 +641,63 @@ export class ChatMessagesOps {
     const wanted = [...new Set(ids.filter(Boolean))];
     if (wanted.length === 0) return [];
     return safeQuery(async () => {
-      const list = JSON.stringify(wanted);
-      // A sound list, an array of text and nothing else, is unpacked and its ids
-      // looked up among the wanted ones. A damaged one cannot be, so the wanted
-      // ids are looked for in its text. The CASE keeps `json_type` and
-      // `json_each` off text that is not JSON.
-      const uses = await rawQuery<AttachmentUse[]>(
-        `SELECT DISTINCT named.value AS "fileId", m."chatId" AS "chatId", m."id" AS "messageId"
-           FROM "chat_messages" AS m
-          CROSS JOIN json_each(
-            CASE WHEN CASE WHEN NOT json_valid(m."attachments") THEN 0
-                           WHEN json_type(m."attachments") <> 'array' THEN 0
-                           ELSE NOT EXISTS (SELECT 1 FROM json_each(m."attachments") AS entry WHERE entry.type <> 'text') END
-                 THEN m."attachments" ELSE ? END
-          ) AS named
-          WHERE m."type" = 'message'
-            AND m."attachments" IS NOT NULL
-            AND m."attachments" NOT IN ('', '[]', 'null')
-            AND named.value IN (SELECT value FROM json_each(?))
-            AND instr(m."attachments", named.value) > 0
-          ORDER BY m."createdAt", m."id"`,
-        [list, list],
-      );
+      const uses = await this.selectAttachmentUses(wanted);
       logger.debug('Messages using some files', { asked: wanted.length, uses: uses.length });
       return uses;
     }, 'Failed to find which messages use some files', { count: wanted.length, firstId: wanted[0] });
+  }
+
+  /**
+   * {@link findAttachmentUses} for work that nobody waits for: one pass over the
+   * messages in slices, between which others get a turn. `readTo` says how far
+   * the pass came; a later call with it as `after` reads only the messages
+   * stored since, which costs next to nothing, or all of them again when that
+   * can no longer be told ({@link MessageMark}). An older message whose
+   * `attachments` change after it was read is not seen.
+   *
+   * @throws when the messages cannot be read, as `findAttachmentUses` does
+   */
+  async findAttachmentUsesInSlices(ids: readonly string[], after: MessageMark | null = null): Promise<{ uses: AttachmentUse[]; readTo: MessageMark | null }> {
+    const wanted = [...new Set(ids.filter(Boolean))];
+    if (wanted.length === 0) return { uses: [], readTo: after };
+    return safeQuery(async () => {
+      // By message and file: a pass that begins again meets some of them twice.
+      const uses = new Map<string, AttachmentUse>();
+      let readTo = after;
+      const slices = await forEachRow(slicesOfMessages(after), async (slice) => {
+        for (const use of await this.selectAttachmentUses(wanted, slice)) uses.set(`${use.messageId} ${use.fileId}`, use);
+        readTo = slice.to;
+      });
+      logger.debug('Messages using some files, read in slices', { asked: wanted.length, after: after?.rowid, readTo: readTo?.rowid, slices, uses: uses.size });
+      return { uses: [...uses.values()], readTo };
+    }, 'Failed to find which messages use some files', { count: wanted.length, firstId: wanted[0] });
+  }
+
+  /** The query behind both, over all messages or one slice of them. */
+  private selectAttachmentUses(wanted: readonly string[], slice?: MessageSlice): Promise<AttachmentUse[]> {
+    const list = JSON.stringify(wanted);
+    // A sound list, an array of text and nothing else, is unpacked and its ids
+    // looked up among the wanted ones. A damaged one cannot be, so the wanted
+    // ids are looked for in its text. The CASE keeps `json_type` and
+    // `json_each` off text that is not JSON.
+    return rawQuery<AttachmentUse[]>(
+      `SELECT DISTINCT named.value AS "fileId", m."chatId" AS "chatId", m."id" AS "messageId"
+         FROM "chat_messages" AS m
+        CROSS JOIN json_each(
+          CASE WHEN CASE WHEN NOT json_valid(m."attachments") THEN 0
+                         WHEN json_type(m."attachments") <> 'array' THEN 0
+                         ELSE NOT EXISTS (SELECT 1 FROM json_each(m."attachments") AS entry WHERE entry.type <> 'text') END
+               THEN m."attachments" ELSE ? END
+        ) AS named
+        WHERE m."type" = 'message'
+          ${slice ? 'AND m.rowid > ? AND m.rowid <= ?' : ''}
+          AND m."attachments" IS NOT NULL
+          AND m."attachments" NOT IN ('', '[]', 'null')
+          AND named.value IN (SELECT value FROM json_each(?))
+          AND instr(m."attachments", named.value) > 0
+        ORDER BY m."createdAt", m."id"`,
+      [list, ...(slice ? [slice.after, slice.to.rowid] : []), list],
+    );
   }
 
   /**

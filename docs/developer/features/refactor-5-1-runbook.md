@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 242 of 557 rows have landed; the last is S14.P4 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 243 of 557 rows have landed; the last is S11.P11 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -292,7 +292,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S11.P7 | An archived character keeps its bundle |  | B |  | L204 (#1666) | 2027-01-01 |
 | S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 (#1695) | 2027-01-02 |
 | S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
-| S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212, L358 | |
+| S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212 (#1705), L358 (#1706) | 2027-01-02 |
 
 ### Stage 6b: fixes in place: transfer, reads and start-up
 
@@ -1187,3 +1187,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — Row S15.P23 added, which makes 556: the owner ruled that a person who has lost the mount index and has no backup of it gets a deliberate way to start without it (for example a CLI command that makes a new one after saying what is lost), as a row of its own after S15.P22. Until then such an instance does not start.
 - 2027-01-02 — Row S14.P32 added for #1701, which makes 557: under Skip an import still wrote the file's documents into a store that is already here, so a document edited since the export went back to the exported text with no warning (found while the brief for S14.P6 was written). The owner ruled that under Skip a file that is in the export and missing from the store here is added, and one that is here is never touched. It runs after S14.P6, which changes the same importer.
 - 2027-01-02 — S14.P4 landed after one rework round. Its reader showed that a new character whose document store could not be filled left that store behind at every try, unnamed, because the create step removed its own row and left the store; the rework mended that in the create step of every store-backed owner (a character, a project, a group), which now removes the store it made and never one it found or adopted. A re-reader failed each kind of create at each step beside an older owner of the same name, and that owner's store and document were untouched. One case of the phase was struck: S1.P23 had already fixed a second mapping whose character is gone. Left: #1704.
+- 2027-01-02 — S11.P11 landed after two rework rounds, with two readers and a re-reader. The readers showed that the first version could still delete a picture made with the image tool (one moved by hand into a folder named for backdrops), and scanned every message for each quiet chat every day though nothing was deleted (21 seconds a run for 50 chats over 100,000 messages); the re-reader then showed two wrong deletes in the check made just before each delete (a message that took the row number of a deleted one, and a file uploaded over the old backdrop). Decided during the run: a picture made, stored or filed less than a day ago is never a candidate, which closes a gap older than the row (a backdrop stored a moment before its job binds it). A sweep now costs at most one pass over the messages. The first sweep after this row clears the backlog of superseded portraits, and they cannot be brought back: a backup first is wise. Left: #1707.

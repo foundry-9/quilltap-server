@@ -759,7 +759,7 @@ Choices the entry left open:
 
 What the guard does to an ordinary request: a picture uploaded to the chat or made in it is deleted on one question, as before. One whose only tie to the chat is a message now brings a second question.
 
-L358, for whoever takes it: a picture of `generate_image` is stored under `tool/` in Lantern Backgrounds, and a backdrop under `generated/` or `story-backgrounds/`, so `generated-image-kind.ts` can tell them apart. For a picture that was filed again after an upgrade, a restore or an import it needs the folder from `filedFolderPaths`, as the chat gallery asks for it.
+The owner ruled on 2026-12-28 (D20), and S11.P11 built L358. What it was told: a picture of `generate_image` is stored under `tool/` in Lantern Backgrounds, and a backdrop under `generated/` or `story-backgrounds/`, so `generated-image-kind.ts` can tell them apart. For a picture that was filed again after an upgrade, a restore or an import it needs the folder from `filedFolderPaths`, as the chat gallery asks for it.
 
 Left for later rows: a character's portrait opened from the avatar beside a message still offers Delete, and the route still answers "Chat not found" when no message carries the portrait.
 

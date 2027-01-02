@@ -122,6 +122,20 @@ describe('ChatAvatarTimelineRepository', () => {
     expect((await repo.findImageIdsForCharacter(CHAR_A)).sort()).toEqual(['a-0', 'a-1'])
   })
 
+  it('says which images some row names, whatever chat or character it is of', async () => {
+    await repo.record({ chatId: CHAT, characterId: CHAR_A, imageId: 'a-1', source: 'generated', priorImageId: 'a-0' })
+    await repo.record({ chatId: CHAT, characterId: CHAR_B, imageId: 'b-1', source: 'generated', priorImageId: null })
+    expect(await repo.findImagesNamed(['a-0', 'b-1', 'c-1'])).toEqual(new Set(['a-0', 'b-1']))
+    rawQuery.mockClear()
+    expect(await repo.findImagesNamed([])).toEqual(new Set())
+    expect(rawQuery).not.toHaveBeenCalled()
+  })
+
+  it('throws when the named images cannot be read: one that no row names may be deleted', async () => {
+    db.exec('DROP TABLE "chat_avatar_timeline"')
+    await expect(repo.findImagesNamed(['a-0'])).rejects.toMatchObject({ code: 'READ_FAILED' })
+  })
+
   it('never throws: a database failure is reported as skipped', async () => {
     getRawDatabase.mockReturnValue(null)
     const outcome = await repo.record({ chatId: CHAT, characterId: CHAR_A, imageId: 'img-1', source: 'generated', priorImageId: null })

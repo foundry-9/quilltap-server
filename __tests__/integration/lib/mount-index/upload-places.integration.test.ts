@@ -19,6 +19,7 @@ import path from 'path';
 
 import { failDiskReadsOf } from '../../../helpers/disk-fault';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { createDocument, ensureDocument, readDocument, readDocumentBytes, renameDocument, writeDocument } from '@/lib/documents/core';
@@ -365,7 +366,9 @@ afterAll(async () => {
     });
 
     it('is known for an album picture by the clean-up, the gallery search, the chat gallery and the research tool', async () => {
-      await fs.symlink('maps', inShelf('photos'));
+      // The clean-up takes backdrops, so the album is where a backdrop could be.
+      await fs.mkdir(inShelf('restored/story-backgrounds'), { recursive: true });
+      await fs.symlink('restored/story-backgrounds', inShelf('photos'));
       const repos = getRepositories();
       const saved = await save(await picture('ferry', 60), 'The ferry');
       const direction = new Float32Array([1, 0, 0]);
@@ -387,11 +390,13 @@ afterAll(async () => {
       expect((await getChatGallery(chatId, repos)).entries).toEqual([expect.objectContaining({ id: saved.linkId, source: 'kept' })]);
 
       // Filed for the chat as its generated pictures are, beside one that is a leftover.
-      const left = (await upload('maps2/left.webp', 'a leftover')).linkId!;
+      const left = (await upload('imported/story-backgrounds/left.webp', 'a leftover')).linkId!;
       for (const linkId of [saved.linkId, left]) {
         await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: { source: 'GENERATED', category: 'IMAGE' } as never, subjects: [chatId] });
+        getRawMountIndexDatabase()!.prepare("UPDATE doc_mount_file_links SET originalFileName = 'story_background_1700000000000.webp' WHERE id = ?").run(linkId);
       }
-      expect(await collapseStaleChatAssets()).toMatchObject({ filesDeleted: 1 });
+      // Two days on: what was stored within the day is left alone.
+      expect(await collapseStaleChatAssets(Date.now() + 2 * 24 * 60 * 60 * 1000)).toMatchObject({ filesDeleted: 1, notDoneBecause: [] });
       expect(await repos.docMountFileLinks.findByIdWithContent(saved.linkId)).not.toBeNull();
       expect(await repos.docMountFileLinks.findByIdWithContent(left)).toBeNull();
     });

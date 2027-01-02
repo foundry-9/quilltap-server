@@ -103,8 +103,8 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 (#1542) |
 | L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 (#1541) |
 | L210 | low | private findings: see .claude/plans/ | private findings: see .claude/plans/ | traced | P10 |
-| L212 | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
-| L358 | medium | The nightly clean-up of a quiet chat deletes generated pictures that messages still show (found by S6.P26; its detail is in the S6 spec) | `collapseOneChat`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | reproduced | P11 |
+| L212 (#1705) | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
+| L358 (#1706) | medium | The nightly clean-up of a quiet chat deletes generated pictures that messages still show (found by S6.P26; its detail is in the S6 spec) | `collapseOneChat`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | reproduced | P11 |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `DELETE`, `server/routes/v1/tags/[id]/route.ts`. Moved here from S2.P7 | traced; the second half has no reachable gap today | P14 |
 | L201 (#1210) | medium | "Delete all data" can leave API keys and rows and report a complete reset | `deleteUserData`, `deleteAllUserData`, `lib/backup/restore/delete-service.ts`. A key that does not validate survives every time | traced | P12 |
 | L349 (#1289) | low | Delete All Data reports archived-character bundles as deleted when some could not be removed | `wipe`, `lib/backup/restore/delete-service.ts` | reproduced | P26 |
@@ -1010,3 +1010,39 @@ Left:
 - Another window that shows a group goes on counting the character until it reads the group again.
 - Plugin data, the wear ledger and the timelines still go before the row, each with a failure that is only logged. P19 moves them into the transaction.
 - Left: #1676.
+
+### S11.P11 — Superseded portraits of quiet chats (2027-01-02)
+
+L212 and L358 were reproduced and are fixed. Nothing was struck. Of the cases the phase names, "an old line draws with it" passed before the change, because every portrait in a vault stayed; it guards the new rule. In "the newest per outfit" only the keeping half already held.
+
+Landed: the rule in `collapse-stale-chat-assets.ts`, as `kindsOf` (what is ever a candidate), `skipReason` (each picture by itself) and `whatStillShows` (the pictures of all chats together, and each again just before it goes). `findPicturesShown` is taken out of S11.P1's `withoutThoseInUse` and shared. New reads: `avatarTimeline.findImagesNamed`, `chats.findAttachmentUsesInSlices`, `docMountLinkMeta.findFilingTimes`, and `isReusableAvatar` (`avatar-cache.ts`), which shares its order and filter with the cache's own lookup. Suites: `collapse-stale-chat-assets.test.ts`, now on `fakeRepositories`, and `superseded-pictures-of-quiet-chats.integration.test.ts` on a real instance.
+
+What it does in practice: each portrait that the avatar job binds gets a timeline row, so most stay. One that goes has no such row, because it was bound before the timeline existed or its row was not written, and a newer one of the same outfit is there.
+
+What a sweep costs: the messages are read only for pictures that nothing else keeps. So a sweep in which the timeline and the other checks keep every picture reads none, and any other reads them once, in slices of 2,000, however many chats there are. Each picture that goes costs a few short reads more. A picture that only a message of another chat keeps, or whose store refuses the delete, brings that one pass every day. Measured on a throwaway instance with 50 quiet chats, 100,000 messages and two worn portraits in each chat: 0.4 s with nothing to delete, and 1.0 s when 50 portraits went. On a busy machine the event loop was held for up to 48 ms at a time.
+
+Departures and additions:
+
+- **The place is asked together with the store, and with a mark.** `generated/` counts in the Lantern's store only, `images/history/`, directly, in a character's vault only, and `story-backgrounds/` and `character-avatars/` in a project's own store or for a file that was filed again. A backdrop must also have the name the Lantern has stored every backdrop under since 2.10 (`story_background_…`), which the link keeps through a move, and a portrait its key. So an image-tool picture that somebody moves among the backdrops stays.
+- **A picture that is less than a day old stays.** A job stores its picture before the chat is pointed at it, and an import files what its chats are to show. The latest of three times decides: when the link was made, when the picture was, and when it was filed for the chat. A move changes none of them. A time that cannot be read counts as now.
+- **The newest of an outfit is what the cache can hand out.** So the newest that no uncensored profile drew stays too, for a chat that may use no other, and the newest is asked for each character. A portrait with no outfit or no character recorded stays.
+- **More readers than the phase lists protect a picture**: a project's background, the operator's profile picture, another chat's backdrop or portraits, and another chat that the picture is filed for, whose gallery lists it. A backdrop that was set by hand as a face counts as drawn by old lines.
+- **A picture is asked for by its older ids as well**: the content's id, which some old lines hold, and the `files.id`s from before 4.17.
+- **Everything is asked again just before a picture goes**, with its chat as it is then, and the messages stored since the pass. One that was moved, or whose chat is active again, stays. So does what stands in its place under the same link: an upload that replaced it, other content, or other details. In a folder on disk the file itself is read and compared, because the index may not know of a change yet.
+- **How far the pass came is a rowid together with the message's id.** SQLite gives the last rowid out again when its message is deleted, and may number the rows afresh in a `VACUUM`. When the two no longer belong together, the messages are read from the first again. No column of `chat_messages` counts the writes, and the full-text index's own numbers cover only the messages it indexes.
+- **What no chat decides is read before the walk.** A project with no settings to be found, or a character whose list of avatars is damaged, stops the sweep there, once. The summary of the sweep and of the maintenance pass counts the chats and pictures that were not done, a store that refused a delete included, and says why; one warning does too.
+- **`isStale` throws when the messages cannot be read**, in the cache sweep too, which then passes that chat over. `filedFolderPaths` has a strict form. The walk over the chats is a `forEachRow`, for the cache sweep too.
+- `help/keep-image-tools.md` said that a character's generated pictures are tidied up. D20 ends that.
+
+Left:
+
+- A project with no settings, or a character with a damaged list of avatars, stops this clean-up until it is mended, as it does a character's delete.
+- What the text of a line shows does not protect a picture (the owner's ruling, 2027-01-01), nor does a document that names one by its address (#1478).
+- In a project store that is a folder on disk, a use that is set while the file is being removed is not seen.
+- A backdrop that lost its stored name stays for good.
+- An import with Overwrite reuses an old link, with its old times, before its chat is replaced. A sweep in those moments could take the picture; the bundle still has the bytes.
+- An import's reconcile rewrites the attachments of messages that the pass may already have read, so a use it puts there is not seen.
+- A conversion or a disk sync resets the stored name to the file's current name. An image-tool picture that a person named `story_background_…` and put where backdrops are could then count as one.
+- The list of a character's avatar rolls gets shorter: older takes of one outfit go with the quiet chat they were made for.
+- The sweep still loads every chat whole; that is S13.P21's.
+- Left: #1707.

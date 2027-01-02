@@ -1,7 +1,6 @@
 {
   "$comment": "Lists read from the database only to be counted, per file, from before the gate (__tests__/unit/architecture/count-by-length.test.ts). A number here only goes down: count in SQL, and lower it in the same change.",
   "reads": {
-    "lib/background-jobs/maintenance/collapse-stale-chat-assets.ts": 1,
     "lib/characters/archive-service.ts": 2,
     "lib/chat-documents/document-mode.ts": 1,
     "lib/database/repositories/doc-mount-points.repository.ts": 1,

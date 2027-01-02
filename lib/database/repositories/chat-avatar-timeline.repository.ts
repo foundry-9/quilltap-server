@@ -30,6 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { unitOfWork } from '../unit-of-work';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
@@ -232,6 +233,26 @@ export class ChatAvatarTimelineRepository {
       [characterId],
     );
     return rows.map((r) => r.imageId);
+  }
+
+  /**
+   * Which of these images some row names, whichever chat and character it is
+   * of: old bubbles still draw with them, so the stale-chat sweep keeps them.
+   *
+   * @throws RepositoryReadError: an image no row names may be deleted
+   */
+  async findImagesNamed(imageIds: readonly string[]): Promise<Set<string>> {
+    const wanted = [...new Set(imageIds.filter(Boolean))];
+    if (wanted.length === 0) return new Set();
+    return safeQuery(async () => {
+      const list = sqlInList(wanted);
+      const rows = await rawQuery<Array<{ imageId: string }>>(
+        `SELECT DISTINCT "imageId" FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "imageId" IN ${list.sql}`,
+        list.params,
+      );
+      log.debug('Looked up which images the avatar timeline names', { asked: wanted.length, named: rows.length });
+      return new Set(rows.map((row) => row.imageId));
+    }, 'Error looking up which images the avatar timeline names', { collection: CHAT_AVATAR_TIMELINE_TABLE, asked: wanted.length });
   }
 
   /**
