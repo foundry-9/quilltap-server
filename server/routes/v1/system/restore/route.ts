@@ -89,7 +89,9 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
  * nothing deleted, unless `acceptMissingData` is true (#1001). A replace that
  * cannot stop the running background jobs answers 409 `JOBS_STILL_RUNNING`,
  * with nothing deleted either. So does a replace with a backup that a newer
- * Quilltap made: 409 `BACKUP_FROM_NEWER_VERSION`, whatever was accepted.
+ * Quilltap made: 409 `BACKUP_FROM_NEWER_VERSION`, whatever was accepted. An
+ * import as new data that cannot read the tags here answers 503
+ * `TAGS_UNREADABLE` (`TagsUnreadableError`), with nothing written.
  */
 async function handleRestore(req: Request): Promise<ApiResponse> {
   // A malformed body is the middleware's 400. Replace mode spares

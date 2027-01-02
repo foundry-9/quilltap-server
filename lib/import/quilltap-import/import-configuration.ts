@@ -68,7 +68,15 @@ export async function importPromptTemplates(
         isBuiltIn: false,
         ...(duplicate ? { name: `${template.name} (imported)` } : {}),
       }),
-      overwrite: { update: (existing) => promptTemplates.update(existing.id, templateData) },
+      overwrite: {
+        update: (existing) => {
+          // A file that says nothing of tags is one whose tags were taken out
+          // because those here could not be read (`unread-tags.ts`): the
+          // template keeps the tags it has, and takes the rest of the file.
+          const { tags: _tags, ...withoutTags } = templateData;
+          return promptTemplates.update(existing.id, template.tags === undefined ? withoutTags : templateData);
+        },
+      },
       warnings,
     }));
   }

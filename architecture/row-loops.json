@@ -71,7 +71,7 @@
     "lib/import/quilltap-import/import-configuration.ts": 3,
     "lib/import/quilltap-import/import-disguise-timeline.ts": 3,
     "lib/import/quilltap-import/import-document-stores.ts": 10,
-    "lib/import/quilltap-import/import-entities.ts": 19,
+    "lib/import/quilltap-import/import-entities.ts": 16,
     "lib/import/quilltap-import/import-files.ts": 4,
     "lib/import/quilltap-import/import-wardrobe-history.ts": 1,
     "lib/import/quilltap-import/import-wardrobe-images.ts": 4,

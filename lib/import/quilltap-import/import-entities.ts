@@ -28,7 +28,7 @@ import { inApplyChain } from '@/lib/background-jobs/host/job-dispatcher';
 import { withTransaction } from '@/lib/database/manager';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
-import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
+import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, arriveTagsOfWritten, countsFrom, noteWritten, tagArrivals } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { settleArrivedRoom } from '@/lib/backup/arrival/room';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
@@ -40,6 +40,7 @@ import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { getErrorMessage } from '@/lib/error-utils';
+import { mapTagIds } from '@/lib/tags/ids';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { withImportedGlyph, withImportedTagGlyph } from './import-glyphs';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -56,33 +57,14 @@ export async function importTags(
   warnings: string[]
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
+  const arrivals = tagArrivals(idMaps, repos, warnings);
   for (const tag of tags) {
-    const { id: _, createdAt, updatedAt, ...tagData } = withImportedTagGlyph(
-      withoutLegacyOwner(tag),
-      `the tag "${tag.name}"`,
-      warnings,
+    // A tag of one name is one tag, so a duplicate is never made: Duplicate does what Skip does.
+    const outcome = await arrivals.arrive(
+      withImportedTagGlyph(tag, `the tag "${tag.name}"`, warnings),
+      { overwrite: options.conflictStrategy === 'overwrite', preserveIds: options.preserveIds, idMap: idMaps.tags },
     );
-    noteWritten(idMaps, tally.add(await insertUnderPolicy<Tag>({
-      kind: 'tag',
-      label: tag.name,
-      incomingId: tag.id,
-      strategy: options.conflictStrategy,
-      preserveIds: options.preserveIds,
-      findExisting: () => repos.tags.findById(tag.id),
-      create: ({ id, duplicate }) => repos.tags.create(
-        duplicate
-          ? {
-              ...tagData,
-              name: `${tagData.name} (imported)`,
-              nameLower: `${tagData.nameLower || tagData.name.toLowerCase()} (imported)`,
-            }
-          : tagData,
-        id ? { id } : undefined
-      ),
-      overwrite: { update: (existing) => repos.tags.update(existing.id, tagData) },
-      idMap: idMaps.tags,
-      warnings,
-    })));
+    noteWritten(idMaps, tally.add(outcome));
   }
   return countsFrom(tally);
 }
@@ -135,7 +117,7 @@ export async function importRoleplayTemplates(
   for (const template of templates) {
     migrateLegacyTemplateFields(template);
     const { id: _, createdAt, updatedAt, isBuiltIn: _builtIn, ...templateData } = withoutLegacyOwner(template);
-    noteWritten(idMaps, tally.add(await insertUnderPolicy<RoleplayTemplate>({
+    const outcome = tally.add(await insertUnderPolicy<RoleplayTemplate>({
       kind: 'roleplay template',
       label: template.name,
       incomingId: template.id,
@@ -156,7 +138,9 @@ export async function importRoleplayTemplates(
       refuseOverwrite: (existing) => (existing.isBuiltIn ? 'it is a built-in template' : null),
       idMap: idMaps.roleplayTemplates,
       warnings,
-    })));
+    }));
+    noteWritten(idMaps, outcome);
+    await arriveTagsOfWritten(outcome, template, options, idMaps, globalRepos, warnings);
   }
   return countsFrom(tally);
 }
@@ -541,7 +525,8 @@ export async function importChats(
         const titledRow = duplicate ? { ...row, title: `${chatData.title} (imported)` } : row;
         const { chat: settledRow, warning: roomWarning } = settleArrivedRoom(titledRow, 'copy');
         const newChat = await repos.chats.create(
-          settledRow,
+          // A file that says nothing of the chat's tags leaves the replaced chat's.
+          replacing && !chat.tags ? { ...settledRow, tags: replacing.tags } : settledRow,
           { ...(id ? { id } : {}), ...dates }
         );
         if (roomWarning) createWarnings.push(roomWarning);
@@ -567,6 +552,7 @@ export async function importChats(
     });
     tally.add(outcome);
     noteWritten(idMaps, outcome);
+    await arriveTagsOfWritten(outcome, chat, options, idMaps, repos, warnings);
     if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.id) {
       idMaps.writtenChats.add(chat.id);
       idMaps.writtenChatTitles?.set(chat.id, createdTitle);
@@ -873,9 +859,7 @@ export async function importMemories(
       // Remap tags if present
       let newTags = memory.tags;
       if (memory.tags && memory.tags.length > 0) {
-        newTags = memory.tags
-          .map((tagId) => idMaps.tags.get(tagId) || tagId)
-          .filter((id) => id !== null) as string[];
+        newTags = mapTagIds(memory.tags, (tagId) => idMaps.tags.get(tagId) ?? tagId);
       }
 
       // `embedding` is excluded on purpose. A vector is only meaningful

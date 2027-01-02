@@ -96,6 +96,12 @@ exports[`single-user equivalence an export of every type streams the records rec
         "_tagNames": [
           "Night Ferry",
         ],
+        "_tags": [
+          {
+            "id": "<id:3>",
+            "name": "Night Ferry",
+          },
+        ],
         "aliases": [],
         "archiveFileId": undefined,
         "archivedAt": undefined,
@@ -886,6 +892,12 @@ exports[`single-user equivalence an export of every type streams the records rec
         ],
         "_tagNames": [
           "Brass Fittings",
+        ],
+        "_tags": [
+          {
+            "id": "<id:51>",
+            "name": "Brass Fittings",
+          },
         ],
         "activeTerminalSessionId": undefined,
         "activeTypingParticipantId": undefined,

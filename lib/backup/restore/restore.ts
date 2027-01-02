@@ -96,6 +96,8 @@ import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-p
 import { RESTORED_ITEM_PICTURES } from '../item-picture-kinds';
 import { repointItemPictures, type PlannedItemPictures } from './repoint-item-pictures';
 import { settleArrivedRoom } from '../arrival/room';
+import { matchBackupTags } from '../arrival/tags';
+import { tagNameKey } from '@/lib/tags/name';
 import { archivedRotationOf } from '../chat-rotation';
 import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
@@ -371,8 +373,12 @@ async function restoreArchive(
   // Kept for the instance settings, whose ids are remapped as they are
   // written (22o), after every row the backup carries has its new id.
   let remapper: UuidRemapper | null = null;
+  /** As new data: the ids of the tags to write. The others are here already. */
+  let tagsToWrite: Set<string> | null = null;
   if (mode === 'new-account') {
     remapper = new UuidRemapper();
+    // Before any row is remapped, so that every reference gets the id that is here.
+    tagsToWrite = await matchBackupTags(data.tags, remapper, getRepositories().tags);
     // Planned against the original data with the same remapper, so each
     // pointer resolves to the id its link (or an older backup's row) receives.
     const original = data;
@@ -449,8 +455,14 @@ async function restoreArchive(
   const tagTally = new OutcomeTally();
   for (const tag of data.tags) {
     const { createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
+    if (tagsToWrite && !tagsToWrite.delete(tag.id)) {
+      tagTally.add({ status: 'skipped', id: tag.id });
+      continue;
+    }
+    // In place, `nameLower` stays as it was, so that two older tags whose names are now one stay two.
+    const nameLower = (tagsToWrite ? null : tagData.nameLower) || tagNameKey(tagData.name);
     await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
-      repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
+      repos.tags.create({ ...tagData, nameLower }, { id: tag.id, ...archivedTimestamps(tag) }));
   }
 
   // 2–4. Connection, image and embedding profiles (no entity dependencies,

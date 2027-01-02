@@ -101,12 +101,13 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
 - Use it to merge data from another instance, or to try a backup out safely.
-- Existing data is left untouched. Items from the backup become additional copies. A theme already installed here is kept as it is.
+- Existing data is left untouched. Items from the backup become additional copies, except tags. A theme already installed here is kept as it is.
 - Restored themes are loaded right away, so you can choose them without restarting Quilltap. If a restored theme cannot be loaded, the restore says so in its warnings, and that theme is not offered until you install a working copy.
 - A backup made by a newer version of Quilltap can be imported. Anything in it that your version does not know is left out, and a warning in the summary names the version that made it.
 - Background tasks keep running, and none are removed.
 - Autonomous rooms arrive stopped and do not run until you start them, so that a copy does not spend money by itself. Their schedules and limits are kept, and a warning names each one. See [Autonomous Rooms](autonomous-rooms.md).
-- Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
+- Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template or character points at that item's new copy, and one that points at a tag points at the tag the backup's items got.
+- A tag from the backup that you already have is not added again. It counts as the same tag if it has the same ID or, if not, the same name, ignoring capital letters, spaces around the name and different ways of storing an accented letter. Yours keeps its name and style, and the items from the backup that had the tag get yours. Other tags are added. An item whose tags turn out to be the same tag here gets it once. If Quilltap cannot read which tags you have, the import stops before it has added anything, and a message says so. Try again, and if it keeps failing, restart Quilltap.
 - A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
 - Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
 

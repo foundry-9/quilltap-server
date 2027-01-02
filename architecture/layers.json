@@ -9,6 +9,7 @@
     { "glob": "lib/database/repository-errors.ts", "layer": "core", "reason": "Imports nothing, and lib/public-error-text.ts (core) tells a damaged stored row by it." },
     { "glob": "lib/export/left-out.ts", "layer": "data", "reason": "Imports only the database's error vocabulary and the logger, and the character archive (domain) says by it what a bundle lacks." },
     { "glob": "lib/profiles/names.ts", "layer": "core", "reason": "Imports nothing, and the repositories and the owner re-home (data) check names by it." },
+    { "glob": "lib/tags/name.ts", "layer": "core", "reason": "Imports nothing, and the tags repository (data) compares names by it." },
     { "glob": "lib/profiles/kinds.ts", "layer": "core", "reason": "Imports nothing, and the API contract's profile family (data) reads it." },
     { "glob": "lib/embedding/failure-kind.ts", "layer": "core", "reason": "Pure, and the embedding-status repository (data) tells a failure for good from one that may pass by it." },
     { "glob": "lib/chat/swipe-variants.ts", "layer": "core", "reason": "Imports nothing, and repositories and domains read a chat's transcript through it." },

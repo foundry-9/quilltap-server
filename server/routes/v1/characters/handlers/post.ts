@@ -34,6 +34,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { API } from '@/lib/api/contract';
 import { quickCreateSchema, wizardRequestSchema } from '@/lib/api/contract/schemas/characters';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
+import { mapTagIds } from '@/lib/tags/ids';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
@@ -343,7 +344,7 @@ async function handleImport(req: Request, context: RequestContext) {
     const character = await repos.characters.create({
       ...importedData,
       isFavorite: false,
-      tags: tagIds,
+      tags: mapTagIds(tagIds),
       partnerLinks: [] as { partnerId: string; isDefault: boolean }[],
       avatarOverrides: [] as { chatId: string; imageId: string }[],
       defaultImageId: null,

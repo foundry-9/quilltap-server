@@ -75,6 +75,7 @@ import type {
   DocMountLinkSubject,
 } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { mapTagIds } from '@/lib/tags/ids';
 
 const moduleLogger = logger.child({ module: 'backup:uuid-remap' });
 
@@ -310,6 +311,9 @@ export function planCommonplaceReaddress(data: BackupData, remapper: UuidRemappe
  * row the backup does not carry stays unresolved, and the id-field table's
  * `onMissing` decides what becomes of it. Nothing is minted for a reference.
  *
+ * A tag has its id already when this is called: `matchBackupTags`
+ * (`../arrival/tags.ts`) gave a tag that is here the id it has here.
+ *
  * Wardrobe items, Inventory objects and Atlas entries are not issued ids:
  * their ids live in their own files and travel verbatim (see
  * {@link buildWardrobeItemIdRemap} and {@link verbatimItemIds}).
@@ -440,14 +444,14 @@ export function remapBackupData(
     return out;
   };
   const remappedLinkMeta = remapKeyedRows<DocMountLinkMeta>('docMountLinkMeta', data.docMountLinkMeta)
-    .map((meta) => ({ ...meta, tags: Array.isArray(meta.tags) ? meta.tags.map(remapLinkId) : [] }));
+    .map((meta) => ({ ...meta, tags: Array.isArray(meta.tags) ? mapTagIds(meta.tags, remapLinkId) : [] }));
   const remappedLinkSubjects = remapKeyedRows<DocMountLinkSubject>('docMountLinkSubject', data.docMountLinkSubjects)
     .map((subject) => ({ ...subject, subjectId: remapLinkId(subject.subjectId) }));
 
   const remappedFiles = remapRowsInPlace('file', data.files ?? []).map((file) => ({
     ...file,
     ...(Array.isArray(file.linkedTo) ? { linkedTo: file.linkedTo.map(remapLinkId) } : {}),
-    ...(Array.isArray(file.tags) ? { tags: file.tags.map(remapLinkId) } : {}),
+    ...(Array.isArray(file.tags) ? { tags: mapTagIds(file.tags, remapLinkId) } : {}),
   }));
 
   const remappedCharacters = data.characters.map((char) => {

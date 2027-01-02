@@ -52,6 +52,7 @@ import { importCaption } from './import-caption';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { mapTagIds } from '@/lib/tags/ids';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { findStoredFilesBySha256, type StoredFileRecord } from '@/lib/files/stored-file-records';
@@ -412,7 +413,7 @@ async function importIncomingStoredFile(
   messageIdCache: Map<string, Set<string>>,
   state: StoredFileImportState,
 ) {
-  const tags = file.tags.map((tagId) => idMaps.tags.get(tagId) ?? tagId);
+  const tags = mapTagIds(file.tags, (tagId) => idMaps.tags.get(tagId) ?? tagId);
   const subjectsOf = async () => {
     const { kept, dropped } = await remapLinkedTo(file.subjects, idMaps, repos, messageIdCache);
     state.droppedSubjects += dropped.length;

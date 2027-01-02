@@ -44,6 +44,11 @@ export class UuidRemapper {
     return newUuid;
   }
 
+  /** Settle the new id of an old one: that of a row which is here already. */
+  adopt(oldUuid: string, existingUuid: string): void {
+    this.mapping.set(oldUuid, existingUuid);
+  }
+
   /**
    * The new id already issued for an old one, or undefined. Unlike
    * {@link remap} this never mints: a reference whose target was never

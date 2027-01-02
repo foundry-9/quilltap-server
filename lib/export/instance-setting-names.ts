@@ -10,7 +10,8 @@
  * only when a setting names one, once per export or import.
  *
  * Names compare trimmed and case-insensitively (`normalizeProfileName`), as
- * connection-profile names are kept unique.
+ * connection-profile names are kept unique; a tag's by `tagNameKey`, as
+ * everywhere.
  *
  * @module export/instance-setting-names
  */
@@ -18,6 +19,7 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { normalizeProfileName } from '@/lib/profiles/names';
+import { tagNameKey } from '@/lib/tags/name';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { instanceSettingIdOccurrences } from '@/lib/instance-settings/portable';
 import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';
@@ -36,6 +38,10 @@ interface KindRows {
   /** Normalized name → the first row's id with that name. */
   byName: Map<string, string>;
 }
+
+/** What two names of one kind are compared by. */
+const nameKey = (kind: InstanceSettingIdKind, name: string): string =>
+  kind === 'tag' ? tagNameKey(name) : normalizeProfileName(name);
 
 /** The rows of one instance that settings can name, looked up lazily. */
 export interface InstanceSettingNameIndex {
@@ -82,7 +88,7 @@ export function createInstanceSettingNameIndex(): InstanceSettingNameIndex {
         const byName = new Map<string, string>();
         for (const row of list) {
           byId.set(row.id, row.name);
-          const normalized = normalizeProfileName(row.name ?? '');
+          const normalized = nameKey(kind, row.name ?? '');
           if (normalized && !byName.has(normalized)) byName.set(normalized, row.id);
         }
         moduleLogger.debug('Loaded rows instance settings can name', { kind, count: list.length });
@@ -109,7 +115,7 @@ export function createInstanceSettingNameIndex(): InstanceSettingNameIndex {
     },
     async idOfName(kind, name) {
       if (kind === 'character') return null;
-      return (await rowsOf(kind)).byName.get(normalizeProfileName(name)) ?? null;
+      return (await rowsOf(kind)).byName.get(nameKey(kind, name)) ?? null;
     },
     async has(kind, id) {
       if (kind === 'character') return (await characterName(id)) !== null;

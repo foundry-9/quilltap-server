@@ -7,6 +7,8 @@
  * These mocks match the user-owned repositories and `getRepositories()` return shapes.
  */
 
+import type { EveryRow } from '@/lib/database/repositories/every-row';
+import { everyRow } from '../../../helpers/every-row';
 import { jest } from '@jest/globals';
 import { insertTranscriptOver } from '../../../helpers/insert-transcript';
 import type {
@@ -58,6 +60,7 @@ export interface MockChatsRepository {
 }
 
 export interface MockTagsRepository {
+  readEvery: jest.Mock<() => Promise<EveryRow<Tag>>>;
   findById: jest.Mock<(id: string) => Promise<Tag | null>>;
   findAll: jest.Mock<() => Promise<Tag[]>>;
   create: jest.Mock<(data: Partial<Tag>) => Promise<Tag>>;
@@ -282,6 +285,7 @@ export function createMockChatsRepository(): MockChatsRepository {
  */
 export function createMockTagsRepository(): MockTagsRepository {
   return {
+    readEvery: jest.fn<() => Promise<EveryRow<Tag>>>().mockResolvedValue(everyRow()),
     findById: jest.fn<(id: string) => Promise<Tag | null>>().mockResolvedValue(null),
     findAll: jest.fn<() => Promise<Tag[]>>().mockResolvedValue([]),
     create: jest.fn<(data: Partial<Tag>) => Promise<Tag>>(),

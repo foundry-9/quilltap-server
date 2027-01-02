@@ -41,6 +41,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { mapTagIds } from '@/lib/tags/ids';
 import { INSTANCE_SETTING_KEYS, type InstanceSettingKey } from '@/lib/instance-settings/keys';
 
 const moduleLogger = logger.child({ module: 'backup:id-fields' });
@@ -533,7 +534,9 @@ export function remapEntity<T extends object>(
         if (rewritten !== element) differs = true;
         if (rewritten !== null) out.push(rewritten);
       }
-      return differs ? out : value;
+      if (!differs) return value;
+      // Two tags of a file can be one tag here.
+      return field.target === 'tag' ? mapTagIds(out as string[]) : out;
     }
     if (typeof value !== 'string' || value.length === 0) return value;
     return rewriteId(field, value);

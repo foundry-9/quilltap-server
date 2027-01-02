@@ -9,6 +9,8 @@
 
 import type { Tag, Memory } from '@/lib/schemas/types';
 import { TimestampSchema } from '@/lib/schemas/common.types';
+import { TagArrivals, type TagNaming } from '@/lib/backup/arrival/tags';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type {
   QuilltapExportManifest,
   QuilltapExport,
@@ -251,6 +253,8 @@ export interface ImportResult {
 
 export interface IdMappingState {
   tags: Map<string, string>;
+  /** How this import brings tags in; through {@link tagArrivals}. */
+  tagArrivals?: TagArrivals;
   characters: Map<string, string>;
   chats: Map<string, string>;
   connectionProfiles: Map<string, string>;
@@ -362,6 +366,27 @@ export function noteWritten(idMaps: IdMappingState, outcome: { status: string; i
   if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.id) {
     idMaps.writtenRows.add(outcome.id);
   }
+}
+
+/** The one {@link TagArrivals} of an import run, which reads the tags here once. */
+export function tagArrivals(idMaps: IdMappingState, repos: Pick<RepositoryContainer, 'tags'>, warnings: string[]): TagArrivals {
+  return (idMaps.tagArrivals ??= new TagArrivals(repos.tags, warnings));
+}
+
+/**
+ * Bring in the tags that an exported row names, when this import wrote the row.
+ * Reconciliation then points the row at them through `idMaps.tags`.
+ */
+export async function arriveTagsOfWritten(
+  outcome: { status: string },
+  row: TagNaming,
+  options: ImportOptions,
+  idMaps: IdMappingState,
+  repos: Pick<RepositoryContainer, 'tags'>,
+  warnings: string[],
+): Promise<void> {
+  if (outcome.status !== 'created' && outcome.status !== 'updated') return;
+  await tagArrivals(idMaps, repos, warnings).arriveNamedBy(row, { preserveIds: options.preserveIds, idMap: idMaps.tags });
 }
 
 /** A fresh, empty id-mapping state for one import run. */

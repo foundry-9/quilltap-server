@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.mocked(getServerSession).mockResolvedValue({ user: { id: 'user-1' } } as never)
   repos = useFakeRepositories({
     users: { findById: async () => ({ id: 'user-1' }) as never },
-    tags: { findById: async () => null, findByName: async () => null, findAll: async () => [], create: async (tag) => tag as never },
+    tags: { findByName: async () => null, readEvery: async () => ({ rows: [], skipped: [] }), create: async (tag) => tag as never },
   })
 })
 

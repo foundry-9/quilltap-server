@@ -218,11 +218,22 @@ export type ExportedWardrobeItem = WardrobeItem & {
 };
 
 /**
+ * What a tag of an exported row is called. An instance that does not have the id
+ * finds the tag by this name, or makes it. Files from before 5.1 have
+ * `_tagNames` alone.
+ */
+export interface ExportedTagName {
+  id: string;
+  name: string;
+}
+
+/**
  * Character with resolved relationships
  */
 export interface ExportedCharacter extends Character {
   _linkedPersonaNames?: string[];
   _tagNames?: string[];
+  _tags?: ExportedTagName[];
   /** Wardrobe items belonging to this character, exported alongside the character */
   wardrobeItems?: ExportedWardrobeItem[];
   /** Per-plugin metadata for this character, keyed by plugin name */
@@ -241,6 +252,7 @@ export interface ExportedChat extends ChatMetadata, BundleCursorFields {
     type: 'CHARACTER';
   }>;
   _tagNames?: string[];
+  _tags?: ExportedTagName[];
 }
 
 /**
@@ -248,6 +260,7 @@ export interface ExportedChat extends ChatMetadata, BundleCursorFields {
  */
 export interface ExportedRoleplayTemplate extends RoleplayTemplate {
   _tagNames?: string[];
+  _tags?: ExportedTagName[];
 }
 
 /**

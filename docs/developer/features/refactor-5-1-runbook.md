@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 245 of 558 rows have landed; the last is S14.P6 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 246 of 558 rows have landed; the last is S14.P7 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -303,7 +303,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 (#1703) | 2027-01-02 |
 | S14.P5 | An imported room waits to be started |  | B W |  | L271 (#1635) | 2027-01-01 |
 | S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 (#1710) | 2027-01-02 |
-| S14.P7 | Tags are matched by name |  | B |  | L273 | |
+| S14.P7 | Tags are matched by name |  | B |  | L273 (#1713) | 2027-01-02 |
 | S14.P10 | A copied inform can be withdrawn |  | B |  | L278 (#1681) | 2027-01-01 |
 | S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
 | S13.P2 | A digest is found by one scan |  | B |  | #1432 (L258) | 2026-12-29 |
@@ -1193,3 +1193,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — S14.P6 landed, built outside the run from a brief and read by one reviewer, who failed to find a group that is written and not recorded as written (the way this fix could have taken members away). What the writing of the brief found beside it is #1701, which has row S14.P32, and #1702.
 - 2027-01-02 — Row S7.P38 added for #1233, which makes 558: in Turns mode every round after the first leaves out the character who spoke last. The owner asked whether the refactor fixes it; no row did. The chat-doors rows that record turns by name and close a turn on a fresh read (S7.P24, S7.P25) rewrite the functions it touches, so it runs before them, and they keep its rule. It is built outside the run from a brief.
 - 2027-01-02 — An enhancement that is not a row landed beside the run: an autonomous room can be merged into a chat (#1234), built by a tool outside the run from the issue and read by one reviewer. The merge of a running room is refused. Left: #1712.
+- 2027-01-02 — S14.P7 landed after one rework round and a take-over of two small points by the coordinator. Its reader showed that a row could end up holding one tag twice (a tag matched by its id and another by its name), and that editing an older tag whose name differs from another only in spaces or in Unicode form answered with a server error. Decided during the run, by the rule that a read which feeds a write is the strict one: when the tags that are here cannot be read, Import as New Data stops before its first write; a `.qtap` import goes on without the file's tags and says so. Left: #1714.

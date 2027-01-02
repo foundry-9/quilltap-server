@@ -12,6 +12,8 @@ import type { QuilltapExport, ExportedCharacter } from '@/lib/export/types';
 import { getExportData, type ImportPreview, type ImportPreviewEntity } from './types';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { assertExportManifest } from './manifest';
+import { readTagsHere } from '@/lib/backup/arrival/tags';
+import type { Tag } from '@/lib/schemas/types';
 import { isHostPathStore } from './import-document-stores';
 import { planInstanceSettingImport, type MissingInstanceSettingReference } from './instance-setting-plan';
 import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
@@ -147,6 +149,24 @@ async function previewImportStrict(
     return results;
   };
 
+  // A tag is here by its id or its name, as the import finds it
+  const checkTagExists = async (items: Tag[] | undefined): Promise<ImportPreviewEntity[]> => {
+    if (!items || items.length === 0) return [];
+    const here = await readTagsHere(repos.tags);
+    const results = items.map((item): ImportPreviewEntity => {
+      const existing = here.find(item);
+      return {
+        id: item.id,
+        name: item.name,
+        exists: existing !== null,
+        ...(existing && existing.id !== item.id && { matchedExistingId: existing.id }),
+      };
+    });
+    const conflicts = results.filter(({ exists }) => exists).length;
+    if (conflicts > 0) conflictCounts.tags = conflicts;
+    return results;
+  };
+
   // Preview all entity types
   const [characters, chats, tags, connectionProfiles, imageProfiles, embeddingProfiles, roleplayTemplates, projects, groups] =
     await Promise.all([
@@ -156,11 +176,7 @@ async function previewImportStrict(
         (id) => repos.chats.findById(id),
         'chats'
       ),
-      checkExists(
-        data.tags,
-        (id) => repos.tags.findById(id),
-        'tags'
-      ),
+      checkTagExists(data.tags),
       checkExists(
         data.connectionProfiles,
         (id) => repos.connections.findById(id),

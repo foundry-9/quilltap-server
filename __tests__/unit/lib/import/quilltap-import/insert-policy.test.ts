@@ -32,6 +32,7 @@ import { importTags, importRoleplayTemplates, importProjects } from '@/lib/impor
 import { createIdMappingState, type ImportOptions } from '@/lib/import/quilltap-import/types'
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { getRepositories } from '@/lib/repositories/factory'
+import { fakeRepositories } from '../../../../helpers/fake-repositories'
 import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { createMockExportManifest } from '../../fixtures/test-factories'
 
@@ -254,22 +255,32 @@ describe('#188 — Overwrite keeps the existing id', () => {
     expect(idMaps.connectionProfiles.get('p1')).toBe('p1')
   })
 
-  it('updates tags, templates and projects in place', async () => {
-    const tags = memoryRepo([{ id: 'tg', name: 'Old' }])
+  it('updates a tag in place, and leaves it its name (S14.P7)', async () => {
+    const here = { id: 'tg', name: 'Old', nameLower: 'old', quickHide: false, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }
+    const repos = fakeRepositories({ tags: {
+      readEvery: async () => ({ rows: [here], skipped: [] }),
+      update: async (_id, patch) => ({ ...here, ...patch }),
+    } })
+    const idMaps = createIdMappingState()
+    const counts = await importTags([{ id: 'tg', name: 'New', quickHide: true } as never], options('overwrite'), idMaps, repos.container, [])
+    expect(counts).toEqual({ imported: 1, skipped: 0 })
+    expect(repos.mocks.tags.update.mock.calls).toEqual([['tg', { quickHide: true }]])
+    expect(idMaps.tags.get('tg')).toBe('tg')
+  })
+
+  it('updates templates and projects in place', async () => {
     const templates = memoryRepo([{ id: 't1', name: 'Mine', isBuiltIn: false }])
     const projects = memoryStoreBackedRepo([{ id: 'pr1', name: 'Saga', officialMountPointId: 'store-1' }])
     const idMaps = createIdMappingState()
-    await importTags([{ id: 'tg', name: 'New' } as never], options('overwrite'), idMaps, { tags } as never, [])
     await importRoleplayTemplates([{ id: 't1', name: 'Renamed', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])
     await importProjects([{ id: 'pr1', name: 'Saga II', officialMountPointId: 'other' } as never], options('overwrite'), idMaps, { projects } as never, [])
-    expect(tags.rows.get('tg')).toMatchObject({ name: 'New' })
     expect(templates.rows.get('t1')).toMatchObject({ name: 'Renamed' })
     expect(projects.rows.get('pr1')).toMatchObject({ name: 'Saga II', officialMountPointId: 'store-1' })
-    for (const repo of [tags, templates, projects]) {
+    for (const repo of [templates, projects]) {
       expect(repo.delete).not.toHaveBeenCalled()
       expect(repo.create).not.toHaveBeenCalled()
     }
-    expect([idMaps.tags.get('tg'), idMaps.roleplayTemplates.get('t1'), idMaps.projects.get('pr1')]).toEqual(['tg', 't1', 'pr1'])
+    expect([idMaps.roleplayTemplates.get('t1'), idMaps.projects.get('pr1')]).toEqual(['t1', 'pr1'])
   })
 
   it('never overwrites a built-in roleplay template', async () => {

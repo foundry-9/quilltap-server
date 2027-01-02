@@ -14,6 +14,7 @@ import {
   type ImportResult,
   type IdMappingState,
   createIdMappingState,
+  tagArrivals,
   getExportData,
 } from './types';
 import {
@@ -61,6 +62,7 @@ import { assertExportManifest } from './manifest';
 import { reconcileRelationships } from './reconcile';
 import { queueImportedChatRenders } from '../queue-chat-renders';
 import { repairFileRows } from '@/lib/backup/row-repairs';
+import { withoutUnreadTags } from './unread-tags';
 import { applyImportSelection } from './selection';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
@@ -578,6 +580,9 @@ async function executeImportStrict(
     groups: 0,
   };
 
+  /** Tags made because a character, chat or template of the file names them count as added. */
+  const countTagsMadeByName = () => { imported.tags = (imported.tags ?? 0) + (idMaps.tagArrivals?.madeByName ?? 0); };
+
   const skipped: QuilltapExportCounts = {
     characters: 0,
     chats: 0,
@@ -598,7 +603,11 @@ async function executeImportStrict(
   const repaired = await repairFileRows(getExportData(exportData), exportData.manifest, { warnings });
 
   // Only what the preview's selection chose goes any further (#267).
-  const data = applyImportSelection(repaired, options.selectedIds);
+  const selected = applyImportSelection(repaired, options.selectedIds);
+  // Under `preserveIds` (a wake) the file's ids are this instance's own.
+  const data = options.preserveIds
+    ? selected
+    : await withoutUnreadTags(selected, () => tagArrivals(idMaps, repos, warnings).areReadable());
 
   try {
     await preflightPreserveIds(data, exportData.manifest.createdAt, options, repos, globalRepos, warnings, idMaps);
@@ -1096,6 +1105,7 @@ async function executeImportStrict(
     // freshly created character (see import-characters). The Salon "Summon from
     // Lore" flow reads these to select the character it just summoned.
     const importedCharacterIds = Array.from(idMaps.characters.values());
+    countTagsMadeByName();
 
     moduleLogger.info('Import execution completed successfully', {
       userId,
@@ -1120,6 +1130,7 @@ async function executeImportStrict(
       error: errorMessage,
     });
 
+    countTagsMadeByName();
     // What landed before the failure stays, so it is made searchable too.
     await queueRendersOfWrittenChats(idMaps);
 

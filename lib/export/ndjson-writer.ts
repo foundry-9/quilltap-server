@@ -26,6 +26,7 @@ import type {
   ExportedCharacter,
   ExportedChat,
   ExportedRoleplayTemplate,
+  ExportedTagName,
   ExportedProject,
   ExportedGroup,
   SanitizedConnectionProfile,
@@ -104,17 +105,22 @@ function* chunkBase64(
 // HELPERS (profile sanitization + tag/API-key label resolution for export)
 // ============================================================================
 
+/**
+ * What the tags of a row are called, for another instance to know them by. A tag
+ * that is gone or damaged has no name and is left out, so `_tagNames` (written
+ * for older versions) can be shorter than the row's `tags`; `_tags` pairs each
+ * name with its id.
+ */
 async function resolveTagNames(
   repos: RepositoryContainer,
   tagIds: string[] | undefined
-): Promise<string[]> {
-  if (!tagIds || tagIds.length === 0) return [];
-  const names: string[] = [];
-  for (const tagId of tagIds) {
+): Promise<{ _tagNames?: string[]; _tags?: ExportedTagName[] }> {
+  const named: ExportedTagName[] = [];
+  for (const tagId of tagIds ?? []) {
     const tag = await unlessDamaged(() => repos.tags.findById(tagId));
-    if (tag) names.push(tag.name);
+    if (tag) named.push({ id: tag.id, name: tag.name });
   }
-  return names;
+  return named.length > 0 ? { _tagNames: named.map(({ name }) => name), _tags: named } : {};
 }
 
 async function resolveApiKeyLabel(
@@ -232,7 +238,7 @@ async function* streamCharacters(
     const tagNames = await resolveTagNames(repos, character.tags);
     const record: ExportedCharacter = {
       ...character,
-      ...(tagNames.length > 0 && { _tagNames: tagNames }),
+      ...tagNames,
     };
 
     // Emit the character row first (without wardrobe/pluginData nested).
@@ -311,7 +317,6 @@ async function* streamChats(
     const of = chat.title;
 
     const tagNames = await resolveTagNames(repos, chat.tags);
-
     const participantInfo = await Promise.all(
       chat.participants.map(async (p) => {
         let characterName: string | undefined;
@@ -341,7 +346,7 @@ async function* streamChats(
     // The fold passes' cursors ride on the chat under their legacy field names.
     const chatRecord: Omit<ExportedChat, 'messages'> = {
       ...(await withBundleCursorFields(chatForExport, cursors)),
-      ...(tagNames.length > 0 && { _tagNames: tagNames }),
+      ...tagNames,
       ...(participantInfo.length > 0 && { _participantInfo: participantInfo }),
     };
     yield { kind: 'chat', data: chatRecord };
@@ -449,7 +454,7 @@ async function* streamRoleplayTemplates(
     const tagNames = await resolveTagNames(repos, template.tags);
     const data: ExportedRoleplayTemplate = {
       ...template,
-      ...(tagNames.length > 0 && { _tagNames: tagNames }),
+      ...tagNames,
     };
     yield { kind: 'roleplay_template', data };
     bump(counts, 'roleplayTemplates');

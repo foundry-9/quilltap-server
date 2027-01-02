@@ -67,6 +67,8 @@ import {
 import { PreserveIdsCollisionError } from '@/lib/import/quilltap-import/execute';
 import { getRepositories } from '@/lib/repositories/factory';
 import { insertTranscriptOver } from '../../../helpers/insert-transcript';
+import { everyRow } from '../../../helpers/every-row';
+import { readError } from '../../../helpers/sqlite-fault';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 
@@ -433,12 +435,13 @@ describe('quilltap-import-service', () => {
     });
 
     it('should append (imported) suffix to duplicate names', async () => {
-      const existingTag = createMockTag({ name: 'MyTag' });
-      const exportData = createMockTagsExport({
-        tags: [createMockTag({ id: existingTag.id, name: 'MyTag' })],
-      });
+      const existing = createMockRoleplayTemplate({ name: 'Mine', isBuiltIn: false });
+      const exportData = {
+        manifest: createMockExportManifest({ exportType: 'roleplay-templates' }),
+        data: { roleplayTemplates: [existing] },
+      } as never;
 
-      configureFindById(mockUserRepos.tags.findById, [existingTag]);
+      configureFindById(mockGlobalRepos.roleplayTemplates.findById, [existing]);
 
       await executeImport(testUserId, exportData, {
         conflictStrategy: 'duplicate',
@@ -446,8 +449,9 @@ describe('quilltap-import-service', () => {
         includeRelatedEntities: false,
       });
 
-      const createCall = mockUserRepos.tags.create.mock.calls[0][0];
-      expect(createCall.name).toBe('MyTag (imported)');
+      const createCall = mockGlobalRepos.roleplayTemplates.create.mock.calls[0][0];
+      expect(createCall.name).toBe('Mine (imported)');
+      mockGlobalRepos.roleplayTemplates.findById.mockImplementation(async () => null);
     });
 
     it('should preserve original entity unchanged', async () => {
@@ -588,20 +592,20 @@ describe('quilltap-import-service', () => {
     // `jest.clearAllMocks()` clears calls but keeps implementations, so a
     // throwing reader planted here would follow the suite into later tests.
     afterEach(() => {
-      mockUserRepos.tags.findById.mockImplementation(async () => null);
+      mockUserRepos.tags.readEvery.mockImplementation(async () => everyRow());
       mockUserRepos.connections.findById.mockImplementation(async () => null);
       mockUserRepos.characters.findById.mockImplementation(async () => null);
     });
 
-    it('names the tag whose existence check failed instead of importing in silence', async () => {
+    it('imports no tag, and says so, when the tags here cannot be read', async () => {
       const tag = createMockTag({ name: 'TestTag' });
       const exportData = {
         manifest: createMockExportManifest({ exportType: 'characters' }),
         data: { tags: [tag] },
       };
 
-      mockUserRepos.tags.findById.mockImplementation(async () => {
-        throw new Error('database disk image is malformed');
+      mockUserRepos.tags.readEvery.mockImplementation(async () => {
+        throw readError('tags');
       });
 
       const result = await executeImport(testUserId, exportData as any, {
@@ -614,8 +618,7 @@ describe('quilltap-import-service', () => {
       // exists but could not be read.
       expect(mockUserRepos.tags.create).not.toHaveBeenCalled();
       expect(result.imported.tags).toBe(0);
-      expect(result.warnings.join('\n')).toContain('Failed to import tag "TestTag"');
-      expect(result.warnings.join('\n')).toContain('database disk image is malformed');
+      expect(result.warnings.join('\n')).toContain('The tags that are here could not be read');
     });
 
     it('runs the whole execution under the strict-failure scope', async () => {
@@ -628,9 +631,9 @@ describe('quilltap-import-service', () => {
       // Observed from inside a repository call, which is the only vantage
       // point that proves the scope actually reaches the importers.
       let strictInsideRepositoryCall: boolean | null = null;
-      mockUserRepos.tags.findById.mockImplementation(async () => {
+      mockUserRepos.tags.readEvery.mockImplementation(async () => {
         strictInsideRepositoryCall = strictRepositoryFailuresActive();
-        return null;
+        return everyRow();
       });
 
       await executeImport(testUserId, exportData as any, {

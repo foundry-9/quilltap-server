@@ -7,6 +7,7 @@
  */
 
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
+import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
 import { logger } from '@/lib/logger';
 import { deleteWithItsId } from '@/lib/file-storage/deleted-ids';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
@@ -83,7 +84,15 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { repo
   }
 
   // Update - the repository will automatically handle nameLower if name is provided
-  const tag = await repos.tags.update(id, validatedData);
+  let tag;
+  try {
+    tag = await repos.tags.update(id, validatedData);
+  } catch (error) {
+    // Another tag took the name after it was asked about.
+    if (!isUniqueConstraintError(error)) throw error;
+    logger.debug('[Tags v1] A new name for a tag was taken meanwhile', { tagId: id });
+    return badRequest('A tag with this name already exists');
+  }
   if (!tag) return notFound('Tag');
 
   logger.info('[Tags v1] Tag updated', { tagId: id });

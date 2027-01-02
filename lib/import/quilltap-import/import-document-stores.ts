@@ -38,6 +38,7 @@ import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { StoreSwapRefusedError } from '@/lib/mount-index/swap-store';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
+import { mapTagIds } from '@/lib/tags/ids';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
@@ -860,7 +861,7 @@ async function importStoreLinkMeta(
     const parsed = DocMountLinkMetaSchema.safeParse({
       ...record.meta,
       linkId,
-      tags: (record.meta?.tags ?? []).map((tagId) => idMaps.tags.get(tagId) ?? tagId),
+      tags: mapTagIds(record.meta?.tags ?? [], (tagId) => idMaps.tags.get(tagId) ?? tagId),
     });
     if (!parsed.success) {
       malformed++;

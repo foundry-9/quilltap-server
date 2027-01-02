@@ -19,7 +19,7 @@ import type { Character } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types';
 import { type LegacyOutfitPreset, legacyPresetToComposite } from './legacy-presets';
-import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
+import { type ImportOptions, type IdMappingState, type ImportCounts, arriveTagsOfWritten, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { archivedPluginData, type PluginDataArchiveManifest } from '@/lib/database/repositories/character-plugin-data-codec';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -179,7 +179,8 @@ export async function importCharacters(
       // exactly as for a new character.
       overwrite: {
         update: async (existing) => {
-          await repos.characters.replaceWith(existing.id, charData);
+          // A file that says nothing of the tags leaves those that are here.
+          await repos.characters.replaceWith(existing.id, charData.tags ? charData : { ...charData, tags: existing.tags });
           existingByName.delete(existing.name.toLowerCase());
         },
       },
@@ -195,6 +196,7 @@ export async function importCharacters(
     });
     tally.add(outcome);
     noteWritten(idMaps, outcome);
+    await arriveTagsOfWritten(outcome, rawCharacter as ExportedCharacter, options, idMaps, repos, warnings);
 
     if (outcome.status === 'skipped' || outcome.status === 'failed' || !outcome.id) {
       // The existing character keeps its own vault untouched, so the

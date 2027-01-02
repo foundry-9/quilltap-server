@@ -23,6 +23,7 @@ import path from 'path'
 import { restore } from '@/lib/backup/restore/restore'
 import { parseBackupZip } from '@/lib/backup/restore/archive'
 import { getRepositories } from '@/lib/repositories/factory'
+import { everyRow } from '../../../helpers/every-row'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { rawQuery } from '@/lib/database/manager'
 import {
@@ -130,6 +131,7 @@ beforeEach(() => {
   const globalRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
       if (prop === 'chatSettings') return chatSettingsRepository
+      if (prop === 'tags') return repoStub({ readEvery: async () => everyRow() })
       if (prop === 'characters') return repoStub({ findByIdRaw: jest.fn(async (id: string) => ({ id, userId: SINGLE_USER_ID })) })
       return repoStub()
     },

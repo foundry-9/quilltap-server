@@ -93,7 +93,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L270 (#1703) | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
 | L271 (#1635) | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
 | L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
-| L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
+| L273 (#1713) | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
 | L274 (#1695) | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
 | L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
 | L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
@@ -1155,3 +1155,26 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - The fallback to the file's id for a group with no mapping is gone: a group whose own import failed gets nothing.
 - No Quilltap export holds both projects and stores, so the project-link half acts only on a combined file.
 - Left: #1701 (under Skip the file's documents are still written into a store that is already here; row P32) and #1702.
+
+**S14.P7, 2027-01-02. Tags are matched by name.** Closes L273. On a real instance, Import as New Data beside the instance a backup came from left all seven kinds of tagged rows with ids that name no tag. The candidate about `_tagNames` is confirmed: a character, a chat and a roleplay template from another instance arrived without their tags. Nothing was struck.
+
+- Names are compared in one place, `tagNameKey` (`lib/tags/name.ts`): trimmed, lower-cased, in one Unicode form. `findByName` of the repository uses it, and so the create and rename routes and the character cards do. It reads every tag, because an older row's `nameLower` can be spelled another way, and it throws when it cannot read. Of two older tags that share a name by this rule, the one spelled as asked is taken.
+- `lib/backup/arrival/tags.ts` holds the arrival: `TagArrivals` for a `.qtap`, `matchBackupTags` for Import as New Data. Both read the tags here once.
+- `issueBackupRowIds` did not change: `UuidRemapper.adopt` settles the id of a matched tag before it runs, and it issues no second one.
+- The id-field table and `id-fields-guard.test.ts` did not change: an id that is neither here nor named is kept.
+- **Skip and the tags of a row it kept.** P6's rule binds tags: they are brought in only for a row that the import wrote. So a tag that was deleted here does not come back because a skipped character had it. It does come back with a character, chat or template that is written, and from a file of tags, under every strategy.
+- **Departure: Overwrite takes the quick-hide of a listed tag too**, as before, and not only its look. Its name was overwritten before and is not now.
+- **Departure: a tag that is made for a row that names it counts as added** in the summary. One that is matched for a row counts as nothing, because the file does not list it.
+- **Departure: two tags of a backup with one name by today's rule become one** in Import as New Data, when neither is here. A Replace keeps both.
+- **When the tags here cannot be read**, Import as New Data stops before its first write, with `TagsUnreadableError`; the coordinator's ruling, because that read feeds every write. A `.qtap` import goes on: it makes no tag, and `withoutUnreadTags` takes the tags out of the file's rows first, so that none is written with an id that may name nothing. An overwritten character, chat, profile or template keeps the tags it had. One warning says so. A wake keeps its ids, which are this instance's own.
+- **Two tags of a file can be one tag here**, one by its id and the other by its name, and a row had it twice. Every mapper of tag ids now calls `mapTagIds` (`lib/tags/ids.ts`), the id-field table among them, and so does the import of a character card. Found by the reader.
+- **`nameLower` stays as it is when a tag's new name is the same one by the rule.** Two older tags can share a key, and an edit of the second answered 500. A name that another tag takes while the change is made is now refused as a duplicate (400). `GET /api/v1/tags?search=` compares by `tagNameKey` too.
+- The preview marks a tag as here by its name too. The name index of the instance settings compares tags by the same rule.
+- Left: the tags of profiles, prompt templates, memories and files in a `.qtap` have ids and no names, so they do not reach another instance (S14.P21, P23 and P24 have those arrivals). The help says so.
+- Left: a damaged tag here with the same name gives the raw "UNIQUE constraint failed: tags.userId, tags.nameLower" as the warning, and the row's tag dangles.
+- Left: a restore has no recovery for a tag that is added between the match and step 1, as a `.qtap` import has: it fails with a warning and leaves dangling ids.
+- Left: `preserveIds` with `refuse-on-collision` has no tag test.
+- Left: when the tags here cannot be read, a file that shows tag ids only in the details of its files (a files or a document-stores export) keeps them, because those lists hold other ids too and nothing says which are tags.
+- Left: a roleplay template is matched by id only (P20), and characters are compared by a lower-cased name in two places, the import and its preview (P21).
+- Found by the reader of the rework and mended at the landing: a prompt template that an import overwrites while the tags here cannot be read lost its tags (the importer wrote an empty list where the file had none); it keeps them now. A file or a picture that is overwritten then can still lose tags it had, and the warning and the help say so.
+- Left: #1714.

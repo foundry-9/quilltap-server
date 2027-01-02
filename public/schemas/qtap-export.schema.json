@@ -506,7 +506,12 @@
         "_tagNames": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Informational: names of assigned tags at export time"
+          "description": "Names of assigned tags at export time. A tag whose name could not be read is left out, so the list can be shorter than `tags`. Without `_tags`, an import pairs it with `tags` by position, and only when both have the same length."
+        },
+        "_tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TagName" },
+          "description": "The id and name of each assigned tag whose name could be read. An import maps an id it does not know to the tag of that name, and makes the tag when there is none. Absent in files from before 5.1, and when no tag has a name."
         },
         "canDressThemselves": {
           "type": ["boolean", "null"],
@@ -674,7 +679,12 @@
         "_tagNames": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Informational: names of assigned tags at export time"
+          "description": "Names of assigned tags at export time. A tag whose name could not be read is left out, so the list can be shorter than `tags`. Without `_tags`, an import pairs it with `tags` by position, and only when both have the same length."
+        },
+        "_tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TagName" },
+          "description": "The id and name of each assigned tag whose name could be read. An import maps an id it does not know to the tag of that name, and makes the tag when there is none. Absent in files from before 5.1, and when no tag has a name."
         },
         "equippedInventory": {
           "type": ["object", "null"],
@@ -1416,7 +1426,12 @@
         "_tagNames": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Informational: names of assigned tags at export time"
+          "description": "Names of assigned tags at export time. A tag whose name could not be read is left out, so the list can be shorter than `tags`. Without `_tags`, an import pairs it with `tags` by position, and only when both have the same length."
+        },
+        "_tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TagName" },
+          "description": "The id and name of each assigned tag whose name could be read. An import maps an id it does not know to the tag of that name, and makes the tag when there is none. Absent in files from before 5.1, and when no tag has a name."
         }
       }
     },
@@ -1587,6 +1602,17 @@
           "type": "string",
           "description": "Informational: display name of the API key that was associated with this profile"
         }
+      }
+    },
+
+    "TagName": {
+      "type": "object",
+      "description": "What one tag of a character, chat or roleplay template is called.",
+      "required": ["id", "name"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "$ref": "#/$defs/UUID" },
+        "name": { "type": "string" }
       }
     },
 

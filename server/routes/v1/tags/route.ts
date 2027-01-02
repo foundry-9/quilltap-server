@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger';
 import { created, successResponse } from '@/lib/api/responses';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { createTagSchema } from '@/lib/api/contract/schemas/tags';
+import { tagNameKey } from '@/lib/tags/name';
 
 // ============================================================================
 // GET Handler
@@ -26,8 +27,8 @@ export const GET = createContextHandler(async (req: Request, { repos }) => {
 
   // Filter by search if provided
   if (search) {
-    const searchLower = search.toLowerCase();
-    tags = tags.filter(tag => tag.nameLower.includes(searchLower));
+    const searched = tagNameKey(search);
+    tags = tags.filter(tag => tagNameKey(tag.name).includes(searched));
   }
 
   // Sort by name
@@ -87,9 +88,7 @@ export const POST = createContextHandler(async (req: Request, { repos }) => {
   const body = await req.json();
   const validatedData = createTagSchema.parse(body);
 
-  const nameLower = validatedData.name.toLowerCase();
-
-  // Check if tag already exists (case-insensitive)
+  // Check if a tag of this name already exists
   const existingTag = await repos.tags.findByName(validatedData.name);
 
   if (existingTag) {// Return existing tag instead of creating duplicate
@@ -99,7 +98,7 @@ export const POST = createContextHandler(async (req: Request, { repos }) => {
   // Create tag
   const tag = await repos.tags.create({
     name: validatedData.name,
-    nameLower,
+    nameLower: tagNameKey(validatedData.name),
     quickHide: false,
   });
 
