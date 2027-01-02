@@ -106,6 +106,7 @@ import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { reconcileMountWatchersOrWarning } from '@/lib/mount-index/watcher';
 import type { Character } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 
@@ -262,14 +263,23 @@ export async function restore(
   }
 }
 
-/** {@link restoreArchive}, and then the open windows are told to read everything again. */
+/**
+ * {@link restoreArchive}, and then, done or failed: the folder watchers are brought
+ * in line with the stores, which the wipe of a replace stopped, and the open windows
+ * are told to read everything again. In that order, so that a window that reads a
+ * store then is told of the next change in its folder.
+ */
 async function restoreAndAnnounce(
   archive: Awaited<ReturnType<typeof parseBackupZip>>,
   options: RestoreOptions,
 ): Promise<RestoreSummary> {
+  let summary: RestoreSummary | undefined;
   try {
-    return await restoreArchive(archive, options);
+    summary = await restoreArchive(archive, options);
+    return summary;
   } finally {
+    const watchersWarning = await reconcileMountWatchersOrWarning();
+    if (watchersWarning) summary?.warnings.push(watchersWarning);
     // The last act, done or failed: the rows' own hints told the open windows of
     // a state that was half made, and many rows send none.
     moduleLogger.debug('Announcing that a restore has ended', { mode: options.mode });

@@ -31,6 +31,7 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { _endDeferredWorkForTesting, _reopenDeferredWorkForTesting } from '@/lib/process/deferred-work';
 import { getRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import type { InstanceDatabase } from '@/migrations/bootstrap/schema-snapshot';
 import type { MigrationRunResult } from '@/migrations/types';
 
@@ -61,7 +62,8 @@ export interface RealInstance {
   closeDatabase(name: InstanceDatabase): void;
   /**
    * Stop the job processor, its child and its dispatcher, and wait for the work
-   * their last batches left behind, if the suite used them; drop the deferred
+   * their last batches left behind, if the suite used them; stop the folder
+   * watchers that a restore or the suite started; drop the deferred
    * work that waits for its timer and wait for what is running; then close the
    * databases, restore the environment and delete the directory.
    */
@@ -188,6 +190,7 @@ async function connect(
   return {
     async disconnect() {
       await finishJobWork();
+      await stopFolderWatchers();
       // The follow-up to a write into a store, two seconds after it, would
       // otherwise start when this database, or all of Jest, has gone.
       await _endDeferredWorkForTesting();
@@ -215,6 +218,17 @@ async function connect(
       (globalThis as { __quilltapProcessLifecycle?: unknown }).__quilltapProcessLifecycle = undefined;
     },
   };
+}
+
+/**
+ * A restore ends by watching the folders of the stores it brought, and an open
+ * watcher keeps Jest from exiting. The module is loaded only when one runs.
+ */
+async function stopFolderWatchers(): Promise<void> {
+  const running = processSingleton('mount-index.watcher.watchers', () => new Map<string, unknown>());
+  if (running.size === 0) return;
+  const { stopMountWatchers } = await import('@/lib/mount-index/watcher');
+  stopMountWatchers();
 }
 
 /**

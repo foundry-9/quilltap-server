@@ -79,7 +79,7 @@ None was run. "Traced" means read in the code and confirmed by a second reading.
 | L283 (#1188) | high | Delete All Data removes Quilltap General, Quilltap Uploads and Lantern Backgrounds for good | `clearFormat3Entities`, `lib/backup/restore/delete-service.ts`; `MigrationRunner.runMigrations`, `migrations/index.ts` skips recorded ids | traced | S15.P1 |
 | L284 (#1447) | medium | A theme install or update that fails deletes the theme already installed | `installThemeBundle`, `lib/themes/bundle-loader.ts`; `installBundleFile`, `theme-commands.js` | traced | S15.P10 |
 | L285 (#1448) | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
-| L286 | medium | Restore and Delete All Data neither start nor stop folder watchers | `restore`, `lib/backup/restore/restore.ts`; `clearFormat3Entities`. Only `lib/mount-index/store-admin.ts` attaches and detaches | traced | S15.P4 |
+| L286 | medium | Restore and Delete All Data neither start nor stop folder watchers | `restore`, `lib/backup/restore/restore.ts`; `clearFormat3Entities`. Only `lib/mount-index/store-admin.ts` attaches and detaches | traced | S15.P4 (#1682) |
 | L287 (#1450) | medium | A plugin folder that cannot be read unloads its plugins, and the load reports success | `scanDirectory` in `scanPlugins`, `lib/plugins/manifest-loader.ts`; `performLoad`, `loader.ts` | traced | S15.P6 |
 | L288 | medium | A replace restore overwrites the version guard's marker with the backup's | `restoreInstanceSettingRows`, `lib/instance-settings/restore-rows.ts` | traced | S15.P3 |
 | L289 (#1452) | medium | Themes restored from a backup do not exist for the server until a restart | `restore`: plugins and themes reload at step 15a, the theme folders are copied at step 24 | traced | S15.P5 |
@@ -807,3 +807,33 @@ Six issues, handed out as two briefs (the swap helper and the installer; plugins
 **#1471, the same day.** Found while #1470 was done: after a first plugin load that failed, the list of local providers was empty, so no provider counted as local until another load succeeded. The fix is at the root and changes no reader: `performLoad` hands the scan's local names to the plugin registry (`noteLocalProviders`) before the saved on/off choices are read. After a reload that fails at the choices, the list now holds what that reload's scan read, with the names of kept plugins, not the list of the last load that succeeded.
 
 Nothing from this chain is left open.
+
+### S15.P4 — 2027-01-01
+
+L286 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `reconcileMountWatchers` in `lib/mount-index/watcher.ts`, `startMountWatchers` as a call of it, the stop before a wipe, and the reconcile in the `finally` of `deleteAllUserData` and of `restore` in both modes. The fault S9.P1 left is closed with it: a failed read of the stores at start-up was taken for "no stores"; it now throws, and the start-up phase logs it as an error.
+
+**The order of the two last acts.** The watchers are brought into line first, and then S6.P7's `all` is published. A window that reads a store on `all` is then told of the next change in its folder. `all` is still the last act, and S6.P7's tests pass unedited.
+
+**The job child** holds no watcher: only the server's start-up phases start them, and a restore and a wipe run in the server. `reconcileMountWatchers` throws in the child.
+
+Departures:
+
+- The list is `findEnabledWithUnread` in a strict scope, not `findAllOrThrow` with a filter. A failed read throws either way. With `findAllOrThrow`, one damaged row would have left every folder unwatched at start-up; now the watcher of that store stays as it is, and the others are seen to.
+- The wipe calls `stopMountWatchersForWipe`, which is `stopMountWatchers` and then a wait of up to thirty seconds for the files being indexed. `stopMountWatchers` alone does not wait, so a file under way would have written its entry after the wipe, into a store that a restore may bring back under the same id. A file that does not finish does not hold up the wipe, as it does not hold up the delete of a store.
+- The stop is in `wipe` (`delete-service.ts`), which both kinds of wipe share, and not in `restore`.
+- A watcher whose store is gone is settled through the function behind `refreshMountPoint`, not `detachMountPoint`. That one reads the row again in its turn, so a store switched on meanwhile keeps its watcher.
+- `reconcileMountWatchersOrWarning` puts a warning in the summary of the restore or the wipe. It speaks when the stores, or one of them, could not be read, when the folder of a store that was to get a watcher is missing, may not be read or does not answer, and when a damaged row has no watcher. After a wipe no watcher is left, so the person has to know. A folder that is there and may not be read is watched all the same, as before, since it may be opened to Quilltap later. A path that is a file is now passed over.
+- The real-instance test helper stops the folder watchers when an instance stops. A restore now opens real ones, which kept Jest from exiting.
+
+The class. An import needs no reconcile: a folder store it makes arrives frozen, and one whose patterns it changes is refreshed by the importer. A relink from a backup writes no store row. Every other change of a store goes through `store-admin.ts`, or is to a store kept in the database.
+
+Left open:
+
+- Nothing fails on a new whole-instance writer that forgets the reconcile. P16's table gate is to hold the callers.
+- The stores are taken one after another, and a folder on a stalled share takes up to thirty seconds. At the end of a restore that wait holds up its answer, and in a replace and a wipe it keeps the background jobs held as well. Together, a few such folders could occupy all the threads Node has for files.
+- A folder that is not there when the watchers start is still not watched until the next start or a change of the store's settings, as before. At start-up only the log says so. A watcher that is already running is not asked whether its folder is still there.
+- A restore that is still running at shutdown can start the watchers again after the shutdown has stopped them, since the reconcile counts the stops from its own start. The process is ending by then.
+- The stop before a wipe does not cancel the embedding work that waits for its timer, as a detach does. For a store that is gone it finds nothing to do, and a wipe that fails keeps its stores, which still need it.
+- Left: #1684.

@@ -361,7 +361,6 @@
     "__tests__/unit/lib/mount-index/sync/walk-store.test.ts": { "cast": 1 },
     "__tests__/unit/lib/mount-index/tiered-mount-pool.test.ts": { "byHand": 1, "rejectedRead": 1 },
     "__tests__/unit/lib/mount-index/unique-path-reservation.test.ts": { "byHand": 1, "cast": 1 },
-    "__tests__/unit/lib/mount-index/watcher-process-wide.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/pascal/custom-tools-discovery.test.ts": { "byHand": 1, "cast": 2 },
     "__tests__/unit/lib/pascal/custom-tools-gate.test.ts": { "byHand": 1, "cast": 1, "rejectedRead": 1 },
     "__tests__/unit/lib/pascal/custom-tools-inventory.test.ts": { "byHand": 1, "cast": 2 },

@@ -15,6 +15,10 @@
  * turn, so the last of several quick changes decides. A store that is being
  * converted has no watcher; the conversion asks for one when it ends.
  *
+ * What changes the stores as a whole (start-up, a restore, Delete All Data)
+ * calls {@link reconcileMountWatchers}, which brings every watcher in line with
+ * the rows. Server process only: the job child holds no watcher.
+ *
  * A watcher keeps no copy of the row. Its handlers read the store again before
  * they touch the index ({@link watchedStore}), and do nothing once the store has
  * another folder or kind: an event can arrive after either changed.
@@ -45,6 +49,7 @@
 
 import { processSingleton } from '@/lib/utils/process-singleton';
 import path from 'path';
+import { constants } from 'fs';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -82,6 +87,7 @@ import { cancelDeferredWork, deferWork } from '@/lib/process/deferred-work';
 import { runOperation } from '@/lib/process/open-operations';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Watcher');
 
@@ -105,6 +111,8 @@ interface MountWatcher {
   mountPointId: string;
   /** The folder this watcher watches, which the store may have left since. */
   basePath: string;
+  /** The settings it was started with ({@link watchedSettings}). */
+  settings: string;
   watch: Watch;
   instance: RecursiveWatcher | null;
   /** Debounces the realtime hint across a burst of changes. */
@@ -514,8 +522,31 @@ function readStore(mountPointId: string): Promise<DocMountPoint | null> {
   return withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
 }
 
-/** Start the store's watcher, if it is to have one. Only behind {@link oneAtATime}. */
-async function startWatcherFor(mountPointId: string, stopsBefore: number): Promise<void> {
+/** What of a store's row its watcher is made from: a change of it asks for another. */
+function watchedSettings({ basePath, includePatterns, excludePatterns }: DocMountPoint): string {
+  return JSON.stringify([basePath, includePatterns, excludePatterns]);
+}
+
+/**
+ * Whether a store's folder can be watched: `closed` is a folder that is there and
+ * that Quilltap may not read.
+ *
+ * @throws when it is not there, is no folder, or does not answer in time
+ */
+async function lookAtFolder(basePath: string): Promise<'open' | 'closed'> {
+  const look = async () => {
+    const folder = await checkBasePathAvailability(basePath);
+    if (!folder.available) throw new BasePathUnavailableError(basePath, folder);
+    return fs.access(basePath, constants.R_OK | constants.X_OK).then(() => 'open' as const, () => 'closed' as const);
+  };
+  return withTimeout(look(), WAIT_LIMIT_MS, 'The folder did not answer.');
+}
+
+/**
+ * Start the store's watcher, if it is to have one. Only behind {@link oneAtATime}.
+ * Answers false when it is to have one and its folder could not be opened.
+ */
+async function startWatcherFor(mountPointId: string, stopsBefore: number): Promise<boolean> {
   const mountPoint = await readStore(mountPointId);
   // Database-backed stores have no filesystem to watch — content changes
   // flow through db-store-events, which the module-level subscription in the
@@ -534,23 +565,27 @@ async function startWatcherFor(mountPointId: string, stopsBefore: number): Promi
       mountType: mountPoint?.mountType,
       conversionStatus: mountPoint?.conversionStatus,
     });
-    return;
+    return true;
   }
 
-  // Guard: basePath must exist and be accessible
+  let folder: 'open' | 'closed';
   try {
-    await withTimeout(fs.access(mountPoint.basePath), WAIT_LIMIT_MS, 'The folder did not answer.');
+    folder = await lookAtFolder(mountPoint.basePath);
   } catch (err) {
     logger.warn('Skipping watcher for inaccessible mount point', {
       mountPointId: mountPoint.id,
       basePath: mountPoint.basePath,
       error: getErrorMessage(err),
     });
-    return;
+    return false;
   }
   if (lifecycle.stops !== stopsBefore) {
     logger.debug('Mount watcher not started: every watcher was stopped meanwhile', { mountPointId });
-    return;
+    return true;
+  }
+  if (folder === 'closed') {
+    // Watched all the same: once the folder is opened to Quilltap, events can arrive.
+    logger.warn('Watching a mount point whose folder may not be read', { mountPointId, basePath: mountPoint.basePath });
   }
 
   const watch = watches.get(mountPoint.id) ?? { stopped: false };
@@ -558,6 +593,7 @@ async function startWatcherFor(mountPointId: string, stopsBefore: number): Promi
   const watcher: MountWatcher = {
     mountPointId: mountPoint.id,
     basePath: mountPoint.basePath,
+    settings: watchedSettings(mountPoint),
     watch,
     instance: null,
     publishTimer: null,
@@ -591,6 +627,7 @@ async function startWatcherFor(mountPointId: string, stopsBefore: number): Promi
     basePath: mountPoint.basePath,
     polling: watcher.instance.mode === 'polling',
   });
+  return folder === 'open';
 }
 
 /** Excluded by the store's patterns, on any path segment. */
@@ -658,8 +695,7 @@ function endWatch(mountPointId: string): void {
 }
 
 /**
- * Wait for the handlers still at work on the store. Only behind
- * {@link oneAtATime}, once its watcher is closed.
+ * Wait for the handlers still at work on the store, once its watcher is closed.
  *
  * @throws {WatcherStillWorkingError} when one has not finished in time
  */
@@ -678,28 +714,98 @@ async function settleHandlers(mountPointId: string): Promise<void> {
 // PUBLIC API
 // ============================================================================
 
+/** What {@link reconcileMountWatchers} could not do. */
+export interface WatcherReconcileResult {
+  /** The names of the stores whose watcher could not be seen to. Each keeps what it had. */
+  failed: string[];
+  /**
+   * The names of the stores that were to get a watcher and whose folder is not there,
+   * may not be read or does not answer. A watcher that was already running is not asked.
+   */
+  unreachable: string[];
+  /** The ids of the stores whose rows are damaged and that have no watcher. */
+  unread: string[];
+}
+
 /**
- * Start watchers for every enabled mount point. Safe to call multiple
- * times — existing watchers are left in place.
+ * Bring the watchers in line with the stores as they are: start each one that is
+ * missing, and stop or restart each one whose store is gone, switched off, kept in
+ * the database, or has another folder or other patterns. One that is right is left
+ * running, and so is that of a store whose row is damaged, since nothing says that
+ * it is not wanted.
+ *
+ * Every store is read again in its own turn, so one that changes meanwhile ends
+ * as its row says. When all the watchers are stopped meanwhile, it starts no more.
+ *
+ * @throws when the stores cannot be listed, with every watcher as it was; and in
+ *   the job child, which holds none
+ */
+export async function reconcileMountWatchers(): Promise<WatcherReconcileResult> {
+  if (isJobChild()) throw new Error('The folder watchers run in the server process only');
+  const stopsBefore = lifecycle.stops;
+  const { stores, unread } = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findEnabledWithUnread());
+  if (unread.length > 0) {
+    logger.warn('A damaged store row says nothing of its watcher, which stays as it is', { mountPointIds: unread });
+  }
+
+  const inFolders = new Map(stores.filter((store) => store.mountType !== 'database').map((store) => [store.id, store]));
+  const outOfLine = [...watchers.values()].filter(({ mountPointId, settings }) => {
+    const store = inFolders.get(mountPointId);
+    return store ? watchedSettings(store) !== settings : !unread.includes(mountPointId);
+  }).map((watcher) => watcher.mountPointId);
+  const missing = [...inFolders.keys()].filter((id) => !watchers.has(id));
+  logger.info('Bringing the mount watchers in line with the stores', {
+    folderStores: inFolders.size, running: watchers.size, outOfLine: outOfLine.length, missing: missing.length,
+  });
+
+  const failed: string[] = [];
+  const unreachable: string[] = [];
+  const seeTo = async (ids: string[], bring: (id: string, stopsBefore: number) => Promise<boolean>) => {
+    for (const id of ids) {
+      const name = inFolders.get(id)?.name ?? id;
+      try {
+        if (!await bring(id, stopsBefore)) unreachable.push(name);
+      } catch (err) {
+        logger.warn('Failed to bring a mount watcher in line with its store', { mountPointId: id, error: getErrorMessage(err) });
+        failed.push(name);
+      }
+    }
+  };
+  await seeTo(outOfLine, refresh);
+  await seeTo(missing, attach);
+  logger.debug('Brought the mount watchers in line with the stores', {
+    running: watchers.size, failed: failed.length, unreachable: unreachable.length,
+  });
+  return { failed, unreachable, unread: unread.filter((id) => !watchers.has(id)) };
+}
+
+/**
+ * {@link reconcileMountWatchers} for a wipe or a restore, whose own work is done
+ * whatever happens here: null when {@link WatcherReconcileResult} has nothing in it,
+ * else what the person should know and do. Never throws.
+ */
+export async function reconcileMountWatchersOrWarning(): Promise<string | null> {
+  const until = 'Until Quilltap is restarted, it may not notice files that other programs change there';
+  try {
+    const { failed, unreachable, unread } = await reconcileMountWatchers();
+    const said = [
+      failed.length > 0 && `Quilltap could not start watching the folders of these document stores again: ${failed.join(', ')}. ${until}.`,
+      unreachable.length > 0 && `Quilltap could not open the folders of these document stores: ${unreachable.join(', ')}. ${until}. Before you restart it, check that each folder is on this computer and can be opened.`,
+      unread.length > 0 && `Quilltap could not read the records of these document stores: ${unread.join(', ')}. If one of them reads a folder, Quilltap does not notice files that other programs change there.`,
+    ].filter(Boolean);
+    return said.length > 0 ? said.join(' ') : null;
+  } catch (error) {
+    logger.warn('The mount watchers could not be brought in line with the stores', { error: getErrorMessage(error) });
+    return `Quilltap could not start watching the folders of your document stores again. ${until}. ${publicErrorMessage(error)}`;
+  }
+}
+
+/**
+ * Start the watchers at start-up: {@link reconcileMountWatchers}, which finds none
+ * running. Throws when the stores cannot be read.
  */
 export async function startMountWatchers(): Promise<void> {
-  const stopsBefore = lifecycle.stops;
-  try {
-    const repos = getRepositories();
-    const enabled = await repos.docMountPoints.findEnabled();
-
-    logger.info('Starting mount watchers', { count: enabled.length });
-
-    for (const mp of enabled) {
-      await attach(mp.id, stopsBefore).catch((err) => {
-        logger.warn('Failed to start a mount watcher', { mountPointId: mp.id, error: getErrorMessage(err) });
-      });
-    }
-  } catch (err) {
-    logger.error('Failed to start mount watchers', {
-      error: getErrorMessage(err),
-    });
-  }
+  await reconcileMountWatchers();
 }
 
 /**
@@ -715,10 +821,25 @@ export function stopMountWatchers(): void {
   for (const id of Array.from(watches.keys())) endWatch(id);
 }
 
-function attach(mountPointId: string, stopsBefore: number): Promise<void> {
+/**
+ * {@link stopMountWatchers} ahead of a wipe, and wait for the files that are being
+ * indexed: an entry written after the wipe would belong to a store that is gone,
+ * or be in the way of one that a restore brings back. One that does not finish in
+ * thirty seconds does not hold up the wipe, as it does not hold up the delete of a
+ * store. Whoever wipes calls {@link reconcileMountWatchersOrWarning} at the end.
+ */
+export async function stopMountWatchersForWipe(): Promise<void> {
+  stopMountWatchers();
+  await Promise.all([...runningHandlers.keys()].map((mountPointId) => settleHandlers(mountPointId).catch((err) => {
+    logger.warn('Wiping while a mount watcher still indexes a file', { mountPointId, error: getErrorMessage(err) });
+  })));
+}
+
+/** {@link startWatcherFor} in the store's turn, unless it has a watcher. */
+function attach(mountPointId: string, stopsBefore: number): Promise<boolean> {
   return oneAtATime(mountPointId, async () => {
-    if (watchers.has(mountPointId)) return;
-    await startWatcherFor(mountPointId, stopsBefore);
+    if (watchers.has(mountPointId)) return true;
+    return startWatcherFor(mountPointId, stopsBefore);
   });
 }
 
@@ -756,8 +877,12 @@ export async function detachMountPoint(mountPointId: string): Promise<void> {
  * watcher it has.
  */
 export async function refreshMountPoint(mountPointId: string): Promise<void> {
-  const stopsBefore = lifecycle.stops;
-  await oneAtATime(mountPointId, async () => {
+  await refresh(mountPointId, lifecycle.stops);
+}
+
+/** {@link startWatcherFor} in the store's turn, once the watcher it has is stopped. */
+function refresh(mountPointId: string, stopsBefore: number): Promise<boolean> {
+  return oneAtATime(mountPointId, async () => {
     await readStore(mountPointId);
     stopWatcherFor(mountPointId);
     // One that takes longer reads the store again before its next file.
@@ -767,6 +892,6 @@ export async function refreshMountPoint(mountPointId: string): Promise<void> {
         error: getErrorMessage(err),
       });
     });
-    await startWatcherFor(mountPointId, stopsBefore);
+    return startWatcherFor(mountPointId, stopsBefore);
   });
 }

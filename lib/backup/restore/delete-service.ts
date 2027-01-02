@@ -4,12 +4,13 @@
  * API keys as well. `previewDeleteAllUserData` counts what the second would take.
  *
  * What goes is decided table by table in `wipe-plan.ts` and done by `wipe.ts`
- * in one step, all or nothing. This module does what surrounds it: it ends the
- * live shells, drops the copies kept in memory and, when asked, deletes the
- * character archive bundles, which are files on disk with sidecars
- * (`lib/characters/archive-bundles.ts`). The open windows are told at the end of
- * the whole run, by `deleteAllUserData` here and by `restore`, never by the wipe
- * itself: a window told then would read lists that are about to be filled again. No database is written here
+ * in one step, all or nothing. This module does what surrounds it: it stops the
+ * folder watchers, ends the live shells, drops the copies kept in memory and,
+ * when asked, deletes the character archive bundles, which are files on disk with
+ * sidecars (`lib/characters/archive-bundles.ts`). The watchers start again and the
+ * open windows are told at the end of the whole run, by `deleteAllUserData` here
+ * and by `restore`, never by the wipe itself: a window told then would read lists
+ * that are about to be filled again. No database is written here
  * after the wipe: a delete that failed then would report a failure with
  * everything already gone.
  *
@@ -26,6 +27,7 @@ import { invalidateAll as invalidateMountChunkCache } from '@/lib/mount-index/mo
 import { clearCompressionCache } from '@/lib/services/chat-message/compression-cache.service';
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
+import { reconcileMountWatchersOrWarning, stopMountWatchersForWipe } from '@/lib/mount-index/watcher';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 import { countWipe, runWipe, type WipeCounts } from './wipe';
@@ -113,6 +115,7 @@ async function wipe(
 
   // Read before anything goes: a files folder that cannot be listed stops here.
   const archiveBundles = await listArchiveBundles();
+  await stopMountWatchersForWipe();
   await endLiveShells();
 
   // No wait from here to the end of the wipe: the server answers other requests
@@ -172,7 +175,8 @@ async function wipe(
  * Runs only inside `withJobsSuspended` (`lib/background-jobs/suspension.ts`),
  * and throws before it deletes anything when it is not: a job that ran through
  * the wipe would write its result afterwards. Throws too, with the databases as
- * they were, when a table cannot be cleared.
+ * they were, when a table cannot be cleared. Either way the folder watchers are
+ * stopped by then: the caller ends with `reconcileMountWatchersOrWarning`.
  */
 export async function deleteUserData(
   options?: DeleteUserDataOptions
@@ -209,15 +213,20 @@ function summaryOf(counts: WipeCounts, archiveBundles: number, archiveBundlesKep
 /**
  * Deletes all user data including API keys.
  * This is a complete account reset. The counts are of the rows it deleted.
- * Runs only inside `withJobsSuspended`, as {@link deleteUserData} does. Its last
- * act, done or failed, is to tell the open windows to read everything again.
+ * Runs only inside `withJobsSuspended`, as {@link deleteUserData} does. Done or
+ * failed, it ends by having the folders watched that the stores now ask for, and
+ * then tells the open windows to read everything again.
  */
 export async function deleteAllUserData(
   options?: Omit<DeleteUserDataOptions, 'warnings'>
 ): Promise<DeleteSummary> {
+  let summary: DeleteSummary | undefined;
   try {
-    return await deleteEverything(options);
+    summary = await deleteEverything(options);
+    return summary;
   } finally {
+    const watchersWarning = await reconcileMountWatchersOrWarning();
+    if (summary && watchersWarning) summary.warnings = [...(summary.warnings ?? []), watchersWarning];
     moduleLogger.debug('Announcing that all data was deleted');
     publishRealtime('all');
   }

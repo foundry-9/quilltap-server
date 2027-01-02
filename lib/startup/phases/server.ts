@@ -1196,7 +1196,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       // Start mount point watchers for real-time Scriptorium re-indexing
       const { startMountWatchers } = await import('@/lib/mount-index/watcher');
       startMountWatchers().catch((watcherError) => {
-        logger.warn('Mount point watchers failed to start', {
+        logger.error('The folders of the document stores are not watched until the next start', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(watcherError),
         });
