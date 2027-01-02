@@ -26,6 +26,7 @@ import {
   undecidable,
   type AdoptableStore,
   type EnsureOfficialStoreConfig,
+  type OnStoreMade,
 } from '@/lib/mount-index/ensure-official-store';
 import { serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { Character } from '@/lib/schemas/character.types';
@@ -139,9 +140,9 @@ export async function getArchivedCharacterVaultMountPointIds(): Promise<string[]
  */
 export async function ensureCharacterVault(
   character: Pick<Character, 'id' | 'name' | 'characterDocumentMountPointId'>,
-  opts: { adopt?: boolean } = {},
+  opts: { adopt?: boolean; onMade?: OnStoreMade } = {},
 ): Promise<EnsureCharacterVaultResult> {
-  const result = await ensureOfficialStore(characterVaultStoreConfig(character, opts), character.id, character.name);
+  const result = await ensureOfficialStore(characterVaultStoreConfig(character, opts), character.id, character.name, opts.onMade);
   if (!result) {
     // The config reads the caller's row, never the database, so this cannot
     // happen; keep the type honest.

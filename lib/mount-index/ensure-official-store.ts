@@ -36,6 +36,23 @@ export interface AdoptableStore {
   name: string;
 }
 
+/** Told of a store the moment it has been made, before anything else can fail. Never of one that was found or adopted. */
+export type OnStoreMade = (store: AdoptableStore) => void;
+
+/**
+ * Remove a store that was made for an owner who could not be made after all.
+ * Only for one that {@link OnStoreMade} told of in the same call: it is nobody's
+ * and nobody has had it, so nothing is asked first. A person's delete is `deleteStore`.
+ *
+ * @throws when it could not be removed; it is whole then
+ */
+export async function discardMadeStore(mountPointId: string): Promise<void> {
+  // Lazy: keeps the database client out of everything that only names or finds stores.
+  const { deleteStoreCascade } = await import('./delete-store-cascade');
+  deleteStoreCascade(mountPointId);
+  logger.info('Removed the document store of an owner that could not be made', { mountPointId });
+}
+
 /**
  * Per-entity wiring for {@link ensureOfficialStore}. Everything that differs
  * between the owners — projects, groups, character vaults — is expressed here;
@@ -233,6 +250,7 @@ export async function ensureOfficialStore(
   config: EnsureOfficialStoreConfig,
   entityId: string,
   entityName: string,
+  onMade?: OnStoreMade,
 ): Promise<{ mountPointId: string; created: boolean; adopted?: boolean } | null> {
   const repos = getRepositories();
 
@@ -301,6 +319,8 @@ export async function ensureOfficialStore(
     chunkCount: 0,
     totalSizeBytes: 0,
   });
+
+  onMade?.({ id: mountPoint.id, name: finalName });
 
   await config.afterCreate?.(mountPoint.id);
   await config.link?.(entityId, mountPoint.id);

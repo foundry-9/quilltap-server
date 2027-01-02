@@ -76,10 +76,41 @@ export interface StoreOverlayBinding<TRow, TEntity = TRow> {
   applyWriteOverlay(id: string, patch: Partial<TEntity>, existing?: TRow | null, opts?: { checkOnly?: boolean }): Promise<Partial<TRow>>;
   /** Project an in-memory entity into its (fresh) store. */
   writeManagedFields(mountPointId: string, entity: TEntity): Promise<void>;
-  /** Provision (or find) the entity's official store and record the pointer. */
-  ensureOfficialStore(entity: TEntity): Promise<{ mountPointId: string } | null>;
+  /**
+   * Provision (or find) the entity's official store and record the pointer.
+   * `onMade` is told of a store this call makes as soon as it is there, and
+   * never of one that it found or adopted.
+   */
+  ensureOfficialStore(entity: TEntity, onMade?: (store: MadeStore) => void): Promise<{ mountPointId: string } | null>;
+  /** Remove a store that `onMade` told of, when its entity could not be made. */
+  discardMadeStore(mountPointId: string): Promise<void>;
   /** The full entity from a create payload plus the written row (defaults filled). */
   toEntity?(createPayload: Record<string, unknown>, row: TRow): TEntity;
+}
+
+/** A store that a create has just made for its entity. */
+export interface MadeStore {
+  id: string;
+  name: string;
+}
+
+/**
+ * A create that failed (`cause`) and could not take back all it had written.
+ * The message says what the cause says and names what is still here. A create
+ * that took everything back throws the cause itself.
+ */
+export class CreateNotUndoneError extends Error {
+  constructor(
+    cause: unknown,
+    /** The entity, when its row is still here: what it is called, as a person knows it. */
+    readonly entity: string | null,
+    /** The store that was made for it, when that is still here and the row does not point at it. */
+    readonly store: MadeStore | null,
+  ) {
+    const left = [entity, store && `the document store "${store.name}"`].filter(Boolean).join(' and ');
+    super(`${getErrorMessage(cause).replace(/[.\s]+$/, '')}. What had been made could not all be removed. Still here: ${left}.`, { cause });
+    this.name = 'CreateNotUndoneError';
+  }
 }
 
 export abstract class AbstractStoreBackedRepository<
@@ -292,6 +323,10 @@ export abstract class AbstractStoreBackedRepository<
    * Create an entity, provision its official document store, and populate the
    * store files from the create payload before returning. Fails hard if the
    * store cannot be provisioned — a storeless entity would throw on every read.
+   * The row is taken out again then, and so is a store that was made for it;
+   * one that was here before and was adopted stays.
+   *
+   * @throws CreateNotUndoneError when one of the two could not be removed
    *
    * Any pointer in `data` is dropped: a fresh entity always gets a fresh store
    * (a restore re-binding to the archive's store uses {@link createBoundToStore}).
@@ -323,26 +358,14 @@ export abstract class AbstractStoreBackedRepository<
 
         // A row whose store never got its content is a hollow entity that
         // every later check counts as present (first-startup seeding saw two
-        // and never ran again). Take the row back out before rethrowing; an
-        // already-minted store is left for reconcileStoreNames to retire.
+        // and never ran again). Take the row back out before rethrowing, and
+        // the store too when it was made here: each further try would add one.
         let mountPointId: string;
+        let made: MadeStore | null = null;
         try {
-          mountPointId = await this.provisionOfficialStore(entity);
+          mountPointId = await this.provisionOfficialStore(entity, (store) => { made = store; });
         } catch (provisionError) {
-          logger.warn(`${label} store provisioning failed; removing the row just written`, {
-            [this.store.idLogKey]: row.id,
-            name: row.name,
-            error: getErrorMessage(provisionError),
-          });
-          try {
-            await this._delete(row.id);
-          } catch (rollbackError) {
-            logger.error(`Could not remove ${lower} row after failed store provisioning`, {
-              [this.store.idLogKey]: row.id,
-              error: getErrorMessage(rollbackError),
-            });
-          }
-          throw provisionError;
+          throw await this.undoCreate(row, made, provisionError);
         }
         await this.afterCreate(entity);
 
@@ -363,6 +386,44 @@ export abstract class AbstractStoreBackedRepository<
       `Error creating ${lower}`,
       { name: data.name },
     );
+  }
+
+  /**
+   * Take back a create whose store could not be provisioned: the row, then the
+   * store that was `made` for it. While a row that cannot be removed points at
+   * the store, or that cannot be told, the store stays with it.
+   *
+   * @returns the error to throw: `cause`, or one that names what is still here
+   */
+  private async undoCreate(row: TRow, made: MadeStore | null, cause: unknown): Promise<unknown> {
+    const label = this.store.entityLabel;
+    const context = { [this.store.idLogKey]: row.id, name: row.name, mountPointId: made?.id ?? null };
+    logger.warn(`${label} store provisioning failed; removing what was made`, { ...context, error: getErrorMessage(cause) });
+
+    const attempt = async (step: string, work: () => Promise<unknown>): Promise<boolean> => {
+      try {
+        await work();
+        return true;
+      } catch (error) {
+        logger.error(`After a failed ${label.toLowerCase()} create: could not ${step}`, { ...context, error: getErrorMessage(error) });
+        return false;
+      }
+    };
+
+    const rowGone = await attempt('remove the row', () => this._delete(row.id));
+    let storeIsTheRows = false;
+    if (!rowGone) {
+      const told = await attempt('tell whose the store is, so it stays', async () => {
+        const stored = (await this.readForUpdate(row.id)) as Record<string, unknown> | null;
+        storeIsTheRows = made !== null && stored?.[this.pointerField] === made.id;
+      });
+      storeIsTheRows ||= !told;
+    }
+    const storeSettled = !made || storeIsTheRows
+      || (await attempt('remove the store', () => this.store.discardMadeStore(made.id)));
+    const entityLeft = rowGone ? null : `the ${label.toLowerCase()} "${row.name}"`;
+    const storeLeft = storeSettled ? null : made;
+    return entityLeft || storeLeft ? new CreateNotUndoneError(cause, entityLeft, storeLeft) : cause;
   }
 
   /**
@@ -404,9 +465,9 @@ export abstract class AbstractStoreBackedRepository<
    * records the pointer on the row. Fails hard rather than leave the entity
    * storeless, which would throw on every read. Returns the store's id.
    */
-  async provisionOfficialStore(entity: TEntity): Promise<string> {
+  async provisionOfficialStore(entity: TEntity, onMade?: (store: MadeStore) => void): Promise<string> {
     const lower = this.store.entityLabel.toLowerCase();
-    const ensured = await this.store.ensureOfficialStore(entity);
+    const ensured = await this.store.ensureOfficialStore(entity, onMade);
     if (!ensured) {
       throw new Error(
         `Failed to provision official document store for ${lower} ${entity.id}; ` +

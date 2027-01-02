@@ -146,6 +146,9 @@ const STEP_INDEX: Record<ImportStep, number> = { 'file-select': 0, analyzing: 0,
               </div>
               <h3 class="qt-heading-4 qt-text">Import Complete!</h3>
               <p class="qt-text-small qt-text-secondary mt-2 text-center">{{ summary() }}</p>
+              @if (chat()?.warning; as warning) {
+                <p role="alert" class="qt-alert-warning mt-4">{{ warning }}</p>
+              }
             </div>
           </div>
         }

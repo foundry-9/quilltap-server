@@ -22,6 +22,8 @@ function fakeRepo(overrides: Partial<Fake> = {}): Fake {
     pointerField: 'officialMountPointId',
     prepareCreateData: (data: unknown) => data,
     cleanWrite: (data: unknown) => data,
+    undoCreate: (AbstractStoreBackedRepository.prototype as unknown as Record<string, unknown>).undoCreate,
+    readForUpdate: jest.fn().mockResolvedValue(row),
     safeWrite: (fn: () => Promise<unknown>) => fn(),
     _create: jest.fn().mockResolvedValue(row),
     _delete: jest.fn().mockResolvedValue(true),
@@ -53,12 +55,14 @@ describe('AbstractStoreBackedRepository.create', () => {
     expect(repo.afterCreate).not.toHaveBeenCalled()
   })
 
-  it('still rethrows the provisioning error when the rollback itself fails', async () => {
+  it('says what the provisioning error says, and names the row, when the rollback itself fails', async () => {
     const failure = new Error('vault write failed')
     const repo = fakeRepo({
       provisionOfficialStore: jest.fn().mockRejectedValue(failure),
       _delete: jest.fn().mockRejectedValue(new Error('database gone')),
     })
-    await expect(create(repo)).rejects.toBe(failure)
+    const error = await create(repo).catch((thrown: unknown) => thrown)
+    expect(error).toMatchObject({ name: 'CreateNotUndoneError', cause: failure })
+    expect((error as Error).message).toMatch(/^vault write failed\. .*Still here: the character "Lorian"\.$/)
   })
 })

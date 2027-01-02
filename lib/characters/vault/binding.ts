@@ -12,6 +12,7 @@ import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 import { CharacterSchema } from '@/lib/schemas/character.types';
 import type { StoreOverlayBinding } from '@/lib/database/repositories/store-backed.repository';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
+import { discardMadeStore } from '@/lib/mount-index/ensure-official-store';
 import { MANAGED_FIELDS } from './layout';
 import { applyDocumentStoreOverlay, applyDocumentStoreOverlayOne } from './hydrate';
 import { applyDocumentStoreWriteOverlay, writeCharacterVaultManagedFields } from './write';
@@ -29,7 +30,8 @@ export const characterVaultBinding: StoreOverlayBinding<CharacterRow, Character>
     await writeCharacterVaultManagedFields(mountPointId, { character });
   },
   // A new character never adopts a same-name vault: it is new.
-  ensureOfficialStore: (character) => ensureCharacterVault(character, { adopt: false }),
+  ensureOfficialStore: (character, onMade) => ensureCharacterVault(character, { adopt: false, onMade }),
+  discardMadeStore,
   // The row schema keeps only the columns; the content came in the payload.
   toEntity: (payload, row) => CharacterSchema.parse({ ...payload, ...row }),
 };

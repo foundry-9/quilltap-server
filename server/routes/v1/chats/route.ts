@@ -199,6 +199,7 @@ async function handleImport(req: Request, context: RequestContext) {
           createdEntities: result.createdEntities,
           triggerTitleGeneration: options.triggerTitleGeneration || false,
           memoryJobCount: result.memoryJobCount,
+          warning: result.warning,
         });
       } catch (error) {
         const errorMessage = getErrorMessage(error);

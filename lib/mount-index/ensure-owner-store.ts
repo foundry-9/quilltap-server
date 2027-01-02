@@ -21,9 +21,11 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { PROJECT_OWN_STORE_NAME_PREFIX, isProjectOwnStoreName } from './project-store-naming';
 import { GROUP_OWN_STORE_NAME_PREFIX, isGroupOwnStoreName } from './group-store-naming';
 import { builtInStoreNames } from './built-in-store-ids';
-import { ensureOfficialStore, findAdoptableLinkedStore, nameOfNewStore } from './ensure-official-store';
+import { ensureOfficialStore, findAdoptableLinkedStore, nameOfNewStore, type OnStoreMade } from './ensure-official-store';
 import { holdersOfStores } from './store-holders';
 import { foldStoreName } from './store-names';
+
+export { discardMadeStore } from './ensure-official-store';
 
 /** A project's or group's official store: a plain documents store. */
 const OWNER_STORE_SHAPE = { storeType: 'documents' as const, includePatterns: [] as string[] };
@@ -92,6 +94,7 @@ export async function ensureOwnerOfficialStore(
   kind: StoreOwnerKind,
   ownerId: string,
   ownerName: string,
+  onMade?: OnStoreMade,
 ): Promise<{ mountPointId: string; created: boolean } | null> {
   const repos = getRepositories();
 
@@ -115,6 +118,7 @@ export async function ensureOwnerOfficialStore(
       },
       ownerId,
       ownerName,
+      onMade,
     );
   }
 
@@ -137,5 +141,6 @@ export async function ensureOwnerOfficialStore(
     },
     ownerId,
     ownerName,
+    onMade,
   );
 }

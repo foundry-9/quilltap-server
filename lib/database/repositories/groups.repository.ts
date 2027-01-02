@@ -29,7 +29,7 @@ import {
   writeGroupStoreManagedFields,
 } from '@/lib/groups/group-store/write-overlay';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
-import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
+import { discardMadeStore, ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 import { groups } from '../tables/characters';
 
 /**
@@ -49,7 +49,8 @@ export class GroupsRepository extends AbstractStoreBackedRepository<Group> {
     applyOverlayOne: applyGroupStoreOverlayOne,
     applyWriteOverlay: applyGroupStoreWriteOverlay,
     writeManagedFields: writeGroupStoreManagedFields,
-    ensureOfficialStore: (group) => ensureOwnerOfficialStore('group', group.id, group.name),
+    ensureOfficialStore: (group, onMade) => ensureOwnerOfficialStore('group', group.id, group.name, onMade),
+    discardMadeStore,
   };
 
   /** The group's glyph SVG is cleaned on every create and update (a 400 when it will not do). */

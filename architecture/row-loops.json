@@ -78,7 +78,7 @@
     "lib/import/quilltap-import/import-wardrobe-wear.ts": 2,
     "lib/import/quilltap-import/preview.ts": 5,
     "lib/import/quilltap-import/reconcile.ts": 21,
-    "lib/import/sillytavern-import-service.ts": 4,
+    "lib/import/sillytavern-import-service.ts": 3,
     "lib/inventory/equip.ts": 2,
     "lib/memory/admission/consolidation-writes.ts": 7,
     "lib/memory/admission/links.ts": 1,

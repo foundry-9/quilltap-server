@@ -293,11 +293,15 @@ On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `
 
 The chat and its messages keep the dates in the file. A number that would be a date before the year 2000 does not count as a readable date. A message with no readable date takes the date of the message before it, so the order stays the same. Messages at the start with no readable date take the date of the first message that has one. If no message has a readable date, they all take the chat's creation date from the file, or the date of the import when that cannot be read either. In your chat list, the chat is placed by the date of its last message, so an old conversation does not appear at the top. Chats you imported before Quilltap 5.1 were dated by the import; the first start of 5.1 corrects their place in the list and lets the characters read the imported messages, but their creation date stays the date of the import. Quilltap indexes the conversation for search in the background.
 
+Before it makes anything, Quilltap checks the file, the characters you matched and the connection profiles. If one of them cannot be used, the import stops with an error and nothing has been created. If the import fails later, Quilltap removes the chat, the characters it had just made for it, and those characters' document stores, so you can press **Import Chat** again without getting them twice. Characters that you already had are kept. If a chat, a character or a document store could not be removed, the error names it. A new character is also kept and named if, in the meantime, you added it to another chat, or added or changed a file in its document store. Check what is named before you import the file again. If Quilltap itself stops during an import, for example because the computer shuts down, what was already created stays, and you can delete it by hand.
+
 A long chat can appear in your chat list before all of its messages are in, so wait for the import to finish before you open it or write in it. If you delete the chat before then, the import stops and tells you that the chat was not imported.
 
 If the import creates a new character for your side of the conversation, that character is set to be played by you.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background. Two kinds of background work are not in that count. Unless the Extraction Grain card is set to **Every turn**, Quilltap also reads the conversation for what the characters learned about each other. It also writes episodes (short, dated accounts of what happened) for the part of the conversation that its summary covers, when the chat has a summary.
+
+If the analysis could not be queued, the chat is still imported. The last step of the import then shows a warning. Press **Analyze for Memories...** there to try again.
 
 ## Changing the scene
 

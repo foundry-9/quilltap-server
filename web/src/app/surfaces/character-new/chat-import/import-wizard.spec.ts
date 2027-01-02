@@ -180,6 +180,16 @@ describe('ChatImportWizard', () => {
     expect(bed.heard).toEqual([['imported', 'chat1'], ['closed', undefined]]);
   });
 
+  it('shows what could not be done for a chat that was imported, and offers the memories again', async () => {
+    const warning = 'The chat was imported, but its memory analysis could not be queued.';
+    const bed = await open({ [IMPORT]: { ...MADE, warning } });
+    await bed.map();
+    await bed.press('Import Chat');
+    await bed.until(() => expect(text(document.querySelector('[role=alert]'))).toBe(warning));
+    expect(words()).toContain('Import Complete!');
+    expect(buttons('Analyze for Memories...')).toHaveLength(1);
+  });
+
   it('does not offer it when the import queued them already', async () => {
     const bed = await open({ [IMPORT]: { ...MADE, memoryJobCount: 3 } });
     await bed.map();

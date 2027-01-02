@@ -508,6 +508,7 @@ export async function deleteStore(
     throw err;
   }
   logger.info('Mount point deleted', { mountPointId: id, name: existing.name, ...deleted });
+  publishRealtime('mountPoints');
   const warning = await replaceDeletedBuiltInStore(id);
   return { name: existing.name, deleted, ...(warning ? { warning } : {}) };
 }

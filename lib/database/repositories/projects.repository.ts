@@ -35,7 +35,7 @@ import {
   writeProjectStoreManagedFields,
 } from '@/lib/projects/project-store/write-overlay';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
-import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
+import { discardMadeStore, ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 import { projects } from '../tables/characters';
 import { rawQuery } from '../manager';
 
@@ -73,7 +73,8 @@ export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
     applyOverlayOne: applyProjectStoreOverlayOne,
     applyWriteOverlay: applyProjectStoreWriteOverlay,
     writeManagedFields: writeProjectStoreManagedFields,
-    ensureOfficialStore: (project) => ensureOwnerOfficialStore('project', project.id, project.name),
+    ensureOfficialStore: (project, onMade) => ensureOwnerOfficialStore('project', project.id, project.name, onMade),
+    discardMadeStore,
   };
 
   /** Seed the roster defaults a fresh project needs before its row is written. */

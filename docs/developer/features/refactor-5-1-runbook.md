@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 241 of 557 rows have landed; the last is S15.P22 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 242 of 557 rows have landed; the last is S14.P4 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -300,7 +300,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 | |
+| S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 (#1703) | 2027-01-02 |
 | S14.P5 | An imported room waits to be started |  | B W |  | L271 (#1635) | 2027-01-01 |
 | S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
@@ -1186,3 +1186,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — S15.P22 landed after one rework round, with two readers, a re-reader and a look in a browser on a copy of the scratch instance. The readers showed that the first version locked an instance after a restore that was cut short (the first start made the built-in stores, the second took them for the old fault), stopped an instance that had lost one character's vault, and left the desktop shell waiting two minutes with no reason; the rework added the mark of an unfinished restore, a narrower test of a file made by an earlier start, and the two fields the shell reads. The look found that the step which encrypts a plain database rewrote an empty file before the check saw it; an empty file is now left as it is. Left: #1698, #1699, #1700.
 - 2027-01-02 — Row S15.P23 added, which makes 556: the owner ruled that a person who has lost the mount index and has no backup of it gets a deliberate way to start without it (for example a CLI command that makes a new one after saying what is lost), as a row of its own after S15.P22. Until then such an instance does not start.
 - 2027-01-02 — Row S14.P32 added for #1701, which makes 557: under Skip an import still wrote the file's documents into a store that is already here, so a document edited since the export went back to the exported text with no warning (found while the brief for S14.P6 was written). The owner ruled that under Skip a file that is in the export and missing from the store here is added, and one that is here is never touched. It runs after S14.P6, which changes the same importer.
+- 2027-01-02 — S14.P4 landed after one rework round. Its reader showed that a new character whose document store could not be filled left that store behind at every try, unnamed, because the create step removed its own row and left the store; the rework mended that in the create step of every store-backed owner (a character, a project, a group), which now removes the store it made and never one it found or adopted. A re-reader failed each kind of create at each step beside an older owner of the same name, and that owner's store and document were untouched. One case of the phase was struck: S1.P23 had already fixed a second mapping whose character is gone. Left: #1704.

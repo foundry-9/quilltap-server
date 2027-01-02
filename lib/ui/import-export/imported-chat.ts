@@ -26,6 +26,8 @@ export interface ImportedChat extends MemoryCreationChat {
   _count?: { messages: number }
   createdEntities?: { characters: Array<{ id: string; name: string }> }
   memoryJobCount?: number
+  /** What could not be done for the chat, which is imported all the same. */
+  warning?: string
 }
 
 /** Every character seated in the chat, once each: the analysis covers them all. */

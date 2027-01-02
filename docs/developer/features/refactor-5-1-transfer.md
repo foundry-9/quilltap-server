@@ -90,7 +90,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L267 (#1196) | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
 | L268 (#1208) | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
 | L269 (#1417) | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
-| L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
+| L270 (#1703) | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
 | L271 (#1635) | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
 | L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
 | L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
@@ -1130,3 +1130,21 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - **Departure, found by the reviewer of the first commit: memories aimed at an archived character are skipped, with one warning for each such character** (the owner's ruling of 2027-01-02). Archiving takes a character's memories out of the table, so the file's ids looked free; the old text went in under them, and the wake then took those rows for the bundle's own and left the bundle's edited copies out. The brief had missed it.
 - Not changed: Duplicate, which adds every memory under a new id, and `preserveIds`, where the preflight answers.
 - Left: #1696 (waking an archived character is refused when another character has taken one of its memory ids, which this row made possible) and #1697.
+
+**S14.P4, 2027-01-02. A SillyTavern import that fails leaves nothing.** Closes L270. On a real instance, a write that failed in the third batch of 1,500 lines left the chat, 400 lines and both new characters. The one-character import left the chat and the lines.
+
+- Both importers plan everything first, ids included, and hand the plan to `makeImportedChat` (`sillytavern-import-service.ts`). It asks the schemas about the characters, the chat and every line, and only then writes. A connection profile that a mapping names is now read too; before, a seat could be given one that was gone.
+- `undoFailedImport` (`lib/import/undo-failed-import.ts`) removes the chat and then the new characters. When all of it went, the import fails with its own error; otherwise the error also names the chat, each character and each store that is still here. An id is noted before its create is called, because a create can fail after its row is in.
+- **Struck: a second mapping whose character is gone.** Its test passed before the change. S1.P23 had already put the reads of the mapped characters, the seat rule, the default profile and the roleplay template first.
+- **Departure: the vault of a removed character goes too**, by `deleteStore`. `executeCascadeDelete` leaves a vault in the Scriptorium for the person to keep, and each retry would have left another. What the vault held when it was made is noted; if a file was added or changed since, the character is kept with its vault, and named.
+- **Departure: a new character that has a place in a chat is kept and named.** Decision 15 says that nothing else can have used it yet, but the server answers requests between batches. The same rule keeps the characters when the chat itself could not be deleted, so no chat is left with empty seats.
+- **Departure: a saved chat is answered as saved when its memory work cannot be queued**, with a `warning` that the wizard shows. Before, the answer was a failure, and a retry made a second chat. A catch-up pass that cannot be queued after the turns is only logged, as `enqueueWholeChatCatchups` has it.
+- `characters.assertCreatable` now takes what `characters.create` takes.
+- Two imports of one file at the same time are two imports, each with its own ids. Neither removes anything of the other's, and both may succeed. The wizard shows no Import button while one runs.
+- **Departure: the create of a character, project or group takes back the store it made** when that cannot be filled. It removed only its row, so an import whose new vault could not be written left a store at every try. The store is named to `create` when it is made, because the row does not point at it until its scaffold is written. An adopted store stays. If the store cannot be removed either, it stays without an owner, and a `CreateNotUndoneError` names it; the import tries once more. If the row cannot be removed, the error names the row, and the store stays only if the row points at it.
+- **Departure: what decides whether an import may begin is read strictly**, in both importers. A failed read was answered as "not found".
+- `deleteStore` now says `mountPoints` to open windows, for every store delete.
+- S11.P19's move of the clean-up to `deleteEntity` has to take the vault along.
+- Left: a start-up pass or a restore that makes a store for an owner who is here, and then cannot scaffold it or point the owner at it, leaves that store. The next start makes another.
+- Left: an import of a character card makes the card's tags before the character, so a refused card can leave unused tags. A retry finds them by name.
+- Left: #1704.

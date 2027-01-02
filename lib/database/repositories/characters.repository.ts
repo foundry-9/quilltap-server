@@ -267,6 +267,11 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     return super.create(data as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, options);
   }
 
+  /** Throw what {@link create} would throw for a payload its schema refuses (see the base). Takes what `create` takes. */
+  assertCreatable(data: Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'>, options?: CreateOptions): void {
+    super.assertCreatable(data as Omit<Character, 'id' | 'createdAt' | 'updatedAt'>, options);
+  }
+
   /**
    * Replace a character wholesale, keeping its id (an overwriting import; an
    * `update()` cannot take the prompt and scenario collections).

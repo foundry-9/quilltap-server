@@ -16,13 +16,16 @@ import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { readExtractionSettings } from '@/lib/memory/settings'
-import { isUnreadableError } from '@/lib/database/repository-errors'
 import { replayTranscript, type ReplayReport } from '@/lib/chat/lines/replay-transcript'
 import { TranscriptInsertError } from '@/lib/database/repositories/chats-transcript.ops'
 import { readOr } from '@/lib/database/repositories/read-or'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getErrorMessage } from '@/lib/error-utils'
+import { ChatEventSchema } from '@/lib/schemas/types'
+import { publicErrorMessage } from '@/lib/public-error-text'
+import { forEachRow } from '@/lib/utils/for-each-row'
 import { queueImportedChatRenders } from './queue-chat-renders'
+import { filesOfStore, undoFailedImport, type ImportedSoFar } from './undo-failed-import'
 
 const importLogger = logger.child({ module: 'sillytavern-import' })
 
@@ -79,6 +82,8 @@ export interface ImportResult {
     characters: Character[]
   }
   memoryJobCount?: number
+  /** What could not be done for a chat that is imported, as the person is told it. */
+  warning?: string
 }
 
 /**
@@ -157,6 +162,73 @@ export function stMessageExtras(extra: Record<string, unknown> | undefined): {
 /** When the last line of the file was said; null for a file with none. ISO dates, so the latest is the greatest. */
 function lastLineDate(rows: readonly MessageEvent[]): string | null {
   return rows.reduce<string | null>((latest, { createdAt }) => (latest === null || createdAt > latest ? createdAt : latest), null)
+}
+
+type NewChat = Parameters<RepositoryContainer['chats']['create']>[0]
+type NewCharacter = { id: string; data: Parameters<RepositoryContainer['characters']['create']>[0] }
+
+/** What both importers are about to make, decided down to the ids. */
+interface ImportPlan {
+  characters: NewCharacter[]
+  chat: NewChat
+  startedAt: string
+  rows: MessageEvent[]
+}
+
+/** Throw what the schemas would refuse of a plan, having written nothing. */
+async function assertPlanFits({ characters, chat, startedAt, rows }: ImportPlan, chatId: string, repos: RepositoryContainer): Promise<void> {
+  for (const { id, data } of characters) repos.characters.assertCreatable(data, { id })
+  repos.chats.assertCreatable(chat, { id: chatId, createdAt: startedAt })
+  let refused = 0
+  let first: unknown
+  await forEachRow(rows, (row) => {
+    const parsed = ChatEventSchema.safeParse(row)
+    if (!parsed.success && refused++ === 0) first = parsed.error
+  })
+  if (refused > 0) throw new Error(`${refused} of the chat's ${rows.length} message(s) could not be stored: ${publicErrorMessage(first)}`)
+  importLogger.debug('An import fits what it is to be stored as', { chatId, newCharacters: characters.length, lines: rows.length })
+}
+
+/**
+ * Make what both importers have planned: the new characters, the chat, and its
+ * lines. What the schemas refuse is refused before the first write. When a step
+ * fails all the same, what was made is removed, the chat first.
+ *
+ * @throws the failure; it names whatever could not be removed, or was kept
+ *   because somebody has used it since ({@link undoFailedImport})
+ */
+async function makeImportedChat(
+  plan: ImportPlan,
+  repos: RepositoryContainer
+): Promise<{ chat: ChatMetadata; characters: Character[] }> {
+  const chatId = crypto.randomUUID()
+  await assertPlanFits(plan, chatId, repos)
+
+  const made: ImportedSoFar = { chat: null, characters: [] }
+  try {
+    const characters: Character[] = []
+    await forEachRow(plan.characters, async ({ id, data }) => {
+      const noted: ImportedSoFar['characters'][number] = { id, name: data.name }
+      made.characters.push(noted)
+      const character = await repos.characters.create(data, { id })
+      characters.push(character)
+      const vaultId = character.characterDocumentMountPointId
+      if (vaultId) noted.startedWith = await filesOfStore(vaultId, repos)
+      importLogger.info('Created character', { characterId: id, name: data.name, controlledBy: data.controlledBy })
+    })
+
+    made.chat = { id: chatId, title: plan.chat.title }
+    const created = await repos.chats.create(plan.chat, { id: chatId, createdAt: plan.startedAt })
+    importLogger.info('Created chat', {
+      chatId,
+      title: created.title,
+      participantCount: created.participants.length,
+      startedAt: plan.startedAt,
+    })
+    return { chat: await fillImportedChat(created, plan.rows, repos), characters }
+  } catch (error) {
+    throw await undoFailedImport(made, error, repos)
+  }
 }
 
 /**
@@ -281,7 +353,57 @@ async function charactersOfMappings(
 }
 
 /**
+ * Ask that every connection profile the mappings give a seat is here, before
+ * anything is made.
+ *
+ * @throws when one of them is gone or cannot be read
+ */
+async function assertProfilesOfMappings(mappings: readonly SpeakerMapping[], repos: RepositoryContainer): Promise<void> {
+  const speakerOf = new Map<string, string>()
+  for (const mapping of mappings) {
+    const { mappingType, connectionProfileId, speakerName } = mapping
+    if (mappingType === 'skip' || !connectionProfileId || controllerOf(mapping) !== 'llm') continue
+    if (!speakerOf.has(connectionProfileId)) speakerOf.set(connectionProfileId, speakerName)
+  }
+  await forEachRow(speakerOf, async ([profileId, speakerName]) => {
+    if (!(await repos.connections.findById(profileId))) throw new Error(`Connection profile not found for ${speakerName}`)
+  })
+  importLogger.debug('The connection profiles of an import are here', { profiles: speakerOf.size })
+}
+
+/** The character that a `create_character` or a (legacy) `create_persona` mapping asks for. */
+function newCharacterOf(mapping: SpeakerMapping, defaultConnectionProfileId: string): NewCharacter {
+  const controlledBy = controllerOf(mapping)
+  return {
+    id: crypto.randomUUID(),
+    data: {
+      name: mapping.entityName || mapping.speakerName,
+      title: null,
+      description: mapping.mappingType === 'create_persona'
+        ? 'User character created during chat import'
+        : 'Character created during chat import',
+      personality: null,
+      firstMessage: null,
+      exampleDialogues: null,
+      controlledBy,
+      // User-controlled characters don't need a connection profile
+      defaultConnectionProfileId:
+        controlledBy === 'llm' ? (mapping.connectionProfileId || defaultConnectionProfileId) : null,
+      isFavorite: false,
+      tags: [],
+      partnerLinks: [],
+      avatarOverrides: [],
+      defaultImageId: null,
+      physicalDescription: null,
+    },
+  }
+}
+
+/**
  * Import a SillyTavern chat with multi-character speaker mappings
+ *
+ * @throws when the chat was not imported; nothing of it is left then, or the
+ *   error names what is ({@link makeImportedChat})
  */
 export async function importMultiCharacterChat(
   userId: string,
@@ -303,13 +425,17 @@ export async function importMultiCharacterChat(
     messageCount: chatData.messages.length,
   })
 
-  // Whatever can refuse the import comes before a mapping makes a character
-  const defaultProfile = await repos.connections.findById(defaultConnectionProfileId)
-  if (!defaultProfile) {
-    throw new Error('Default connection profile not found')
-  }
-  const charactersHere = await charactersOfMappings(mappings, repos)
-  const roleplayTemplateId = await importedChatRoleplayTemplateId(repos)
+  // Whatever can refuse the import comes before a mapping makes a character. A
+  // read that fails here is a failed read, and never "not found".
+  const { defaultProfile, charactersHere, roleplayTemplateId } = await withStrictRepositoryFailures(async () => {
+    const profile = await repos.connections.findById(defaultConnectionProfileId)
+    if (!profile) {
+      throw new Error('Default connection profile not found')
+    }
+    const mapped = await charactersOfMappings(mappings, repos)
+    await assertProfilesOfMappings(mappings, repos)
+    return { defaultProfile: profile, charactersHere: mapped, roleplayTemplateId: await importedChatRoleplayTemplateId(repos) }
+  })
 
   // Build speaker name -> entity mapping
   const speakerToEntity = new Map<
@@ -323,9 +449,7 @@ export async function importMultiCharacterChat(
   // One seat per character, even when several speakers map to them.
   const participantByEntity = new Map<string, string>()
 
-  const createdEntities: { characters: Character[] } = {
-    characters: [],
-  }
+  const newCharacters: NewCharacter[] = []
 
   const tagIds = new Set<string>()
   const now = new Date().toISOString()
@@ -344,90 +468,19 @@ export async function importMultiCharacterChat(
     }
 
     let entityId: string
-    let connectionProfileId: string | undefined
     const controlledBy = controllerOf(mapping)
+    // Only an LLM-controlled character needs a connection profile
+    const connectionProfileId = controlledBy === 'llm' ? (mapping.connectionProfileId || defaultConnectionProfileId) : undefined
 
-    if (mapping.mappingType === 'existing_character') {
+    // Legacy: a persona mapping is a user-controlled character
+    if (mapping.mappingType === 'existing_character' || mapping.mappingType === 'existing_persona') {
       const character = charactersHere.get(mapping.entityId!)!
       entityId = character.id
-      // Only set connection profile for LLM-controlled characters
-      if (controlledBy === 'llm') {
-        connectionProfileId = mapping.connectionProfileId || defaultConnectionProfileId
-      }
-
-      if (character.tags) {
-        for (const tagId of character.tags) {
-          tagIds.add(tagId)
-        }
-      }
-
-    } else if (mapping.mappingType === 'create_character') {
-      const character = await repos.characters.create({
-        name: mapping.entityName || mapping.speakerName,
-        title: null,
-        description: 'Character created during chat import',
-        personality: null,
-        firstMessage: null,
-        exampleDialogues: null,
-        controlledBy,
-        defaultConnectionProfileId:
-          controlledBy === 'llm' ? (mapping.connectionProfileId || defaultConnectionProfileId) : null,
-        isFavorite: false,
-        tags: [] as string[],
-        partnerLinks: [] as { partnerId: string; isDefault: boolean }[],
-        avatarOverrides: [] as { chatId: string; imageId: string }[],
-        defaultImageId: null,
-        physicalDescription: null,
-      })
+      for (const tagId of character.tags ?? []) tagIds.add(tagId)
+    } else if (mapping.mappingType === 'create_character' || mapping.mappingType === 'create_persona') {
+      const character = newCharacterOf(mapping, defaultConnectionProfileId)
       entityId = character.id
-      if (controlledBy === 'llm') {
-        connectionProfileId = mapping.connectionProfileId || defaultConnectionProfileId
-      }
-      createdEntities.characters.push(character)
-
-      importLogger.info('Created character', {
-        characterId: character.id,
-        name: character.name,
-        controlledBy,
-      })
-    } else if (mapping.mappingType === 'existing_persona') {
-      // Legacy: persona mappings should be treated as user-controlled characters
-      const character = charactersHere.get(mapping.entityId!)!
-      entityId = character.id
-      // Personas are always user-controlled, so no connection profile needed
-
-      if (character.tags) {
-        for (const tagId of character.tags) {
-          tagIds.add(tagId)
-        }
-      }
-
-    } else if (mapping.mappingType === 'create_persona') {
-      // Legacy: create a user-controlled character instead of persona
-      const character = await repos.characters.create({
-        name: mapping.entityName || mapping.speakerName,
-        title: null,
-        description: 'User character created during chat import',
-        personality: null,
-        firstMessage: null,
-        exampleDialogues: null,
-        controlledBy,
-        defaultConnectionProfileId: null, // User-controlled characters don't need a connection profile
-        isFavorite: false,
-        tags: [] as string[],
-        partnerLinks: [] as { partnerId: string; isDefault: boolean }[],
-        avatarOverrides: [] as { chatId: string; imageId: string }[],
-        defaultImageId: null,
-        physicalDescription: null,
-      })
-      entityId = character.id
-      createdEntities.characters.push(character)
-
-      importLogger.info('Created user-controlled character (legacy persona)', {
-        characterId: character.id,
-        name: character.name,
-        controlledBy,
-      })
+      newCharacters.push(character)
     } else {
       continue
     }
@@ -477,7 +530,7 @@ export async function importMultiCharacterChat(
   const chatTitle =
     title || (characterName ? `Chat with ${characterName}` : null) || 'Imported Chat'
 
-  // Build every row before the chat is made
+  // Build every row before anything is made
   const messages = chatData.messages
   const rows: MessageEvent[] = []
   let skippedCount = 0
@@ -549,51 +602,48 @@ export async function importMultiCharacterChat(
     }
   }
 
-  // Create chat
-  const created = await repos.chats.create({
-    participants,
-    title: chatTitle,
-    roleplayTemplateId,
-    sillyTavernMetadata: chatMetadata,
-    tags: Array.from(tagIds),
-    messageCount: rows.length,
-    lastMessageAt: lastLineDate(rows),
-    lastRenameCheckInterchange: 0,
-  }, { createdAt: startedAt })
-
-  importLogger.info('Created chat', {
-    chatId: created.id,
-    title: chatTitle,
-    participantCount: participants.length,
+  const { chat, characters } = await makeImportedChat({
+    characters: newCharacters,
+    chat: {
+      participants,
+      title: chatTitle,
+      roleplayTemplateId,
+      sillyTavernMetadata: chatMetadata,
+      tags: Array.from(tagIds),
+      messageCount: rows.length,
+      lastMessageAt: lastLineDate(rows),
+      lastRenameCheckInterchange: 0,
+    },
     startedAt,
-  })
-
-  const messageCount = rows.length
-  const chat = await fillImportedChat(created, rows, repos)
+    rows,
+  }, repos)
+  const createdEntities = { characters }
 
   importLogger.info('Imported messages', {
     chatId: chat.id,
-    messageCount,
+    messageCount: rows.length,
     skippedCount,
   })
 
-  // From here on the import is saved: a read that fails costs what it was for,
+  // From here on the import is saved: a step that fails costs what it was for,
   // and does not report the chat as one that was not imported.
 
   // Trigger title generation if requested
   if (triggerTitleGeneration) {
-    await triggerTitleGenerationAsync(userId, chat.id, participants, repos)
+    try {
+      await triggerTitleGenerationAsync(userId, chat.id, participants, repos)
+    } catch (error) {
+      importLogger.error('No title could be asked for; the imported chat keeps the one it was given', {
+        chatId: chat.id,
+        error: getErrorMessage(error),
+      })
+    }
   }
 
   // Queue memory extraction jobs if requested
-  let memoryJobCount = 0
-  if (createMemories) {
-    memoryJobCount = await queueMemoryExtractionJobs(
-      chat.id,
-      participants,
-      rows
-    )
-  }
+  const memoryWork: MemoryWork = createMemories
+    ? await queueMemoryExtractionJobs(chat.id, participants, rows)
+    : { queued: 0 }
 
   // Build response
   const result = await buildImportResponse(
@@ -602,8 +652,7 @@ export async function importMultiCharacterChat(
     participants,
     repos,
     createdEntities,
-    triggerTitleGeneration,
-    memoryJobCount
+    memoryWork
   )
 
   return result
@@ -615,6 +664,9 @@ export async function importMultiCharacterChat(
 
 /**
  * Import a SillyTavern chat with single character (legacy mode)
+ *
+ * @throws when the chat was not imported; nothing of it is left then, or the
+ *   error names it ({@link makeImportedChat})
  */
 export async function importLegacyChat(
   options: LegacyImportOptions,
@@ -627,17 +679,17 @@ export async function importLegacyChat(
     connectionProfileId,
   })
 
-  // Verify character belongs to user
-  const character = await repos.characters.findById(characterId)
-  if (!character) {
-    throw new Error('Character not found')
-  }
-
-  // Verify connection profile belongs to user
-  const profile = await repos.connections.findById(connectionProfileId)
-  if (!profile) {
-    throw new Error('Connection profile not found')
-  }
+  const { character, profile, roleplayTemplateId } = await withStrictRepositoryFailures(async () => {
+    const mapped = await repos.characters.findById(characterId)
+    if (!mapped) {
+      throw new Error('Character not found')
+    }
+    const chosen = await repos.connections.findById(connectionProfileId)
+    if (!chosen) {
+      throw new Error('Connection profile not found')
+    }
+    return { character: mapped, profile: chosen, roleplayTemplateId: await importedChatRoleplayTemplateId(repos) }
+  })
 
   // Import chat from SillyTavern format
   const importedData = importSTChat(chatData, characterId)
@@ -693,26 +745,21 @@ export async function importLegacyChat(
     createdAt: msg.createdAt.toISOString(),
   }))
 
-  // Create chat
-  const created = await repos.chats.create({
-    participants,
-    title: title || `Chat with ${character.name}`,
-    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
-    sillyTavernMetadata: importedData.metadata || null,
-    tags: Array.from(tagIds),
-    messageCount: rows.length,
-    lastMessageAt: lastLineDate(rows),
-    lastRenameCheckInterchange: 0,
-  }, { createdAt: startedAt })
-
-  importLogger.info('Created legacy chat', {
-    chatId: created.id,
-    title: created.title,
-    participantCount: participants.length,
+  const { chat } = await makeImportedChat({
+    characters: [],
+    chat: {
+      participants,
+      title: title || `Chat with ${character.name}`,
+      roleplayTemplateId,
+      sillyTavernMetadata: importedData.metadata || null,
+      tags: Array.from(tagIds),
+      messageCount: rows.length,
+      lastMessageAt: lastLineDate(rows),
+      lastRenameCheckInterchange: 0,
+    },
     startedAt,
-  })
-
-  const chat = await fillImportedChat(created, rows, repos)
+    rows,
+  }, repos)
 
   importLogger.info('Imported legacy chat messages', {
     chatId: chat.id,
@@ -764,58 +811,56 @@ async function triggerTitleGenerationAsync(
   })
 }
 
+/** How many turns were queued for memory extraction, and what the person is told when they could not be. */
+interface MemoryWork {
+  queued: number
+  warning?: string
+}
+
+const NO_MEMORY_WORK =
+  'The chat was imported, but its memory analysis could not be queued. Press Analyze for Memories... to try again.'
+
+/**
+ * Queue the reading of an imported chat for memories. Never throws: the chat is
+ * imported, and a person who is told that it failed imports it again and has it twice.
+ */
 async function queueMemoryExtractionJobs(
   chatId: string,
   participants: ChatParticipantBase[],
   rows: MessageEvent[]
-): Promise<number> {
+): Promise<MemoryWork> {
   // Pull the connection-profile from any character participant so the
   // per-turn handler has a cheap-LLM target. The first character with a
   // configured profile is fine — every job uses the same profile.
-  const profileSource = participants.find(
+  const connectionProfileId = participants.find(
     p => p.type === 'CHARACTER' && p.characterId && p.connectionProfileId,
-  )
-  if (!profileSource?.connectionProfileId) {
-    return 0
-  }
+  )?.connectionProfileId
+  if (!connectionProfileId) return { queued: 0 }
 
-  const allImportedMessages = await readOr(rows, () => loadChatMessageEvents(chatId), 'the lines are taken as they were put in')
-  const turns = listExtractionTurns(allImportedMessages, null)
-
-  if (turns.length === 0) return 0
-
-  // What every job reads first. The chat is imported and stays; with no count
-  // the wizard offers to ask again, and that answer says what is wrong.
+  let queued = 0
   try {
+    const allImportedMessages = await readOr(rows, () => loadChatMessageEvents(chatId), 'the lines are taken as they were put in')
+    const turns = listExtractionTurns(allImportedMessages, null)
+    if (turns.length === 0) return { queued: 0 }
+
+    // What every job reads first. With no count the wizard offers to ask
+    // again, and that answer says what is wrong.
     await readExtractionSettings()
-  } catch (error) {
-    if (!isUnreadableError(error)) throw error
-    importLogger.warn('The settings that memory extraction goes by cannot be read; no jobs queued', {
+
+    importLogger.info('Queueing per-turn memory extraction jobs', { chatId, turnCount: turns.length })
+    queued = (await enqueueMemoryExtractionBatch(chatId, connectionProfileId, turns)).length
+    // Never throws: what it cannot queue is logged, and the turns are queued by now.
+    await enqueueWholeChatCatchups({
       chatId,
-      turnCount: turns.length,
-      error: getErrorMessage(error),
+      connectionProfileId,
+      lastMessageId: allImportedMessages.at(-1)?.id ?? null,
     })
-    return 0
+    ensureProcessorRunning()
+    return { queued }
+  } catch (error) {
+    importLogger.error('Not all memory work of an imported chat could be queued', { chatId, queued, error: getErrorMessage(error) })
+    return queued > 0 ? { queued } : { queued, warning: NO_MEMORY_WORK }
   }
-
-  importLogger.info('Queueing per-turn memory extraction jobs', {
-    chatId,
-    turnCount: turns.length,
-  })
-
-  const jobIds = await enqueueMemoryExtractionBatch(
-    chatId,
-    profileSource.connectionProfileId,
-    turns,
-  )
-  await enqueueWholeChatCatchups({
-    chatId,
-    connectionProfileId: profileSource.connectionProfileId,
-    lastMessageId: allImportedMessages.at(-1)?.id ?? null,
-  })
-
-  ensureProcessorRunning()
-  return jobIds.length
 }
 
 /** The lines of an imported chat, for the answer: as stored, or as they were put in when they cannot be read back. */
@@ -839,8 +884,7 @@ async function buildImportResponse(
   participants: ChatParticipantBase[],
   repos: RepositoryContainer,
   createdEntities: { characters: Character[] },
-  triggerTitleGeneration?: boolean,
-  memoryJobCount?: number
+  { queued, warning }: MemoryWork
 ): Promise<ImportResult> {
   const allMessages = await importedLines(chat.id, rows, repos)
   const messageEvents = allMessages.filter(m => m.type === 'message')
@@ -901,7 +945,8 @@ async function buildImportResponse(
   return {
     chat: completeChat,
     createdEntities,
-    memoryJobCount: memoryJobCount && memoryJobCount > 0 ? memoryJobCount : undefined,
+    memoryJobCount: queued > 0 ? queued : undefined,
+    warning,
   }
 }
 
