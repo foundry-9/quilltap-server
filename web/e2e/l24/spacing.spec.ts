@@ -51,5 +51,6 @@ test('the import dialog keeps its outcome and its account apart', async ({ page,
   await press(dialog, 'Import');
   const title = dialog.getByRole('heading', { name: 'Import Complete' });
   await expect(title).toBeVisible();
-  await expect.poll(() => gap(title, dialog.getByText('memories', { exact: true }))).toBe(24 + 16 + 16);
+  // Everyone in the file is already here, so nothing is added: the first row of the account is a skipped one.
+  await expect.poll(() => gap(title, dialog.getByText(/ \(skipped\)$/).first())).toBe(24 + 16 + 16);
 });
