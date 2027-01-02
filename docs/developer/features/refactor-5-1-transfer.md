@@ -761,9 +761,21 @@ The full round trip is one suite, `__tests__/integration/lib/backup/round-trip-e
 
 By hand on the scratch instance: P13 (a full backup and a Replace), P14 (an export of each type), P17 (with a backup first, and the number of chats changed before and after), P22 (import over an open chat; restore with a long chat), P24 (a store with uploads, both kinds), P26 (the time and memory of a full backup), P27 (the time of a small import). Every one may be deferred.
 
+### S14.P32 — Skip adds what is missing from a store and changes nothing that is there
+
+- **Why.** #1701, reproduced on a throwaway instance while the brief for P6 was written: under Skip, `importStoresAndContents` (`import-document-stores.ts`) only maps the id of a store that is already here, and then writes the file's documents into it all the same. A document edited since the export goes back to the exported text, with no warning. By reading, folders and uploads take the same route. P9 fixed the like for Overwrite and left this case for P6, whose phase does not name it.
+- **Changes.** Under Skip, for a store that is already here: a document, a folder or an upload of the file whose path the store does not have is added; one whose path the store has is left as it is, bytes, frontmatter and dates, and is counted as skipped. Nothing is removed. Whether a path is here is asked strictly: if it cannot be read, nothing is written into that store and a warning names it. Overwrite and Duplicate do what they do today.
+- **Needs.** P6 (the same importer, and the rule that a skipped row gets no links).
+- **Closes.** #1701.
+- **Tests first.** On a real instance: the steps of #1701, and the edit stays; a file missing here arrives; a folder missing here arrives with its files; an upload that is here keeps its bytes; a store that is new gets all of its contents; a failed read of the store's paths writes nothing there and warns; Overwrite and Duplicate as guards.
+- **Docs.** `help/system-import-export.md` (what Skip does to a document store), `rules/data-and-jobs.md`, CHANGELOG.
+- **Flags.** B. Small, medium risk.
+
 ## 8. Decisions
 
 **Owner decisions that bind this spec:** D1 (the run stops at P17, a migration, and P22, a high-risk diff), D2, D3 (an issue for each item once its test fails), D4 (the defaults change), D5 (a room's schedule still decides when it runs, so an arriving one must be switched off), D6 (reads throw; §5.1 and §5.2 say what then), D7 (it binds no save here; an import is an explicit overwrite), D10 (a folder store's uploads still travel as blobs), D11 and D14 (closed files keep their recorded reason; the repairs of P15 that close files run before S9.P13's, which records it), D12, D15 (P17 and P22 are committed only through the coordinator).
+
+**Ruled by the owner during the run.** 2027-01-02, for #1701 (row P32): under Skip, a document, folder or upload that is in the file and missing from a store that is already here is added, and one that is here is never changed or removed. 2027-01-02, for P8: under Skip and Overwrite, memories aimed at an archived character are skipped, with a warning.
 
 **Settled in this spec:**
 
