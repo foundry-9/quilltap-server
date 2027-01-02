@@ -28,6 +28,7 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { unitOfWork } from '@/lib/database/unit-of-work';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { applyStateFacts } from '@/lib/instance-settings/state-facts';
 import { clearRestoreUnfinished, markRestoreUnfinished } from '@/lib/instance-settings/unfinished-restore';
 import { logger } from '@/lib/logger';
 import { clearLegacyFileRows } from '@/migrations/lib/legacy-file-rows';
@@ -162,7 +163,11 @@ export function runWipe(kind: WipeKind): WipeCounts {
           preferences = deleteInstancePreferences(db);
           // In this transaction: from its commit to the restore's end there are characters without a vault.
           if (kind === 'replace') markRestoreUnfinished();
-          else clearRestoreUnfinished();
+          else {
+            clearRestoreUnfinished();
+            // A restore does this itself, once it has the archive's own (`restoreInstanceSettingRows`).
+            applyStateFacts({ kind: 'wipe' }, []);
+          }
         }
       }
       for (const { table, condition, index } of steps(database, kind)) {

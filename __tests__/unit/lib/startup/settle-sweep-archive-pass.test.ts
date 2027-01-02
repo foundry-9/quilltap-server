@@ -80,6 +80,7 @@ jest.mock('@/lib/mount-index/normalize-blob-image', () => ({
   transcodeBlobForStore: jest.fn(async () => ({ sha256: 'f'.repeat(64) })),
 }));
 
+import { noteDataChange } from '@/lib/instance-settings/data-changes';
 import { settleLegacyFileReferences, RETARGET_MIGRATION_ID } from '@/lib/startup/settle-legacy-file-references';
 import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
 import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
@@ -336,5 +337,19 @@ describe('the start-up filing\'s archive pass and the files table\'s drop (#721)
     expect(marker('fileReferenceRetarget')).toBe('"done"');
     expect(marker('fileReferenceSweepArchive')).toBe('"done"');
     expect(await settleLegacyFileReferences()).toMatchObject({ alreadyDone: true });
+  });
+
+  it('a pass during which a restore replaced the data records neither marker (S15.P3)', async () => {
+    seedRow(ORDINARY_ROW, { storageKey: ORDINARY_KEY, originalFilename: 'lamp.png' });
+    putFile(ORDINARY_KEY, 'lamp bytes');
+    const write = jest.mocked(writeLibraryFileBytes).getMockImplementation()!;
+    jest.mocked(writeLibraryFileBytes).mockImplementationOnce((...args) => { noteDataChange(); return write(...args); });
+
+    expect(await settleLegacyFileReferences()).toMatchObject({ errors: 0, done: false });
+    expect(writeLibraryFileBytes).toHaveBeenCalledTimes(1);
+    expect(marker('fileReferenceRetarget')).toBeNull();
+    expect(marker('fileReferenceSweepArchive')).toBeNull();
+
+    expect(await settleLegacyFileReferences()).toMatchObject({ done: true });
   });
 });

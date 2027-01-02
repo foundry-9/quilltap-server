@@ -263,6 +263,40 @@ describe('restoring', () => {
     expect(restores(bed.asked)).toEqual([{ uploadId: 'upload-1', mode: 'replace', keepArchivedCharacterBundles: false }]);
   });
 
+  it('a backup from a newer version says so at once, cannot replace, and comes in beside what is here (S15.P3)', async () => {
+    const bed = start({ [LOOK]: () => ({ preview: { ...PREVIEW, newerVersion: '9.1.0' } }) });
+    pick(zip());
+    await bed.until(() => expect(button('Next').disabled).toBe(false));
+    button('Next').click();
+    FakeUpload.made.at(-1)!.answer(200, { success: true, uploadId: 'upload-1' });
+    await bed.until(() => expect(words()).toContain('Step 2 of 4'));
+    expect(words()).toContain('Quilltap 9.1.0 made this backup');
+
+    button('Next').click();
+    await bed.until(() => expect(words()).toContain('Step 3 of 4'));
+    expect(words()).toContain('update Quilltap to 9.1.0 or later first');
+    expect(box('Replace Existing Data').disabled).toBe(true);
+    const card = box('Replace Existing Data').closest('label')!;
+    expect(card.classList.contains('cursor-not-allowed')).toBe(true);
+    expect(card.classList.contains('cursor-pointer')).toBe(false);
+    box('Replace Existing Data').click();
+    expect(box('Import as New Data').checked).toBe(true);
+    expect(words()).not.toContain('I understand this action cannot be undone');
+
+    button('Start Restore').click();
+    await bed.until(() => expect(words()).toContain('Backup restored successfully!'));
+    expect(words()).not.toContain('9.1.0');
+    expect(restores(bed.asked)).toEqual([{ uploadId: 'upload-1', mode: 'new-account', keepArchivedCharacterBundles: true }]);
+  });
+
+  it('a backup of this version or an older one closes no choice', async () => {
+    const bed = start();
+    await toMode(bed);
+    expect(box('Replace Existing Data').disabled).toBe(false);
+    expect(box('Replace Existing Data').closest('label')!.classList.contains('cursor-pointer')).toBe(true);
+    expect(words()).not.toContain('later edition');
+  });
+
   it('a backup missing parts replaces only once their loss is accepted too, for that backup and that choice (#1001)', async () => {
     const LOSS = 'I accept that these will be deleted and that this backup cannot bring them back';
     const unread = [{ kind: 'table', name: 'doc_mount_documents', contents: 'the text of the stored documents' }];

@@ -21,12 +21,12 @@ const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite
 
 const ROWS = [
   { key: 'timezone', value: '"Asia/Tokyo"' },
-  { key: 'harbor', value: '"bad"' },
-  { key: 'historySettings', value: '{}' },
+  { key: 'taboo', value: '"bad"' },
+  { key: 'webSearch', value: '{}' },
 ]
 const keys = (): string[] => mockDb.prepare('SELECT "key" FROM "instance_settings" ORDER BY "key"').pluck().all()
 const refuse = (how: 'ABORT' | 'ROLLBACK'): void => {
-  mockDb.exec(`CREATE TRIGGER refused BEFORE INSERT ON "instance_settings" WHEN NEW."key" = 'harbor'
+  mockDb.exec(`CREATE TRIGGER refused BEFORE INSERT ON "instance_settings" WHEN NEW."key" = 'taboo'
     BEGIN SELECT RAISE(${how}, 'refused'); END`)
 }
 
@@ -39,8 +39,9 @@ afterEach(() => mockDb.close())
 it('reports a refused row and restores the others', async () => {
   refuse('ABORT')
   const result = await restoreInstanceSettingRows(ROWS, { mode: 'replace' })
-  expect(result).toMatchObject({ written: 2, failed: [{ key: 'harbor' }] })
-  expect(keys()).toEqual(['historySettings', 'timezone'])
+  expect(result).toMatchObject({ written: 2, failed: [{ key: 'taboo' }] })
+  // A replace writes the one marker that may not be missing, too.
+  expect(keys()).toEqual(['headshoulders_backfill_enqueued_v1', 'timezone', 'webSearch'])
 })
 
 it('saves nothing when SQLite ended the transaction itself', async () => {

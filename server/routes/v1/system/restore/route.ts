@@ -11,6 +11,7 @@
 import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
+import { BackupFromNewerVersionError } from '@/lib/backup/newer-version';
 import { IncompleteBackupError } from '@/lib/backup/unread-parts';
 import { JobsStillRunningError } from '@/lib/background-jobs/suspension';
 import { consumeRestoreUpload, findRestoreUpload, receiveRestoreUpload } from '@/lib/backup/temporary-storage';
@@ -87,7 +88,8 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
  * answers 409 `BACKUP_INCOMPLETE`, naming the parts in `details.unread`, with
  * nothing deleted, unless `acceptMissingData` is true (#1001). A replace that
  * cannot stop the running background jobs answers 409 `JOBS_STILL_RUNNING`,
- * with nothing deleted either.
+ * with nothing deleted either. So does a replace with a backup that a newer
+ * Quilltap made: 409 `BACKUP_FROM_NEWER_VERSION`, whatever was accepted.
  */
 async function handleRestore(req: Request): Promise<ApiResponse> {
   // A malformed body is the middleware's 400. Replace mode spares
@@ -114,6 +116,11 @@ async function handleRestore(req: Request): Promise<ApiResponse> {
     if (error instanceof JobsStillRunningError) {
       logger.warn('[System Restore v1] Refused a replace: a job could not be stopped', { uploadId });
       return errorResponse(error.message, 409, { code: error.code });
+    }
+    if (error instanceof BackupFromNewerVersionError) {
+      const { newerVersion, currentVersion } = error;
+      logger.warn('[System Restore v1] Refused a replace: the backup is from a newer version', { uploadId, newerVersion, currentVersion });
+      return errorResponse(error.message, 409, { code: error.code, details: { newerVersion, currentVersion } });
     }
     if (!(error instanceof IncompleteBackupError)) throw error;
     logger.warn('[System Restore v1] Refused a replace: the backup is missing parts', {

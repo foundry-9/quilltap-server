@@ -85,6 +85,7 @@ import {
   markFileReferenceRetargetDone,
   markFileReferenceSweepArchiveDone,
 } from '@/lib/instance-settings';
+import { dataChangeCheck } from '@/lib/instance-settings/data-changes';
 import { skippedIds } from '@/lib/database/repositories/every-row';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
@@ -1081,6 +1082,7 @@ async function stage(
 
 export async function settleLegacyFileReferences(): Promise<SettleLegacyFileReferencesResult> {
   const result = emptyResult();
+  const sameData = dataChangeCheck();
   // A finished step reopened for the rows a 4.4 sweep archived (#721) files
   // only those rows.
   let archivesOnly = false;
@@ -1092,7 +1094,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
     if (!(await hasUnfiledSweepArchivedRows())) {
       // Nothing in a sweep archive is waiting: record the archive pass, so a
       // file the user deletes from now on is never filed again.
-      await markFileReferenceSweepArchiveDone();
+      if (sameData()) await markFileReferenceSweepArchiveDone();
       logger.debug('Stored-file references already settled, and no retired row waits in a sweep archive; recorded the archive pass');
       return { ...result, alreadyDone: true };
     }
@@ -1129,7 +1131,9 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
     await stage('item pictures', result, () => rewriteItemPictures(itemMounts, r, result));
   }
 
-  if (result.errors === 0) {
+  if (!sameData()) {
+    logger.info('The data was replaced while stored-file references were settled; not recorded as done');
+  } else if (result.errors === 0) {
     await markFileReferenceRetargetDone();
     await markFileReferenceSweepArchiveDone();
     result.done = true;

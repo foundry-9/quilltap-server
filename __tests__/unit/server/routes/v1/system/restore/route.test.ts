@@ -37,6 +37,7 @@ jest.mock('@/lib/backup/temporary-storage', () => ({
 import { POST as routePOST } from '@/server/routes/v1/system/restore/route';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { consumeRestoreUpload } from '@/lib/backup/temporary-storage';
+import { BackupFromNewerVersionError } from '@/lib/backup/newer-version';
 import { IncompleteBackupError } from '@/lib/backup/unread-parts';
 import { JobsStillRunningError } from '@/lib/background-jobs/suspension';
 
@@ -97,6 +98,17 @@ describe('a backup that is missing parts (#1001)', () => {
     const res = await send({});
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'JOBS_STILL_RUNNING', error: expect.stringContaining('nothing has been deleted') });
+  });
+
+  it('answers 409 naming the version when a newer Quilltap made the backup (S15.P3)', async () => {
+    jest.mocked(restore).mockRejectedValue(new BackupFromNewerVersionError('99.0.0'));
+    const res = await send({ acceptMissingData: true });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: 'BACKUP_FROM_NEWER_VERSION',
+      details: { newerVersion: '99.0.0', currentVersion: expect.stringMatching(/^\d/) },
+      error: expect.stringContaining('nothing has been deleted'),
+    });
   });
 
   it('accepts no loss unless the request says so', async () => {

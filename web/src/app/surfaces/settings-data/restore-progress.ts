@@ -4,6 +4,7 @@ import type { RestoreSummary } from '@/lib/backup/types';
 import type { RestorePreview } from '@/lib/ui/restore/types';
 
 import { Spinner } from '../../ui/spinner';
+import { NewerBackupNotice } from './newer-backup-notice';
 import { WarningList } from './warning-list';
 
 interface Count {
@@ -17,7 +18,7 @@ interface Count {
 @Component({
   selector: 'qt-restore-progress',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Spinner, WarningList],
+  imports: [NewerBackupNotice, Spinner, WarningList],
   host: { class: 'contents' },
   template: `
     @if (restoring()) {
@@ -33,6 +34,10 @@ interface Count {
           <div class="qt-bg-success/20 border qt-border-success/30 rounded-lg p-4">
             <p class="qt-label qt-text-success">Backup restored successfully!</p>
           </div>
+        }
+
+        @if (!summary() && preview()?.newerVersion; as version) {
+          <qt-newer-backup-notice [version]="version" />
         }
 
         <div class="grid grid-cols-2 gap-3">

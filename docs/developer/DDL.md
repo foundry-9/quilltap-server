@@ -2204,6 +2204,8 @@ Known keys (others may be present from migrations / startup hooks):
 - `highest_app_version` — startup version guard (string).
 - `wardrobe_folder_migrated_v1`, `wardrobe_json_refreshed_v1` — one-shot startup migration flags ("true").
 - `commonplace_mirrors_rewritten_v2` (5.1+) — "true" once every `Commonplace/` vault file has been rewritten from the saved digests, at start-up or after a restore, which clears it unless the backup carries it (`lib/startup/rewrite-commonplace-mirrors.ts`). An archive with files on the next list counts as not done. 5.0 wrote `commonplace_mirrors_rewritten_v1`; that row may still be there, and nothing reads it.
+- `headshoulders_backfill_enqueued_v1` — "true" once the head-and-shoulders pass has looked at every character, at the first start that runs it (`lib/startup/enqueue-headshoulders-backfill.ts`). Delete All Data and a replace restore leave it "true", so that no later start looks at everybody again.
+- `headshoulders_owed_v1` (5.1+) — JSON array of character ids: the characters a restore brought here that the pass has still to look at. Every character of a backup that does not say its own instance had run the pass, else those still owed it there. Written before the first character is, so that a restore that is cut short owes them too; an id comes off when the next start has queued the character, or found that it needs nothing or is gone (`lib/characters/headshoulders-owed.ts`).
 - `commonplace_files_owed_v1` (5.1+) — JSON array of `[holderId, subjectId]` pairs: the `Commonplace/` vault files that a changed memory digest left out of date. A pair is added before the digest changes and taken off when its file is written; every start writes what is left (`lib/memory/commonplace-owed.ts`).
 - `summary_removals_owed_v1` (5.1+) — JSON array of what is still to be taken out of document stores that were frozen or being converted when it was deleted, or where the removal failed. Each entry has a `kind`: `{ kind: 'summary', id, mountPointId, linkId, gone? }` is the copy of a chat's summary in a vault, by its file (`linkId` is null for every copy there, when they could not be told apart; `gone` when the chat was deleted and not only its summary withdrawn), and `{ kind: 'tag' | 'project', id, mountPointId }` is the id of a deleted tag or project on the files of a store. An array `[chatId, mountPointId, linkId]`, as the first builds of 5.1 wrote it, is read as a summary, which is why the key keeps its name. An entry is taken off when its removal is made, when the store is gone, and when the thing is there again under its id; every start and every store that is unfrozen tries again (`lib/file-storage/removals-owed.ts`, `settle-removals.ts`). A wipe deletes the key; it is absent when nothing is owed.
 - `store_builds_v1` (5.1+) — JSON array of store ids: the document stores that an overwriting `.qtap` import is building and has not swapped in yet. An id is added before its store is made and taken off when the store is gone; every start removes the stores still listed (`lib/mount-index/store-builds.ts`).
@@ -2223,7 +2225,7 @@ Known keys (others may be present from migrations / startup hooks):
 - `taboo` (4.8+) — JSON: `{phrases: string[]}` (each 1–200 chars after trim, at most 500 entries, default `[]`). Per-instance list of phrases characters must never say. Normalized on write (trim, drop empties, case-insensitive dedupe, **user order preserved** — the rendering sits in the cacheable system-prompt prefix, so order is deliberately not sorted). Read once per turn by `buildContext()` (`lib/chat/context-manager.ts`) via `getTabooSettings` and rendered by `renderTabooSection` (`lib/chat/context/system-prompt-builder.ts`) between the universal math-formatting note and the per-turn tool instructions; an empty list renders no section at all. Updated by `PUT /api/v1/settings/taboo` (Settings → Chat → Taboo). Accessors in `lib/instance-settings`. Schema: `TabooSettingsSchema` in `lib/schemas/settings.types.ts`.
 - `fileReferenceRetarget` (4.17+) — JSON `"done"` once the boot step `settleLegacyFileReferences` (`lib/startup/settle-legacy-file-references.ts`) has made a full pass with nothing failing: disk-keyed `files` rows filed into a store and aliased, and project backgrounds and item pictures re-addressed to link ids (refactor 4.17 file identity, Phase 4). Absent until then, and the step runs at every boot; a value its schema refuses reads as not done. Read by `isFileReferenceRetargetDone`, written by `markFileReferenceRetargetDone` (`lib/instance-settings`, parent only). `drop-files-table-v1` (4.19) also reads it: a loose row with no link holds the drop open only until it is set. Class `state`: never in an Instance Settings export; a backup carries it, and only a replace restore writes it.
 - `fileReferenceSweepArchive` (4.20+) — JSON `"done"` once `settleLegacyFileReferences` has filed the retired disk-keyed rows whose bytes a 4.4 `_general/` sweep archived (#721), or found none: written with `fileReferenceRetarget` after a full pass with nothing failing, or on its own at a boot whose step had already finished, after a pass that files only the rows with no link whose bytes are in a sweep archive, or at once when no such row waits. Once it is set the step is not reopened, so a recovered file the user deletes stays deleted. A row the strict row schema refuses is repaired before it is filed (`readLegacyFileRows`, by the link-meta backfill's rule). Read by `isFileReferenceSweepArchiveDone`, written by `markFileReferenceSweepArchiveDone` (`lib/instance-settings`, parent only). `drop-files-table-v1` reads it too (`isSweepArchiveFilingDone`, `migrations/lib/file-row-facts-sql.ts`): a row with no link whose bytes are in a sweep archive holds the drop only until it is set. Class `state`: never in an Instance Settings export; a backup carries it, and only a replace restore writes it.
-- `workspaceScopeId` (4.19+) — text, a random UUID minted on first read by `getOrCreateWorkspaceScopeId` (`lib/instance-settings`, parent only; the job child reads it but never mints it). `GET /api/v1/session` returns it as `instanceId`, and the browser keys its saved workspace layout by it, so instances served from one origin keep their own tabs (#663). Class `state`: never in an Instance Settings export; a backup carries it, and only a replace restore writes it.
+- `workspaceScopeId` (4.19+) — text, a random UUID minted on first read by `getOrCreateWorkspaceScopeId` (`lib/instance-settings`, parent only; the job child reads it but never mints it). `GET /api/v1/session` returns it as `instanceId`, and the browser keys its saved workspace layout by it, so instances served from one origin keep their own tabs (#663). Class `state`: never in an Instance Settings export; a backup carries it, and no restore writes it.
 - `consoleUploads` (5.0.2+) — JSON: `Record<linkId, {folder, path, sha256, uploadedAt}>`, default `{}`. The files the console composers (Brahma, Calliope) uploaded to Quilltap General that the daily maintenance has not settled yet, each as it was stored (#1055). Written only by `recordConsoleUpload` and `forgetConsoleUploads` (`lib/instance-settings`, parent only); read by `sweepUnsentConsoleUploads` (`lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts`), which settles an upload once it is 7 days old: it deletes one that was never sent, or takes it off the ledger if it was sent or the person has made it theirs. An unreadable value reads as empty, and a file with no entry is never swept. Class `state`: never in an Instance Settings export; a backup carries it, and only a replace restore writes it.
 - `lastMaintenanceSweepAt` (4.7+) — ISO 8601 timestamp of the last completed scheduled-maintenance pass. Written/read by `lib/background-jobs/scheduled-maintenance.ts` to skip the startup tick when a sweep ran within the last 20 h (dev-restart friendliness). Internal; not exported.
 - `lanternBackgroundsMountPointId` (4.3+) — UUID of the global "Lantern Backgrounds" database-backed mount point in `quilltap-mount-index.db`. Read by `lib/file-storage/lantern-store-bridge.ts`; written by `provision-lantern-backgrounds-mount-v1`, and since 5.1 by `ensureBuiltInStores` (`lib/mount-index/built-in-stores.ts`) when the store it names is gone. Used to land story-background job output and generic `generate_image` tool output when no project context is available.
@@ -2265,16 +2267,42 @@ the registry's `idFields`, listed in the id-field table as entity
 |---|---|---|---|---|
 | `preference` | the 25 keys above | yes, with the ids inside them matched by name on import | cleared (`deleteInstancePreferences`), then written from the archive | written only where the key is absent |
 | `setting` | `memoryExtractionLimits`, `memoryRecall`, `memoryConsolidation`, `memoryExtractionMode`, `memoryMaintenance`, `dataRetention`, `brahmaConsole`, `calliope`, `taboo`, `characterGeneration`, `chatParallelCalls`, `webSearch`, `maxConcurrentJobs`, `characterLog` | yes | upserted | upserted |
-| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, `fileReferenceRetarget`, `fileReferenceSweepArchive`, `workspaceScopeId`, `consoleUploads`, the one-shot flags, any unregistered key | no; import skips one an older archive carries | upserted | not written (4.20+), except the three mount-point pointers, which are remapped and upserted: the instance keeps its own value, or its absence; counted as `skippedState` |
+| `state` | the three mount-point pointers, `lastMaintenanceSweepAt`, `highest_app_version`, `builtInRoleplayTemplateRekeys`, `fileReferenceRetarget`, `fileReferenceSweepArchive`, `workspaceScopeId`, `consoleUploads`, the lists of work owed, the one-shot flags, any unregistered key | no; import skips one an older archive carries | by whose fact the key is, below | by whose fact the key is, below |
 
 Restore writes through `restoreInstanceSettingRows` (`lib/instance-settings/restore-rows.ts`); in new-account mode the
 `instanceSetting` id fields are remapped (`instanceSettingValueRemapper`, `lib/backup/restore/uuid-remap.ts`).
-A new-account restore writes no `state` key but the three mount-point
-pointers: each of the others describes the database it sits in, so the
-backup's value would describe another instance's (an archived `"done"` marker
-would mark this instance's own pending filing as done). The pointers are
-remapped and written as before, so they follow the restored stores. Before
-4.20 it upserted every state key.
+
+**Whose fact a `state` key is (5.1).** Each state key's entry in the registry has
+a `fact`, and `applyStateFacts` (`lib/instance-settings/state-facts.ts`) acts on
+it alone. `database`: true of this database file; no restore writes it and no
+wipe deletes it. `data`: true of the content; a replace restore writes the
+archive's value, or deletes the key when the archive has none, and Delete All
+Data deletes it. The third column is what Import as New Data does with a `data`
+key: `follow` moves the pointer to the restored store, if that store was really
+written; `keep` leaves the instance's own; `reopen` deletes the key unless the
+archive carries it as done, so that the pass runs again. A `data` key with a
+`whenNone` in the registry has that value, and is not deleted, once the data is
+gone and no archive has one.
+
+| Key | Owner | Import as New Data | Why |
+|---|---|---|---|
+| `highest_app_version` | database | | the schema on disk does not change in a restore |
+| `workspaceScopeId` | database | | it tells two instances apart |
+| `lastMaintenanceSweepAt` | database | | when this server last swept |
+| `restore_unfinished_v1` | database | | a restore under way, or cut short, here; only the wipe and the restore set and clear it |
+| `shared_wardrobe_moved_to_general_v1`, `wardrobe_folder_migrated_v1`, `wardrobe_folder_projected_characters_v1` | database | | they speak of this database's rows of the retired `wardrobe_items` table |
+| `generalMountPointId`, `userUploadsMountPointId`, `lanternBackgroundsMountPointId` | data | follow | they name stores, which arrive with the data |
+| `builtInRoleplayTemplateRekeys` | data | keep | work owed to the projects it came with |
+| `fileReferenceRetarget`, `fileReferenceSweepArchive` | data | keep | reopened beside the instance's own files, the pass would bring back one the person deleted |
+| `headshoulders_backfill_enqueued_v1` | data | keep | the characters that arrive are owed the pass by name; `whenNone` is "true" |
+| `headshoulders_owed_v1` | data | keep | it names characters by id; the restore itself adds the ones that arrive |
+| `consoleUploads`, `commonplace_files_owed_v1`, `summary_removals_owed_v1`, `store_builds_v1` | data | keep | they name rows by id, and the archive's ids are not used here |
+| `woken_memories_repaired_v1` | data | keep | the rows get ids that no archive bundle knows |
+| `commonplace_mirrors_rewritten_v2` | data | reopen | the pass must see what arrives |
+
+A key that the registry does not name counts as `database`: one that an older
+version retired is not written from an archive. Before 5.1 a replace restore
+wrote every state key of the archive and left the ones the archive lacked.
 Backups (format 5) dump every key, preferences included. The
 `instance-settings` `.qtap` type carries every `preference` and `setting` key
 that has a stored value (`listPortableInstanceSettings`, from the registry),

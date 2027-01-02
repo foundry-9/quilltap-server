@@ -4,22 +4,29 @@ import type { BackupUnreadPart } from '@/lib/backup/types';
 import type { RestoreMode } from '@/lib/ui/restore/types';
 
 import { ErrorBox } from './error-box';
+import { NewerBackupNotice } from './newer-backup-notice';
 
 /**
  * How a backup comes back: beside what is here, or in its place, which needs
  * its own box ticked, and a second one when the backup is missing parts of
- * what the replacing would delete.
+ * what the replacing would delete. A backup from a newer Quilltap cannot take
+ * the place of what is here, so that choice is closed and the reason is given.
  */
 @Component({
   selector: 'qt-restore-mode-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorBox],
+  imports: [ErrorBox, NewerBackupNotice],
   host: { class: 'contents' },
   template: `
     <div class="space-y-4">
+      @if (newerVersion(); as version) {
+        <qt-newer-backup-notice [version]="version" />
+      }
       <div class="space-y-3">
         <label
-          class="flex items-start p-4 border-2 rounded-lg cursor-pointer transition-colors"
+          class="flex items-start p-4 border-2 rounded-lg transition-colors"
+          [class.cursor-pointer]="!newerVersion()"
+          [class.cursor-not-allowed]="!!newerVersion()"
           [class]="mode() === 'replace' ? 'qt-border-destructive qt-bg-destructive/10' : 'qt-border-default qt-bg-default'"
         >
           <input
@@ -28,10 +35,11 @@ import { ErrorBox } from './error-box';
             value="replace"
             class="mt-1"
             [checked]="mode() === 'replace'"
+            [disabled]="!!newerVersion()"
             (change)="modeChange.emit('replace')"
           />
           <div class="ml-3 flex-1">
-            <p class="text-sm qt-text-primary">Replace Existing Data</p>
+            <p class="text-sm" [class]="newerVersion() ? 'qt-text-muted' : 'qt-text-primary'">Replace Existing Data</p>
             <p class="qt-text-xs mt-1">Delete all your current data and replace with backup</p>
           </div>
         </label>
@@ -124,6 +132,8 @@ export class RestoreModeStep {
   readonly missing = input.required<readonly BackupUnreadPart[]>();
   readonly missingAccepted = input.required<boolean>();
   readonly keepBundles = input.required<boolean>();
+  /** The version that made the backup, when it is newer than this one. */
+  readonly newerVersion = input<string | null>(null);
   readonly error = input.required<string | null>();
 
   readonly modeChange = output<RestoreMode>();

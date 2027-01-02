@@ -944,6 +944,12 @@ export interface RestoreSummary {
    * replace-mode restore needs `acceptMissingData`.
    */
   unread?: BackupUnreadPart[];
+
+  /**
+   * Preview only: the version that made the backup, when it is newer than this one. A
+   * replace-mode restore is then refused (`lib/backup/newer-version.ts`).
+   */
+  newerVersion?: string;
 }
 
 // ============================================================================

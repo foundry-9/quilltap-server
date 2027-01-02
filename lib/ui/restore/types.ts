@@ -22,6 +22,8 @@ export interface RestorePreview {
   warnings?: string[]
   /** The parts of its instance the backup could not read: replacing needs their loss accepted. */
   unread?: BackupUnreadPart[]
+  /** The version that made the backup, when it is newer than this one: it cannot replace what is here. */
+  newerVersion?: string
 }
 
 export interface RestoreState {

@@ -90,7 +90,7 @@ Either way, a stray that is an exact copy of a file a store already holds is rem
 
 If a program saves a stray again while Quilltap is filing or discarding the strays, Quilltap leaves the newer file where it is and says that a stray file was not settled. It lists the file again the next time you open the page. If you chose **File them**, the earlier version may already be under `recovered/`.
 
-The notice does not appear until Quilltap has finished moving older files into stores when it starts (see the next section). Until then, some loose files may still be the only copy of a picture something uses, so Quilltap does not offer to file or discard anything yet.
+The notice does not appear until Quilltap has finished moving older files into stores when it starts (see the next section). After **Delete All Data**, it does not appear again until you restart Quilltap. Until then, some loose files may still be the only copy of a picture something uses, so Quilltap does not offer to file or discard anything yet.
 
 ### Older files moved in by the 4.17 update
 

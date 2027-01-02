@@ -4,15 +4,12 @@
  *
  *  - A **replace** restore clears the preference keys first
  *    ({@link deleteInstancePreferences}, inside the wipe's transaction) and then
- *    writes every archived key but the mark of an unfinished restore, which
- *    is about the restore under way here (`unfinished-restore.ts`).
+ *    writes every archived preference and setting.
  *  - A **new-account** restore writes a preference key only where the
- *    instance has none, so the instance keeps its own preferences; upserts
- *    every `setting` key; and writes no `state` key but the three store
- *    pointers ({@link STORE_POINTER_KEYS}). A state key describes the
- *    database it sits in (maintenance stamps, one-time markers), so another
- *    instance's value would describe the wrong database: an archived "done"
- *    marker would mark the instance's own pending work as done.
+ *    instance has none, so the instance keeps its own preferences, and upserts
+ *    every `setting` key.
+ *  - The `state` keys are put right in either mode by `applyStateFacts`
+ *    (`state-facts.ts`), which asks the registry whose fact each one is.
  *
  * The values are written as archived (after the restore's id remap, when it
  * passes one); the reader validates each one when it is read.
@@ -28,10 +25,10 @@ import { unitOfWork } from '@/lib/database/unit-of-work';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
-import { RESTORE_UNFINISHED } from './unfinished-restore';
 import { PREFERENCE_KEYS, classOfInstanceSettingKey, type StateKey } from './keys';
 import type { StoredSettingRow } from './preference-rows';
 import { publishSettingsChanged } from './realtime';
+import { applyStateFacts } from './state-facts';
 
 /**
  * Rewrites the ids inside one archived value for the restoring instance: the
@@ -44,6 +41,8 @@ export interface RestoreInstanceSettingRowsOptions {
   mode: 'replace' | 'new-account';
   /** New-account mode: the remap of the ids inside each value. */
   remapper?: InstanceSettingValueRemapper;
+  /** New-account mode: the ids of the stores this restore wrote. A store pointer moves only to one of them. */
+  restoredStoreIds?: ReadonlySet<string>;
 }
 
 export interface RestoreInstanceSettingRowsResult {
@@ -51,23 +50,13 @@ export interface RestoreInstanceSettingRowsResult {
   written: number;
   /** Preference keys a new-account restore left as the instance had them. */
   kept: number;
-  /** State keys not written (the instance keeps its own, or none): in new-account mode, and the mark of an unfinished restore in both. */
+  /** Archived state keys not written: the instance keeps its own, or none (`applyStateFacts`). */
   skippedState: number;
+  /** State keys deleted, since they spoke of data that is gone or of a pass that is due again. */
+  clearedState: number;
   /** Keys that could not be written, each with its error. */
   failed: Array<{ key: string; error: string }>;
 }
-
-/**
- * State keys a new-account restore still writes: the pointers to the General,
- * Uploads and Lantern stores. They follow the restored stores (the restore's
- * remapper rewrites the id), as they did before 4.20, so the files the backup
- * kept in those stores stay where the app looks for them.
- */
-const STORE_POINTER_KEYS: ReadonlySet<string> = new Set([
-  'lanternBackgroundsMountPointId',
-  'userUploadsMountPointId',
-  'generalMountPointId',
-]);
 
 const UPSERT =
   'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
@@ -78,16 +67,16 @@ const INSERT_IF_ABSENT =
 /**
  * Write a restore's `instance_settings` rows in one transaction. A row that
  * fails (its remap or its write) is reported in `failed` and the rest go on.
+ * With no rows the state keys are put right all the same: what they say of the
+ * data that was here is no longer so.
  */
 export async function restoreInstanceSettingRows(
   rows: readonly StoredSettingRow[],
   options: RestoreInstanceSettingRowsOptions,
 ): Promise<RestoreInstanceSettingRowsResult> {
-  const result: RestoreInstanceSettingRowsResult = { written: 0, kept: 0, skippedState: 0, failed: [] };
-  if (rows.length === 0) {
-    logger.debug('[InstanceSettings] Restore carried no instance settings');
-    return result;
-  }
+  const result: RestoreInstanceSettingRowsResult = { written: 0, kept: 0, skippedState: 0, clearedState: 0, failed: [] };
+  if (rows.length === 0) logger.debug('[InstanceSettings] Restore carried no instance settings');
+  const remap = (key: string, value: string): string => (options.remapper ? options.remapper(key, value) : value);
   const changedKeys: string[] = [];
   unitOfWork('main', 'Instance settings restore', ({ db }) => {
     const upsert = db.prepare(UPSERT);
@@ -95,17 +84,13 @@ export async function restoreInstanceSettingRows(
     for (const row of rows) {
       try {
         const keyClass = classOfInstanceSettingKey(row.key);
-        if (row.key === RESTORE_UNFINISHED || (options.mode === 'new-account' && keyClass === 'state' && !STORE_POINTER_KEYS.has(row.key))) {
-          result.skippedState++;
-          logger.debug('[InstanceSettings] Restore left the instance’s own state key alone', { key: row.key });
-          continue;
-        }
-        const value = options.remapper ? options.remapper(row.key, row.value) : row.value;
+        if (keyClass === 'state') continue;
+        const value = remap(row.key, row.value);
         const keepExisting = options.mode === 'new-account' && keyClass === 'preference';
         const changes = (keepExisting ? insertIfAbsent : upsert).run(row.key, value).changes;
         if (changes > 0) {
           result.written++;
-          if (keyClass !== 'state') changedKeys.push(row.key);
+          changedKeys.push(row.key);
         } else {
           result.kept++;
           logger.debug('[InstanceSettings] Restore kept the instance’s own preference', { key: row.key });
@@ -117,6 +102,14 @@ export async function restoreInstanceSettingRows(
         logger.warn('[InstanceSettings] Failed to restore an instance setting', { key: row.key, error: getErrorMessage(error) });
       }
     }
+    const state = applyStateFacts(
+      options.mode === 'replace' ? { kind: 'replace' } : { kind: 'merge', restoredStoreIds: options.restoredStoreIds ?? new Set(), remap },
+      rows,
+    );
+    result.written += state.written;
+    result.skippedState = state.skipped;
+    result.clearedState = state.cleared;
+    result.failed.push(...state.failed);
   });
   logger.debug('[InstanceSettings] Restored instance settings', {
     mode: options.mode,
@@ -124,6 +117,7 @@ export async function restoreInstanceSettingRows(
     written: result.written,
     kept: result.kept,
     skippedState: result.skippedState,
+    clearedState: result.clearedState,
     failed: result.failed.length,
   });
   if (changedKeys.length > 0) publishSettingsChanged(changedKeys);

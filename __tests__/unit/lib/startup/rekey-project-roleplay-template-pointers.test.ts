@@ -11,6 +11,7 @@ jest.mock('@/lib/instance-settings/raw-sync', () => ({
 
 import { useFakeRepositories, type Stubs } from '../../../helpers/fake-repositories';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
+import { noteDataChange } from '@/lib/instance-settings/data-changes';
 import type { SkippedRow } from '@/lib/database/repositories/every-row';
 import { rekeyProjectRoleplayTemplatePointers } from '@/lib/startup/rekey-project-roleplay-template-pointers';
 
@@ -54,6 +55,14 @@ it('keeps the map when an update fails', async () => {
   repos.failWrite('projects', 'update');
 
   expect(await rekeyProjectRoleplayTemplatePointers()).toEqual({ scanned: 1, updated: 0, errors: 1 });
+  expect(clearMap).not.toHaveBeenCalled();
+});
+
+it('keeps the map when a restore lands meanwhile: it may be another one (S15.P3)', async () => {
+  const repos = projects([{ id: 'p1', defaultRoleplayTemplateId: 'old' }]);
+  repos.mocks.projects.update.mockImplementation((async () => { noteDataChange(); return null; }) as never);
+
+  expect(await rekeyProjectRoleplayTemplatePointers()).toMatchObject({ updated: 1, errors: 0 });
   expect(clearMap).not.toHaveBeenCalled();
 });
 

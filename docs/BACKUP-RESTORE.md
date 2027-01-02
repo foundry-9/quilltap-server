@@ -44,11 +44,17 @@ The backup creates a ZIP file containing:
 - Instance settings (every `instance_settings` key/value row: the display and
   chat preferences, which until 4.17 were a separate chat-settings record, and
   the mount-point ids that runtime routing depends on). A replace restore
-  writes them all. An **Import as New Data** restore writes the preferences
-  and settings by its own rules, and of the instance's internal state keys
-  (one-time markers, maintenance stamps, the workspace id) writes only the
-  three store pointers, remapped to the restored stores (4.20); the receiving
-  instance keeps its own state. An older backup's chat-settings record is
+  writes the preferences and settings. An **Import as New Data** restore writes
+  them by its own rules. Of the instance's internal state keys, the ones that
+  are about this database (the highest version that has opened it, the
+  workspace id, the time of the last maintenance sweep) stay as they are in
+  both (5.1). The ones that are about the data are the backup's after a replace,
+  and are deleted when it has none; an import moves the three store pointers to
+  the restored stores, makes the rewrite of the `Commonplace/` files due again
+  unless the backup has it done, and leaves the rest. The characters that arrive
+  from a backup that never ran the head-and-shoulders pass are listed for it in
+  `headshoulders_owed_v1`; no other character is. The table is in [DDL.md](developer/DDL.md), under `instance_settings`.
+  An older backup's chat-settings record is
   folded into these keys on restore. Either kind of restore clears
   `commonplace_mirrors_rewritten_v2` unless the backup carries it as done, and
   then rewrites the restored `Commonplace/` vault files in the background once it
@@ -173,6 +179,12 @@ Wardrobe items that are still only in the retired `wardrobe_items` table (5.1)
 are in `data/wardrobe-items.json` when a restore can write them into a vault,
 and in `unread` when it cannot: the character has no vault or is archived, the
 row does not validate, or the document stores are not open.
+
+A `replace` restore of a backup that a newer Quilltap made is refused with status
+409, code `BACKUP_FROM_NEWER_VERSION` and both versions in `details`, before
+anything is deleted (5.1). Update Quilltap, or restore with `"mode":
+"new-account"`, which goes on with a warning. The preview names the version in
+`newerVersion`.
 
 A `replace` restore stops the running background jobs first. If one cannot be
 stopped, it is refused with status 409 and code `JOBS_STILL_RUNNING`, before

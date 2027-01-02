@@ -35,6 +35,7 @@ import '../../../helpers/real-instance-mocks';
 import { withJobsHeld } from '../../../helpers/jobs-held';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
+import { INSTANCE_SETTING_KEYS, type InstanceSettingKey, type StateKeyEntry } from '@/lib/instance-settings/keys';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -290,6 +291,8 @@ describe('the plan, carried out on every table', () => {
     const kept = planned.filter(({ rule }) => rule.action === 'keep' || (rule.action === 'clear' && rule.only && rule.only !== kind));
     const snapshot = () => Object.fromEntries(kept.map(({ database, table }) => [table, rowsOf(dbs[database], table)]));
     const builtIn = () => main().prepare('SELECT id FROM roleplay_templates WHERE isBuiltIn = 1 ORDER BY id').all();
+    putSetting('workspaceScopeId', 'this-instance');
+    putSetting('taboo', '{"phrases":[]}');
     const before = { kept: snapshot(), builtIn: builtIn() };
     expect(before.kept.api_keys?.length ?? 0).toBe(kind === 'replace' ? 1 : 0);
 
@@ -300,6 +303,18 @@ describe('the plan, carried out on every table', () => {
     expect(planned.filter(goes).filter(({ table }) => !(wiped.rows[table] > 0) && table !== 'chat_messages_fts_map')).toEqual([]);
     // A Replace leaves its mark in the same transaction: the restore has not ended (S15.P22).
     expect(main().prepare('DELETE FROM instance_settings WHERE key = ?').run('restore_unfinished_v1').changes).toBe(kind === 'replace' ? 1 : 0);
+    // Delete All Data takes the facts that were about the data, the store pointers among them (S15.P3). A restore sees to them itself.
+    if (kind === 'delete-data') {
+      const aboutTheData = (key: string) => {
+        const entry = INSTANCE_SETTING_KEYS[key as InstanceSettingKey];
+        return entry !== undefined && 'fact' in entry && (entry as StateKeyEntry).fact.owner === 'data';
+      };
+      const settings = before.kept.instance_settings as Array<{ key: string }>;
+      expect(settings.some(({ key }) => aboutTheData(key))).toBe(true);
+      before.kept.instance_settings = settings.filter(({ key }) => !aboutTheData(key));
+      // The one fact of the data that may not be missing: it says done (`whenNone`).
+      expect(main().prepare('DELETE FROM instance_settings WHERE key = ? AND value = ?').run('headshoulders_backfill_enqueued_v1', 'true').changes).toBe(1);
+    }
     expect({ kept: snapshot(), builtIn: builtIn() }).toEqual(before);
     expect(count(main(), 'prompt_templates')).toBe(0);
     if (kind === 'replace') await deleteAllUserData();

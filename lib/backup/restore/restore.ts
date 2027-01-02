@@ -38,6 +38,11 @@ import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-regis
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { holdsOnlyStandIns, readNamedStores } from '@/lib/database/backends/sqlite/mount-index-file';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
+import {
+  HEADSHOULDERS_OWED,
+  headShouldersOwedByArchive,
+  oweHeadShoulders,
+} from '@/lib/characters/headshoulders-owed';
 import { clearRestoreUnfinished, markRestoreUnfinished } from '@/lib/instance-settings/unfinished-restore';
 import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
@@ -94,6 +99,7 @@ import { settleArrivedRoom } from '../arrival/room';
 import { archivedRotationOf } from '../chat-rotation';
 import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
+import { assertBackupNotNewer } from '../newer-version';
 import { withoutRowsOfAbsentChats } from './absent-chats';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
@@ -249,7 +255,13 @@ export async function restore(
   const archive = await parseBackupZip(zipPath);
 
   try {
-    if (mode !== 'replace') return await restoreAndAnnounce(archive, options);
+    // A replace with a backup from a newer Quilltap is refused, before anything is touched.
+    const newerWarning = assertBackupNotNewer(archive.data.manifest, mode);
+    if (mode !== 'replace') {
+      const summary = await restoreAndAnnounce(archive, options);
+      if (newerWarning) summary.warnings.unshift(newerWarning);
+      return summary;
+    }
 
     // What the backup says it could not read would be deleted with nothing to
     // put in its place, so such a restore is refused here, before the wipe,
@@ -471,6 +483,19 @@ async function restoreArchive(
   // overlay before then (memories below check ownership by id for that
   // reason). Anything else is created with a fresh vault, as before.
   const restoredCharacterIds = new Set<string>();
+  // Who of them the head-and-shoulders pass has still to look at, recorded before
+  // the first is written: a restore that is cut short leaves it owed.
+  const headShouldersOwed = headShouldersOwedByArchive(
+    instanceSettingRowsOfArchive(data),
+    data.characters.map((character) => character.id),
+    (id) => (remapper ? remapper.lookup(id) : id),
+  );
+  try {
+    oweHeadShoulders(headShouldersOwed, mode === 'replace' ? 'instead' : 'beside');
+  } catch (error) {
+    warnings.push(`Failed to note which characters may need a head-and-shoulders description: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Could not record who is owed the head-and-shoulders pass', { owed: headShouldersOwed.length, error: getErrorMessage(error) });
+  }
   const characterTally = new OutcomeTally();
   for (const character of data.characters) {
     const outcome = await restoreRow(characterTally, 'character', character.name, character.id, async () => {
@@ -1696,17 +1721,25 @@ async function restoreArchive(
   // 22o. Instance settings — applied last because the mount-point keys
   // reference doc_mount_points that we just restored above. The archive's
   // preferences come as keys, or from a format-1–4 archive's settings row;
-  // under the key classes, a replace restore writes them all (the delete
-  // service cleared the preferences), and a new-account restore keeps the
-  // instance's own preferences, upserts the settings, and of the state
-  // keys writes only the store pointers (stamps and one-time markers stay
-  // the instance's).
+  // under the key classes, a replace restore writes the preferences (the
+  // delete service cleared the instance's) and the settings, and a new-account
+  // restore keeps the instance's own preferences and upserts the settings. The
+  // state keys are put right by whose fact each is (`applyStateFacts`): with no
+  // settings in the archive, too. A store pointer moves only to a store that
+  // 22a really wrote.
   let instanceSettingsRestored = 0;
   const instanceSettingRows = instanceSettingRowsOfArchive(data);
   try {
-    const restored = await restoreInstanceSettingRows(instanceSettingRows, {
+    // The list of 6 goes in again as the archive's own, which a replace takes.
+    const stillOwed = headShouldersOwed.filter((id) => restoredCharacterIds.has(id));
+    const rowsToRestore = [
+      ...instanceSettingRows.filter(({ key }) => key !== HEADSHOULDERS_OWED),
+      ...(stillOwed.length > 0 ? [{ key: HEADSHOULDERS_OWED, value: JSON.stringify(stillOwed) }] : []),
+    ];
+    const restored = await restoreInstanceSettingRows(rowsToRestore, {
       mode,
       remapper: remapper ? instanceSettingValueRemapper(remapper) : undefined,
+      restoredStoreIds: restoredMountPointIds,
     });
     instanceSettingsRestored = restored.written;
     for (const failure of restored.failed) {
@@ -1717,6 +1750,7 @@ async function restoreArchive(
       written: restored.written,
       keptExisting: restored.kept,
       skippedState: restored.skippedState,
+      clearedState: restored.clearedState,
       failed: restored.failed.length,
     });
   } catch (error) {

@@ -11,6 +11,7 @@ import {
   parseBackupZip,
   cleanupDir,
 } from './archive';
+import { newerVersionOf } from '../newer-version';
 import { partsLostByReplace } from '../unread-parts';
 import { countChatMessages } from '../chat-rows';
 import { listNpmPluginsInExtractedBackup } from './archive-guard';
@@ -25,6 +26,7 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
 
   try {
     const totalMessages = data.chats.reduce((sum, chat) => sum + countChatMessages(chat.messages), 0);
+    const newerVersion = newerVersionOf(data.manifest);
     const npmPluginNames = await listNpmPluginsInExtractedBackup(rootPath);
     // Stored files: the links the backup carries meta for; a backup made
     // before 4.18 carries no meta, so its files.json rows (less archive
@@ -92,6 +94,8 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       warnings: data.manifest?.warnings ?? [],
       // …and what a replace is refused for until the operator accepts it.
       unread: partsLostByReplace(data.manifest),
+      // …and the newer version it takes, without which a replace is refused outright.
+      ...(newerVersion ? { newerVersion } : {}),
     };
   } finally {
     await cleanupDir(extractDir);

@@ -24,6 +24,8 @@ import { RestoreProgress } from './restore-progress';
  *   unticks it: what was agreed to for one backup is not agreed to for another;
  * - replacing with a backup that says it is missing parts needs a second box
  *   ticked, by the same rule: those parts would be deleted and not come back;
+ * - replacing with a backup from a newer Quilltap cannot be chosen: the server
+ *   refuses it, and the dialog says so before anything is agreed to;
  * - what is restored is the upload whose contents were shown. A file chosen
  *   while one is being sent is not taken, and an answer that arrives after the
  *   dialog was closed is dropped, so neither can put another backup there.
@@ -69,6 +71,7 @@ import { RestoreProgress } from './restore-progress';
             [missing]="missing()"
             [missingAccepted]="state().confirmMissing"
             [keepBundles]="state().keepArchiveBundles"
+            [newerVersion]="newerVersion()"
             [error]="state().error"
             (modeChange)="setMode($event)"
             (confirmedChange)="dialog.setField('confirmReplace', $event)"
@@ -105,10 +108,12 @@ export class RestoreDialog {
 
   /** The parts the backup says it could not read. */
   protected readonly missing = computed(() => this.state().preview?.unread ?? []);
+  /** The version that made the backup, when it is newer than this one. */
+  protected readonly newerVersion = computed(() => this.state().preview?.newerVersion ?? null);
   /** Whether everything the chosen mode asks to be agreed to has been. */
   private readonly agreed = computed(() => {
     const { restoreMode, confirmReplace, confirmMissing } = this.state();
-    return restoreMode !== 'replace' || (confirmReplace && (confirmMissing || this.missing().length === 0));
+    return restoreMode !== 'replace' || (!this.newerVersion() && confirmReplace && (confirmMissing || this.missing().length === 0));
   });
 
   protected readonly primary = computed<WizardPrimaryAction>(() => {

@@ -283,9 +283,10 @@ describe('an archive with both shapes', () => {
 
 /**
  * The `state` keys (store pointers, timing, one-time upgrade markers) travel
- * in a backup like every other key: the backup dumps the whole table. A
- * replace restore writes them over the instance's own; a new-account restore
- * writes none of them, since each describes the database it came from.
+ * in a backup like every other key: the backup dumps the whole table. The
+ * registry says whose fact each one is (refactor 5.1, S15.P3). One about this
+ * database stays as it is in either mode. One about the data is the archive's
+ * after a replace, and gone when the archive has none.
  */
 describe('state keys of instance_settings through a backup and a restore', () => {
   const ARCHIVED_SWEEP_AT = '2026-11-01T08:00:00.000Z'
@@ -337,7 +338,7 @@ describe('state keys of instance_settings through a backup and a restore', () =>
     ]))
   })
 
-  it('replace mode writes the archived state keys over the instance\'s own', async () => {
+  it('replace mode takes the archived facts about the data, and keeps the instance\'s own sweep time', async () => {
     await seedRestoringInstance()
     backUpSourceInstance()
 
@@ -346,13 +347,90 @@ describe('state keys of instance_settings through a backup and a restore', () =>
     expect(settingsFailures(summary.warnings)).toEqual([])
     expect(await isFileReferenceSweepArchiveDone()).toBe(true)
     expect(await isFileReferenceRetargetDone()).toBe(true)
-    expect(stored('lastMaintenanceSweepAt')).toBe(ARCHIVED_SWEEP_AT)
+    expect(stored('lastMaintenanceSweepAt')).toBe(INSTANCE_SWEEP_AT)
     expect((await getInstanceSettings()).timezone).toBe('Asia/Tokyo')
   })
 
-  it('new-account mode still writes the store pointers', async () => {
+  const put = (key: string, value: string) =>
+    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run(key, value)
+
+  it.each(['replace', 'new-account'] as const)('the facts of this database stay its own (L288, %s)', async (mode) => {
+    const own = {
+      highest_app_version: '5.1.0',
+      workspaceScopeId: 'scope-of-this-instance',
+      lastMaintenanceSweepAt: INSTANCE_SWEEP_AT,
+      shared_wardrobe_moved_to_general_v1: 'true',
+    }
+    for (const [key, value] of Object.entries(own)) put(key, value)
+    archive(5, { instanceSettings: [
+      { key: 'highest_app_version', value: '4.19.0' },
+      { key: 'workspaceScopeId', value: 'scope-of-another' },
+      { key: 'lastMaintenanceSweepAt', value: ARCHIVED_SWEEP_AT },
+      { key: 'shared_wardrobe_moved_to_general_v1', value: 'false' },
+      { key: 'restore_unfinished_v1', value: '2026-01-01T00:00:00.000Z' },
+      // Absent here: a fact of another database is not written either.
+      { key: 'wardrobe_folder_migrated_v1', value: 'true' },
+    ] })
+
+    const summary = await restore('/tmp/backup.zip', { mode })
+
+    expect(settingsFailures(summary.warnings)).toEqual([])
+    expect(Object.fromEntries(Object.keys(own).map((key) => [key, stored(key)]))).toEqual(own)
+    expect(stored('wardrobe_folder_migrated_v1')).toBeUndefined()
+    // The mark of a restore that has not ended is this restore's own, or none.
+    expect(stored('restore_unfinished_v1')).not.toBe('2026-01-01T00:00:00.000Z')
+  })
+
+  it.each([
+    ['holds other settings', [{ key: 'timezone', value: JSON.stringify('Asia/Tokyo') }]],
+    ['holds no settings at all', []],
+  ])('replace mode: a fact about the data that was here is gone when the archive %s', async (_what, instanceSettings) => {
+    const data = {
+      fileReferenceRetarget: JSON.stringify('done'),
+      summary_removals_owed_v1: '[]',
+      woken_memories_repaired_v1: 'true',
+      consoleUploads: '{}',
+      generalMountPointId: 'own-store',
+    }
+    for (const [key, value] of Object.entries(data)) put(key, value)
+    put('taboo', '{"phrases":["by and by"]}')
+    archive(5, { instanceSettings })
+
+    await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(Object.keys(data).filter((key) => stored(key) !== undefined)).toEqual([])
+    // A setting is no state key: it stays.
+    expect(stored('taboo')).toBe('{"phrases":["by and by"]}')
+  })
+
+  it.each(['replace', 'new-account'] as const)('a key this version does not know is not written (%s)', async (mode) => {
+    archive(5, { instanceSettings: [
+      { key: 'memoryExtractionConcurrency', value: '3' },
+      { key: 'constructor', value: 'x' },
+      { key: 'commonplace_mirrors_rewritten_v1', value: 'true' },
+    ] })
+
+    await restore('/tmp/backup.zip', { mode })
+
+    for (const key of ['memoryExtractionConcurrency', 'constructor', 'commonplace_mirrors_rewritten_v1']) expect(stored(key)).toBeUndefined()
+  })
+
+  it('a key that the archive holds twice has its last value, and is written once', async () => {
+    archive(5, { instanceSettings: [
+      { key: 'consoleUploads', value: '{"a":1}' },
+      { key: 'consoleUploads', value: 'not json' },
+    ] })
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    // As archived: the reader judges the value, and mends a ledger it cannot read.
+    expect(stored('consoleUploads')).toBe('not json')
+    expect(summary.instanceSettings).toBe(1)
+  })
+
+  it('new-account mode keeps a store pointer whose store did not arrive', async () => {
     await seedRestoringInstance()
-    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('generalMountPointId', 'own-store')
+    put('generalMountPointId', 'own-store')
     archive(5, { instanceSettings: [
       { key: 'generalMountPointId', value: 'backup-store' },
       { key: 'fileReferenceRetarget', value: JSON.stringify('done') },
@@ -361,9 +439,8 @@ describe('state keys of instance_settings through a backup and a restore', () =>
     const summary = await restore('/tmp/backup.zip', { mode: 'new-account' })
 
     expect(settingsFailures(summary.warnings)).toEqual([])
-    // The pointer follows the restored store (no store with that id is in this
-    // archive, so the remap leaves the id as it is); the marker is not written.
-    expect(stored('generalMountPointId')).toBe('backup-store')
+    // A pointer follows its store, and no store with that id came; the marker is not written.
+    expect(stored('generalMountPointId')).toBe('own-store')
     expect(stored('fileReferenceRetarget')).toBeUndefined()
   })
 

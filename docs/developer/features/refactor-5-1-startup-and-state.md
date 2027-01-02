@@ -19,7 +19,7 @@ Counts are from the tree on 2026-12-28, tests excluded unless said. Line numbers
 - A replace restore writes every archived key, the version guard's own marker included (`restoreInstanceSettingRows`).
 - Delete All Data removes the three built-in stores and leaves their pointers. The migrations that make them are in the ledger, so nothing ever makes them again.
 - Of the repairs start-up runs, a restore repeats four: store names, open-document stores, embedding dimensions and the Commonplace files. A wipe repeats none.
-- One marker, `commonplace_mirrors_rewritten_v1`, has a hand-made "clear it and run again". The rule is a sentence in `data-and-jobs.md`, not a door.
+- One marker, `commonplace_mirrors_rewritten_v2`, has a hand-made "clear it and run again". The rule is a sentence in `data-and-jobs.md`, not a door.
 
 **"Could not load" is kept as the answer.** A plugin folder that cannot be read counts as an empty one: its plugins leave their registries and are disposed, and the load reports success (`scanPlugins`, `lib/plugins/manifest-loader.ts`). A full load that throws is handed to every later caller until a reload or a restart (`performLoad`, `initializePlugins`, `lib/plugins/loader.ts`).
 
@@ -81,7 +81,7 @@ None was run. "Traced" means read in the code and confirmed by a second reading.
 | L285 (#1448) | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
 | L286 | medium | Restore and Delete All Data neither start nor stop folder watchers | `restore`, `lib/backup/restore/restore.ts`; `clearFormat3Entities`. Only `lib/mount-index/store-admin.ts` attaches and detaches | traced | S15.P4 (#1682) |
 | L287 (#1450) | medium | A plugin folder that cannot be read unloads its plugins, and the load reports success | `scanDirectory` in `scanPlugins`, `lib/plugins/manifest-loader.ts`; `performLoad`, `loader.ts` | traced | S15.P6 |
-| L288 | medium | A replace restore overwrites the version guard's marker with the backup's | `restoreInstanceSettingRows`, `lib/instance-settings/restore-rows.ts` | traced | S15.P3 |
+| L288 (#1708) | medium | A replace restore overwrites the version guard's marker with the backup's | `restoreInstanceSettingRows`, `lib/instance-settings/restore-rows.ts` | traced | S15.P3 |
 | L289 (#1452) | medium | Themes restored from a backup do not exist for the server until a restart | `restore`: plugins and themes reload at step 15a, the theme folders are copied at step 24 | traced | S15.P5 |
 | L290 (#1449) | low | The CLI and the server cannot read each other's registry cache | `readCachedThemes`, `registryRefresh`, `theme-commands.js`; `fetchRegistryIndex` | traced | S15.P8 |
 | L291 (#1451) | low | A failed first plugin load is returned to every later caller | `performLoad`, `initializePlugins`, `lib/plugins/loader.ts` | reproduced: `pluginRegistry.initialize` rejecting reaches it | S15.P7 |
@@ -92,13 +92,13 @@ Not verified by a second reader. Each gets a failing test in the phase named, or
 
 | Candidate | Site | Status | Phase |
 |---|---|---|---|
-| A replace restore copies the archive's workspace scope id, so two instances on one origin share a tab layout again | `restoreInstanceSettingRows` | unverified | S15.P3 |
+| A replace restore copies the archive's workspace scope id, so two instances on one origin share a tab layout again | `restoreInstanceSettingRows` | reproduced and fixed | S15.P3 |
 | The head-and-shoulders backfill sets its marker though some characters could not be queued | `enqueueHeadShouldersBackfill`, `lib/startup/enqueue-headshoulders-backfill.ts` | unverified | S15.P14 |
 | Two theme installs at once lose one index entry; an index that cannot be read is replaced by one entry | `readIndex`, `addToIndex`, `lib/themes/bundle-loader.ts` | unverified | S15.P10 |
 | Two registries whose names differ only in punctuation share one cache file | `getCachePath`, `registry-client.ts` | unverified | S15.P8 |
 | Import as New Data replaces the whole theme index, so themes only this instance has lose their source | `restore`, step 24 | unverified | S15.P5 |
 | An unreadable `plugins/npm/registry.json` is replaced by one entry | `updateRegistry`, `lib/plugins/installer.ts` | unverified | S15.P11 |
-| A wipe leaves rows of the retired `wardrobe_items` table where its drop still waits | `clearFormat3Entities` | unverified | S11.P12, whose wipe plan clears the table; S15.P3 tests what depends on it |
+| A wipe leaves rows of the retired `wardrobe_items` table where its drop still waits | `clearFormat3Entities` | settled by S11.P12, which reproduced and fixed it (`RETIRED_MAIN_TABLES` in `lib/backup/restore/wipe-plan.ts`) | S11.P12; S15.P3 tests what depends on it |
 
 ## 5. Design
 
@@ -150,7 +150,7 @@ export type StateFact =
 
 - **`database`**: true of this database file. Never written from an archive, in either mode. A wipe keeps it.
 - **`data`**: true of the content. A replace restore writes the archive's value, and deletes the key when the archive has none. A wipe deletes it.
-- **`merge`** says what Import as New Data does. `follow`: the pointer moves to the restored store, as today. `keep`: the instance's own value stays. `reopen`: the key is deleted unless the archive carries it as done, so the pass runs again over what arrived.
+- **`merge`** says what Import as New Data does. `follow`: the pointer moves to the restored store, when its remapped id is among the stores that were really written; otherwise the instance's own stays. `keep`: the instance's own value stays. `reopen`: the key is deleted unless the archive carries it as done, so the pass runs again over what arrived.
 
 | Key | Owner | Merge | Why |
 |---|---|---|---|
@@ -162,9 +162,14 @@ export type StateFact =
 | `builtInRoleplayTemplateRekeys` | data | keep | Work owed to this data |
 | `fileReferenceRetarget`, `fileReferenceSweepArchive` | data | keep | Reopening beside the instance's own rows would bring back a file the person deleted |
 | `consoleUploads` | data | keep | It is keyed by link id |
-| `headshoulders_backfill_enqueued_v1`, `commonplace_mirrors_rewritten_v1` | data | reopen | The pass must see the characters that arrive |
+| `commonplace_files_owed_v1`, `summary_removals_owed_v1`, `store_builds_v1` | data | keep | They name rows by id, and the archive's ids are not used beside what is here |
+| `woken_memories_repaired_v1` | data | keep | The rows get ids that no archive bundle knows |
+| `restore_unfinished_v1` | database | | A restore under way, or cut short, here |
+| `headshoulders_backfill_enqueued_v1` | data | keep | The characters that arrive are owed the pass by name; once the data is gone it says done |
+| `headshoulders_owed_v1` | data | keep | It names the characters that a restore brought |
+| `commonplace_mirrors_rewritten_v2` | data | reopen | The pass must see the vaults that arrive |
 
-`wardrobe_folder_projected_characters_v1` is not in the registry today; it is added, which makes 15. A key the registry does not name counts as `database`.
+`wardrobe_folder_projected_characters_v1` was not in the registry; P3 added it, which makes 21 with the keys that other rows added first and `headshoulders_owed_v1`. A key the registry does not name counts as `database`.
 
 The three wardrobe markers are safe to leave alone only if the rows they speak of go with the characters. Otherwise the next start could project another character set's rows over restored vaults. S11.P12's wipe plan clears `wardrobe_items` in a replace restore and in Delete All Data, so P3 follows it and adds no delete of its own.
 
@@ -909,3 +914,35 @@ The look in a browser was made by the coordinator before landing, on a copy of t
 - With a zero-byte file in its place, the start stopped with the cause `empty`. **The look found a fault here:** the step that encrypts a plain database (`convertDatabaseToEncrypted`) ran before the check, wrote a header into the empty file and kept a copy beside it. It now leaves a file with nothing in it as it is (`pre-encryption-backup-sweep.test.ts` holds it), and the second look found the file untouched.
 - Not looked at: the page after a passphrase unlock, and the desktop shell.
 - Left: #1698, #1699, #1700.
+
+### S15.P3 — 2027-01-02
+
+L288 was reproduced and is fixed, and so is the candidate about the workspace scope id. One part was struck: the integration case with legacy `wardrobe_items` rows passes without this row, because S11.P12's wipe clears the table. The case is kept as a regression test.
+
+Landed as planned: `StateFact` on all 21 state keys, `applyStateFacts` (`lib/instance-settings/state-facts.ts`), the count of data changes (`data-changes.ts`), `assertBackupNotNewer` (`lib/backup/newer-version.ts`), the preview's `newerVersion`, the notice in the restore dialog, and the gate in `key-registry.test.ts`.
+
+**The five keys §5.3 did not have.** They came with other rows, and are in its table now. `restore_unfinished_v1` is the database's, so an archive cannot write or clear it; the wipe and the restore still set and clear it themselves. The other four are the data's, with `keep`.
+
+**The head-and-shoulders pass is owed by name (the rework, the same day).** §5.3 had its marker reopened, and the pass then looked at every character: one who was here, and was left without the text on purpose, would have cost a model call and been given one. So would a character made after Delete All Data. Decision 7 says "for characters that arrive without the text". The marker now stays done once the first pass has run, and a restore writes the ids of the characters it brings to `headshoulders_owed_v1` (`lib/characters/headshoulders-owed.ts`) before it writes the first of them, so a restart or a restore that is cut short loses none. A backup that says its own pass had run owes nobody but those still owed there, as §5.3 had it: who is without the text in such a backup was looked at already. The next start queues those on the list and takes them off. `whenNone` in the registry keeps the marker from being missing after a wipe. An instance that never ran the pass looks at everybody once, as before. A marker that cannot be read is no longer taken for one that is missing.
+
+Departures:
+
+- `applyStateFacts` is called by `restoreInstanceSettingRows`, in its transaction, and not beside it. It runs also when the archive holds no settings, where that function used to return at once.
+- In Delete All Data it is called by `runWipe`, inside the main database's transaction, and not after the wipe. Nothing is written after a wipe that could fail with everything already gone, and a key that cannot be deleted undoes the whole of it.
+- `change` is an object: for Import as New Data it carries the ids of the stores that were written, and the remap. A pointer whose store the archive does not carry, or whose row failed, stays as the instance had it. Before, a renamed Quilltap General lost its pointer and an empty store was made.
+- The count is asked by the three passes whose record is the data's and that had no count of their own: the head-and-shoulders pass, the settling of file references and the re-key of roleplay templates, which deletes its map. The Commonplace pass and the repair of woken memories keep theirs, `requireCommonplaceMirrorRewrite` and `requireWokenMemoryRepair`, until P17. The wardrobe passes do not ask: their markers are the database's.
+- The dialog closes the choice **Replace Existing Data** for a backup from a newer version, and says why on the preview and on the choice. The refusal comes before the one for missing parts, since accepting a loss would not help.
+- The values are written as archived, as before. Each reader judges its own.
+
+**The gate** first missed a statement held in a variable; the rework follows a local `const`. It does not see a statement that is passed in, kept on an object, or whose SQL is imported.
+
+Three existing tests said what this row changes, where the phase named one. `restore-folded-settings.test.ts` also held that a pointer follows a store that did not arrive. `restore-rows-whole.test.ts` used keys that the registry does not name as its examples. `wipe-everything.integration.test.ts` held that Delete All Data keeps the store pointers.
+
+Left open:
+
+- After Delete All Data, or a replace with a backup from before 4.17, the marker of the settled file references is gone until the next start, which settles them again. Until then the Files page does not offer to clear stray files, which the help says of Delete All Data. §5.9's table runs that step after a replace; for a wipe it says `skip`, so P17 has to say `run` there or record the marker.
+- The version is compared whole, as the version guard does, so a backup from a later development build is refused by an earlier one of the same release.
+- Import as New Data leaves out what this version does not know and cannot say what that was.
+- The CLI reads and writes raw rows of `instance_settings` with `db --write`, and nothing there asks whose fact a key is.
+
+- Left: #1709.

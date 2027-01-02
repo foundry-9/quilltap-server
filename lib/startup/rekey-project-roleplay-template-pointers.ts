@@ -21,6 +21,7 @@ import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { skippedIds } from '@/lib/database/repositories/every-row';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { dataChangeCheck } from '@/lib/instance-settings/data-changes';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -56,6 +57,7 @@ function clearRekeys(): void {
 /** @throws when the projects cannot be read; the map is then as it was */
 export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTemplateRekeyResult> {
   const result: ProjectTemplateRekeyResult = { scanned: 0, updated: 0, errors: 0 };
+  const sameData = dataChangeCheck();
   const rekeys = readRekeys();
   if (!rekeys) return result;
 
@@ -91,7 +93,9 @@ export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTem
     }
   }
 
-  if (result.errors === 0) clearRekeys();
+  // A restore that landed meanwhile brought projects and a map of its own.
+  if (!sameData()) logger.info('The data was replaced while projects were re-pointed; the re-key map is left for the next boot');
+  else if (result.errors === 0) clearRekeys();
   logger.info('Project roleplay template pointers re-keyed', { ...result });
   return result;
 }
