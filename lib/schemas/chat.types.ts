@@ -1331,11 +1331,9 @@ export const ChatMetadataBaseSchema = z.object({
    * personality, aliases, pronouns, physical descriptions, example dialogues), with
    * templates ({{user}}, {{scenario}}, {{persona}}) resolved at compile time.
    * Keyed by participantId. Recompiled at chat creation, on participant add,
-   * on selectedSystemPromptId change, and on chat.scenarioText change. Edits
-   * to the underlying character record do NOT auto-invalidate this field —
-   * users will need to manually rehydrate (or restart the chat) to pick them
-   * up. When missing for a participant, context-manager builds the stack
-   * fresh and uses it without persisting (read-through fallback).
+   * on selectedSystemPromptId change, and on chat.scenarioText change; not by
+   * most edits of the character. No turn reads it: each builds its own stack
+   * from what is stored (`seatIdentityStack`).
    */
   compiledIdentityStacks: JsonSchema.nullable().optional(),
 

@@ -1507,9 +1507,8 @@ export async function buildMessageContext(
     skipMemories: false,
     minMemoryImportance: RECALL_MIN_IMPORTANCE,
     // Multi-character context building options
-    // Phase H: pass the responding participant in both single- and multi-
-    // character chats so the system-prompt compiler cache can hit on
-    // single-char chats too.
+    // In single-character chats too, so the identity stack and the inform
+    // block can find their seat.
     respondingParticipant: characterParticipant,
     allParticipants: isMultiCharacter ? chat.participants : undefined,
     participantCharacters: isMultiCharacter ? participantCharacters : undefined,

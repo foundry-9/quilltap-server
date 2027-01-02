@@ -40,7 +40,7 @@ New messages in existing chats pick up the change. You do not need to start a ne
 - One-off Carina questions (`@Name:` and `@Name?` in a message) in a project chat receive them too.
 - Help chats and the Brahma Console do not.
 
-You can use `{{char}}` for the speaking character's name and `{{user}}` for your name in the instructions. Quilltap fills them in for each character.
+You can use `{{char}}` for the speaking character's name and `{{user}}` for your name in the instructions (if you play several characters in the chat, the first of them that is present). Quilltap fills them in for each character.
 
 ### Write to the Character, Not About It
 

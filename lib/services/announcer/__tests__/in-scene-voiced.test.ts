@@ -10,10 +10,6 @@
  * all have to come back as a result the dialog can act on.
  */
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(),
-}))
-
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
   executeCheapLLMTask: jest.fn(),
 }))
@@ -41,8 +37,8 @@ jest.mock('@/lib/chat/context/system-prompt-builder', () => ({
   buildSystemPrompt: jest.fn(() => 'SYSTEM'),
 }))
 
-jest.mock('@/lib/services/system-prompt-compiler/compiler', () => ({
-  getCompiledIdentityStack: jest.fn(() => 'STACK'),
+jest.mock('@/lib/chat/context/seat-identity-stack', () => ({
+  seatIdentityStack: jest.fn(async () => 'STACK'),
 }))
 
 jest.mock('@/lib/chat/context/standing-instructions', () => ({
@@ -70,13 +66,13 @@ import {
   maxTokensForSeed,
   IN_SCENE_REWRITE_WINDOW,
 } from '@/lib/services/announcer/in-scene-voiced'
-import { getRepositories } from '@/lib/repositories/factory'
+import { seatIdentityStack } from '@/lib/chat/context/seat-identity-stack'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { searchMemories } from '@/lib/memory/recall/search'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
 import { getTabooSettings } from '@/lib/instance-settings'
+import { useFakeRepositories, type FakeRepositories } from '../../../../__tests__/helpers/fake-repositories'
 
-const mockRepos = getRepositories as jest.Mock
 const mockExecute = executeCheapLLMTask as jest.Mock
 const mockRecall = searchMemories as jest.Mock
 const mockBuildSystemPrompt = buildSystemPrompt as jest.Mock
@@ -142,14 +138,18 @@ function msg(over: AnyRecord): AnyRecord {
 
 let messages: AnyRecord[] = []
 
-function primeRepos(over: { characterFindById?: jest.Mock } = {}) {
-  const findById =
-    over.characterFindById
-    ?? jest.fn(async (id: string) => (id === 'char-evangeline' ? EVANGELINE : BERTIE))
-  mockRepos.mockReturnValue({
-    chats: { getMessages: jest.fn(async () => messages) },
-    characters: { findById, findByIdRaw: findById, findByIds: jest.fn(async (ids: string[]) => Promise.all(ids.map(id => findById(id)))) },
-    disguiseTimeline: { findByChatId: jest.fn(async () => []) },
+let repos: FakeRepositories
+
+function primeRepos() {
+  const characterOf = (id: string) => (id === 'char-evangeline' ? EVANGELINE : BERTIE)
+  repos = useFakeRepositories({
+    chats: { getMessages: async () => messages as never },
+    characters: {
+      findById: async id => characterOf(id) as never,
+      findByIdRaw: async id => characterOf(id) as never,
+      findByIds: async ids => ids.map(characterOf) as never,
+    },
+    disguiseTimeline: { findByChatId: async () => [] },
   })
 }
 
@@ -161,7 +161,6 @@ function run(over: AnyRecord = {}) {
     profile: PROFILE as never,
     seedMarkdown: 'I tell him I will take the job, but only for double.',
     systemPromptId: null,
-    subprompts: null,
     userId: 'user-1',
     ...over,
   } as never)
@@ -199,6 +198,13 @@ describe('generateInSceneVoicedLine', () => {
     // `{{user}}` is the OWNER persona, not the seat being impersonated.
     expect(opts.userCharacter).toEqual({ name: 'The Proprietor', description: 'owns the place' })
     expect(opts.toolInstructions).toBeUndefined()
+  })
+
+  it("builds the seat's identity stack as its turn would, under the prompt picked in the dialog", async () => {
+    await run({ systemPromptId: 'picked' })
+    expect(jest.mocked(seatIdentityStack).mock.calls).toEqual([
+      [CHAT, { ...SEAT, selectedSystemPromptId: 'picked' }, { character: EVANGELINE }],
+    ])
   })
 
   it('includes the transcript window, capped, with the seat own lines as assistant', async () => {
@@ -329,21 +335,15 @@ describe('generateInSceneVoicedLine', () => {
   })
 
   it('reports an unexpected failure rather than throwing', async () => {
-    mockRepos.mockImplementation(() => {
-      throw new Error('repositories are unavailable')
-    })
+    repos.failReads('disguiseTimeline', 'findByChatId')
     const result = await run()
     expect(result.success).toBe(false)
-    expect(result.error).toContain('repositories are unavailable')
+    expect(result.proposedMarkdown).toBe('')
+    expect(result.error).toContain('disk I/O error')
   })
 
   it('survives a bystander whose vault cannot be read', async () => {
-    primeRepos({
-      characterFindById: jest.fn(async (id: string) => {
-        if (id === 'char-bertie') throw new Error('vault unavailable')
-        return EVANGELINE
-      }),
-    })
+    repos.failReads('characters', 'findByIdRaw')
     messages = [msg({ role: 'USER', content: 'bertie speaks', participantId: 'seat-bertie' })]
 
     const result = await run()

@@ -128,10 +128,9 @@ export interface OtherParticipantInfo {
  * example dialogues — with `{{user}}` / `{{scenario}}` / `{{persona}}`
  * resolved at compile time.
  *
- * Phase H caches the result of `buildIdentityStack` on
- * `chats.compiledIdentityStacks` keyed by participantId, so the per-turn
- * `buildSystemPrompt` can skip the rebuild work and the LLM provider sees a
- * stable cache-friendly prefix.
+ * A turn gathers them and builds the stack afresh (`seatIdentityStack`): the
+ * same inputs give the same bytes, which is what keeps the provider's cached
+ * prefix.
  */
 export interface BuildIdentityStackOptions {
   character: Character
@@ -153,12 +152,10 @@ export interface BuildIdentityStackOptions {
  * blocks it emits. The system-prompt compiler
  * (`lib/services/system-prompt-compiler/compiler.ts`) stamps this into
  * `chats.compiledIdentityStacks` on write and requires strict equality on
- * read: a stored stack with an absent, older, or newer stamp is treated as
- * missing, so the read-through fallback rebuilds it with the current wording.
- * (Newer matters on a downgrade — a rolled-back build must not consume stacks
- * a later build wrote.) Rows written before the stamp existed are bare
- * participantId→stack maps with no `version` key; they read as stale
- * (effectively version 0) and rebuild lazily. No migration needed.
+ * read. Turns no longer read the stored stacks (`seatIdentityStack` builds
+ * them), but a version before that change does after a downgrade, and it must
+ * not take a stack of another wording. Rows written before the stamp existed
+ * are bare participantId→stack maps with no `version` key; they read as stale.
  *
  * Bump this whenever an edit to `buildIdentityStack` changes its output for
  * unchanged inputs — wording, ordering, blocks added or removed. Forgetting is
@@ -176,8 +173,8 @@ export const IDENTITY_STACK_BUILDER_VERSION = 4
 
 /**
  * Build just the static character-identity portion of the system prompt,
- * with chat-level template variables resolved. The result is suitable for
- * caching across turns within a chat.
+ * with chat-level template variables resolved. The same inputs give the same
+ * bytes, turn after turn.
  */
 export function buildIdentityStack(options: BuildIdentityStackOptions): string {
   const { character, userCharacter, selectedSystemPromptId, scenarioText, subprompts } = options
@@ -352,10 +349,9 @@ export function buildOutwardIdentityCard(
  * wardrobe, outfit-change notices, conversation summary, memory tail,
  * timestamp — has been moved to Staff-authored whispers in the transcript.
  *
- * Phase H: the static identity-stack portion may be supplied via
- * `precompiledIdentityStack`; when present it replaces the rebuild. This is
- * the cache-hit path. When absent, the stack is built fresh (read-through
- * fallback) using the same `buildIdentityStack` helper.
+ * A caller that has a seat supplies its identity stack (`seatIdentityStack`) via
+ * `precompiledIdentityStack`. Without one, the stack is built here with the same
+ * `buildIdentityStack` helper, from the options.
  */
 export interface BuildSystemPromptOptions {
   character: Character
@@ -374,12 +370,11 @@ export interface BuildSystemPromptOptions {
   timezone?: string
   /** Scenario text used to feed the `{{scenario}}` template variable. */
   scenarioText?: string | null
-  /** Phase H: precompiled identity-stack from `chats.compiledIdentityStacks`. */
+  /** The seat's identity stack, already built (`seatIdentityStack`). */
   precompiledIdentityStack?: string | null
   /**
-   * Subprompts in play for the responding participant, resolved by the async
-   * caller. Only consulted on the read-through fallback (no precompiled
-   * stack) — a precompiled stack already has them baked in.
+   * Subprompts in play, resolved by the async caller. Only consulted without a
+   * `precompiledIdentityStack`, which already has them baked in.
    */
   subprompts?: readonly SubpromptForPrompt[] | null
   /**
@@ -427,9 +422,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
   const parts: string[] = []
 
-  // Phase H: prefer the precompiled identity stack when supplied. Falls back
-  // to building fresh so the function is safe to call on chats that haven't
-  // had their stack compiled yet (legacy chats, missing key in the map).
+  // The seat's stack when supplied; a caller without a seat has it built here.
   const identityStack = precompiledIdentityStack
     && precompiledIdentityStack.trim().length > 0
     ? precompiledIdentityStack
@@ -438,7 +431,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   // Template context for the per-turn additions (roleplay template, tool
   // instructions, tool reinforcement). The {{user}}/{{scenario}}/{{persona}}
   // substitutions in the identity stack are already resolved by the time we
-  // get here (either via build-time compile or via the fallback path above).
+  // get here.
   const templateContext: TemplateContext = {
     char: character.name,
     user: userCharacter?.name || 'User',

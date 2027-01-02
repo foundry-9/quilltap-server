@@ -303,7 +303,7 @@ export interface BuildContextOptions {
 
   /**
    * The participant who will respond. Passed in single-character chats too,
-   * so the compiled identity stack and the inform block can find their seat.
+   * so the identity stack and the inform block can find their seat.
    */
   respondingParticipant?: ChatParticipantBase
   /** All active participants in the chat (multi-character only) */
@@ -626,6 +626,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
   const systemPromptAdditionTokens = options.systemPromptAdditionTokens ?? 0
   const systemPrompt = await buildTurnSystemPrompt({
     provider,
+    userId,
     character,
     userCharacter,
     chat,

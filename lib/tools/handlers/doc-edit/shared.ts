@@ -624,11 +624,11 @@ export async function assertNotOwnerOverlayFile(
  * The text is `managedFieldGuidance` — the same summaries `self_inventory`
  * lists under `vault.coreFiles`.
  *
- * Every doc-tool write appends this note, so it is also where a write to her
- * own core file or system prompt reaches her running conversations: the
- * compiled identity stacks of her seats are rebuilt
- * ({@link refreshOwnIdentityStacks}), which is what makes "live from your
- * next turn" true.
+ * A write to her own core file or system prompt is live from her next turn in
+ * every conversation, an autonomous room's included: a turn builds its identity
+ * stack from what is stored (`seatIdentityStack`). Every doc-tool write appends
+ * this note, so the stored copies are refreshed here too
+ * ({@link refreshOwnIdentityStacks}).
  */
 export async function managedFieldNoteFor(
   resolved: WriteTarget,
@@ -652,7 +652,6 @@ export async function managedFieldNoteFor(
   // A scenario is not part of the identity stack (a chat takes its text when
   // the scenario is chosen); everything else she owns here is.
   const inIdentityStack = file.kind !== 'scenario';
-  const live = inIdentityStack && canRefreshIdentityStacks();
   if (action === 'write' && inIdentityStack) {
     await refreshOwnIdentityStacks(context.characterId, resolved.relativePath);
   }
@@ -662,11 +661,9 @@ export async function managedFieldNoteFor(
       : file.kind === 'scenario'
         ? 'one of your own scenarios'
         : 'one of the files that define you';
-  const whenLive = file.kind === 'scenario'
-    ? 'a chat takes it up when the scenario is chosen'
-    : live
-      ? 'it is live from your next turn'
-      : 'conversations already under way may keep the earlier version until their prompt is next rebuilt';
+  const whenLive = inIdentityStack
+    ? 'it is live from your next turn'
+    : 'a chat takes it up when the scenario is chosen';
   const close =
     action === 'write'
       ? `The change is saved; ${whenLive}. If what you just wrote does not fit this, correct it now.`
@@ -675,7 +672,7 @@ export async function managedFieldNoteFor(
 }
 
 /**
- * Whether a doc-tool write can rebuild the writer's identity stacks here. Not
+ * Whether a doc-tool write can rebuild the writer's stored stacks here. Not
  * in the job child (an autonomous room's turn): its writes are buffered for
  * the parent, so a rebuild there would read the file as it was.
  */
@@ -684,11 +681,9 @@ function canRefreshIdentityStacks(): boolean {
 }
 
 /**
- * Rebuild the compiled identity stack of every seat the character holds, after
- * she wrote one of her own core files or system prompts with a doc tool. The
- * compiler does not notice a character edit by itself, so without this the
- * chats she is in would go on reading the stack compiled before the write.
- * Fails soft, like every fan-out.
+ * Rebuild the stored identity stack of every seat the character holds, after
+ * she wrote one of her own core files or system prompts with a doc tool. No
+ * turn reads it. Fails soft, like every fan-out.
  */
 async function refreshOwnIdentityStacks(characterId: string, relativePath: string): Promise<void> {
   if (!canRefreshIdentityStacks()) {

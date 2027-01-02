@@ -920,7 +920,7 @@ CREATE TABLE "chats" (
   "activeTerminalSessionId" TEXT DEFAULT NULL,
   "rightPaneVerticalSplit" INTEGER DEFAULT 50,
   "allowCrossCharacterVaultReads" INTEGER DEFAULT 0,
-  "compiledIdentityStacks" TEXT DEFAULT NULL,  -- JSON envelope { version, stacks: { participantId → compiled stack } } since 4.9; version = IDENTITY_STACK_BUILDER_VERSION, mismatched/legacy bare-map rows read as stale and rebuild lazily
+  "compiledIdentityStacks" TEXT DEFAULT NULL,  -- JSON envelope { version, stacks: { participantId → compiled stack } } since 4.9; version = IDENTITY_STACK_BUILDER_VERSION, mismatched/legacy bare-map rows read as stale. No turn reads it since 5.1: each builds its own (`seatIdentityStack`)
   "courierCheckpoints" TEXT DEFAULT NULL,  -- The Courier: JSON { [characterId]: { lastResolvedMessageId, renderedAt, stillParked: string[] } }; what the outside app has been shown. renderedAt is the createdAt of the placeholder whose reply was pasted last, stillParked the ids of other seats' rows that waited for a paste then. A row written before 5.1 holds { lastResolvedMessageId, resolvedAt } and is read as every row after resolvedAt. Read and made only by lib/llm/courier/checkpoint.ts
   "commonplaceSceneCache" TEXT DEFAULT NULL,
   "commonplaceRecallHistory" TEXT DEFAULT NULL,

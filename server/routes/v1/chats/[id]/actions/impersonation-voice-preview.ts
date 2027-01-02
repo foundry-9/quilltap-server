@@ -18,7 +18,6 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import { generateInSceneVoicedLine } from '@/lib/services/announcer/in-scene-voiced';
-import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts';
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { resolveProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
@@ -132,15 +131,10 @@ export async function handleImpersonationVoicePreview(
     ?? participant.selectedSystemPromptId
     ?? resolveDefaultSystemPromptId(character);
 
-  const subprompts = await resolveSelectedSubprompts(
-    character.id,
-    participant.selectedSubpromptIds ?? [],
-  );
   logger.debug('[Chats v1] Impersonation voice preview: prompt resolved', {
     chatId,
     participantId: participant.id,
     systemPromptId,
-    subprompts: subprompts.length,
   });
 
   const result = await generateInSceneVoicedLine({
@@ -150,7 +144,6 @@ export async function handleImpersonationVoicePreview(
     profile,
     seedMarkdown: validated.seedMarkdown,
     systemPromptId,
-    subprompts,
     userId: user.id,
   });
 

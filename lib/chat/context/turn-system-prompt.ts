@@ -2,22 +2,26 @@
  * Turn phase: system block 1.
  *
  * Gathers what the synchronous `buildSystemPrompt` cannot fetch for itself —
- * the precompiled identity stack, the fallback's subprompts, the instance-wide
- * Taboo phrases, the standing instructions — builds the prompt, and holds it to
- * its budget. Nothing turn-variable may enter here: this block is the
- * cacheable prefix (PROMPT_ARCHITECTURE.md §1, §5). Off-scene character cards
- * used to be spliced in and broke that prefix whenever a new name was dropped;
- * they ride the referent ledger on the uncached tail now.
+ * the seat's identity stack (`seatIdentityStack`, built from what is stored
+ * now), the instance-wide Taboo phrases, the standing instructions — builds the
+ * prompt, and holds it to its budget. Nothing turn-variable may enter here,
+ * whoever the operator speaks as this turn included ({@link operatorOfThePrompt}):
+ * this block is the cacheable prefix (PROMPT_ARCHITECTURE.md §1, §5). Off-scene
+ * character cards used to be spliced in and broke that prefix whenever a new
+ * name was dropped; they ride the referent ledger on the uncached tail now.
  */
 
 import { getTabooSettings } from '@/lib/instance-settings'
-import { getCompiledIdentityStack } from '@/lib/services/system-prompt-compiler/compiler'
-import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts'
+import { findUserParticipant } from '@/lib/chat/turn-manager/utils'
+import { isParticipantPresent, isUserDrivenSeat } from '@/lib/schemas/participant-seats'
+import { getRepositories } from '@/lib/repositories/factory'
+import { resolveUserIdentity } from '@/lib/services/chat-message/user-identity-resolver.service'
 import { estimateTokens, truncateToTokenLimit } from '@/lib/tokens/token-counter'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { resolveStandingInstructionsSection } from './standing-instructions'
 import { resolveStandingFactsSection } from './standing-facts'
+import { seatIdentityStack } from './seat-identity-stack'
 import { buildSystemPrompt } from './system-prompt-builder'
 import type {
   Character,
@@ -29,7 +33,9 @@ import type {
 
 export interface TurnSystemPromptInput {
   provider: Provider
+  userId: string
   character: Character
+  /** Who the operator speaks as this turn. */
   userCharacter?: { name: string; description: string } | null
   chat: ChatMetadataBase
   respondingParticipant?: ChatParticipantBase
@@ -53,22 +59,13 @@ export interface TurnSystemPrompt {
 export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promise<TurnSystemPrompt> {
   const { provider, character, chat, respondingParticipant } = input
 
-  // Phase H: prefer the precompiled identity stack from
-  // chats.compiledIdentityStacks. `buildSystemPrompt` falls back to a fresh
-  // build when it is missing or empty (legacy chats / a miss after an edit).
-  const precompiledIdentityStack = respondingParticipant
-    ? getCompiledIdentityStack(chat, respondingParticipant.id)
-    : null
-
-  // Subprompts only matter on the read-through fallback — a precompiled stack
-  // already carries them. Fails soft to none.
-  const subprompts = precompiledIdentityStack
-    ? null
-    : await resolveSelectedSubprompts(character.id, respondingParticipant?.selectedSubpromptIds ?? [])
-
   // The standing-instructions resolver fails soft internally (never throws):
   // the section is guidance, not payload.
-  const [tabooPhrases, standingInstructions, standingFacts] = await Promise.all([
+  const [precompiledIdentityStack, userCharacter, tabooPhrases, standingInstructions, standingFacts] = await Promise.all([
+    respondingParticipant
+      ? seatIdentityStack(chat, respondingParticipant, { character, characters: input.cast?.participantCharacters })
+      : null,
+    operatorOfThePrompt(input),
     readTabooPhrases(chat.id),
     resolveStandingInstructionsSection({ projectId: chat.projectId ?? null, characterId: character.id }),
     resolveStandingFactsSection({ projectId: chat.projectId ?? null, characterId: character.id }),
@@ -76,7 +73,7 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
 
   const built = buildSystemPrompt({
     character,
-    userCharacter: input.userCharacter,
+    userCharacter,
     roleplayTemplate: input.roleplayTemplate,
     toolInstructions: input.toolInstructions,
     selectedSystemPromptId: respondingParticipant?.selectedSystemPromptId,
@@ -88,7 +85,6 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
     tabooPhrases,
     standingInstructions,
     standingFacts,
-    subprompts,
   })
 
   if (input.cast && respondingParticipant) {
@@ -108,6 +104,27 @@ export async function buildTurnSystemPrompt(input: TurnSystemPromptInput): Promi
   input.warnings.push(`System prompt (${builtTokens} tokens) exceeds budget (${input.budgetTokens}). Truncating.`)
   const prompt = truncateToTokenLimit(built, input.budgetTokens, provider)
   return { prompt, tokens: estimateTokens(prompt, provider) }
+}
+
+/**
+ * The operator as the blocks after the identity stack name them: whoever they
+ * are when they have chosen no voice. They can only have chosen one when a
+ * present seat is theirs to speak for beside their first; without one, the
+ * turn's answer is this one already.
+ */
+async function operatorOfThePrompt(input: TurnSystemPromptInput): Promise<TurnSystemPromptInput['userCharacter']> {
+  const { chat, userId } = input
+  const first = findUserParticipant(chat.participants)
+  const mayHaveChosen = chat.participants.some(
+    (p) => p.id !== first?.id && isParticipantPresent(p.status) && isUserDrivenSeat(p, chat.impersonatingParticipantIds),
+  )
+  if (!mayHaveChosen) return input.userCharacter
+  const { name, description } = await resolveUserIdentity(getRepositories(), userId, chat, null)
+  logger.debug('[ContextManager] System prompt names the operator without the voice chosen for the turn', {
+    chatId: chat.id,
+    operatorSeatId: first?.id ?? null,
+  })
+  return { name, description }
 }
 
 /**

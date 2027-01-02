@@ -115,7 +115,7 @@ A rule's span can contain another rule's span, up to a few layers deep, so empha
 
 Each card under **My Templates** has **Preview**, **Edit** and a delete control. It has no **Copy as New** button, so to duplicate one of your own templates, create a new one and copy its text across.
 
-- **Edit** opens the same form. Click **Save Changes** when done. Changes apply to every chat that uses the template, starting with the next reply.
+- **Edit** opens the same form. Click **Save Changes** when done. Changes apply to every chat that uses the template, starting with the next reply. For a character who answers through [The Courier](the-courier.md), click **Use full context** on their next turn to send the new text.
 - **Delete** asks "Delete this template?" in a small box. Click **Delete template** to go ahead. Deletion is permanent. A chat that used the deleted template then has no template instructions, so choose another for it.
 
 ## Making a good template

@@ -50,7 +50,7 @@ The same section also holds the other per-chat settings, such as the project, th
 
 ## What changes when you switch
 
-- **New replies** use the new template's instructions from the next message on.
+- **New replies** use the new template's instructions from the next message on. For a character who answers through [The Courier](the-courier.md), click **Use full context** on their next turn to send them.
 - **Existing messages** are not rewritten. They keep the text they were written with, so a chat can show mixed formatting after a switch.
 - **Your own messages** are not rewritten either. The composer's formatting buttons change to match the new template.
 
@@ -85,7 +85,7 @@ To go back to the default in an existing chat, pick the same template in the **R
 
 **The responses do not follow the template.** Check the **Roleplay Template** list shows the template you expect. Then check the character's own system prompt for formatting rules that conflict with it. Try a more capable model, or add an example to the template's prompt.
 
-**Nothing changed after I switched.** Only new replies change. Send a message and read the next reply.
+**Nothing changed after I switched.** Only new replies change. Send a message and read the next reply. If the character answers through [The Courier](the-courier.md), click **Use full context** on that turn, because the shorter bundle leaves the template out.
 
 **The list is greyed out.** It is disabled while a change is saving. Wait a moment. If it stays disabled, reload the page.
 

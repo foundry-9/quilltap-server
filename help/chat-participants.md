@@ -111,9 +111,9 @@ A glowing border and a dot mark the card whose turn it is, and the number badge 
 
 **Connection profile dropdown.** Shows which model drives this character and lets you change it immediately. A connection profile is a saved choice of provider, model and settings (see [Connection Profiles](connection-profiles.md)). The list offers **User (you type)** and each of your profiles, shown as "profile name — model". The dropdown appears on every card, including your own, so you can hand any seat to a model or take it back. When you reassign a character to a different profile, a system message from Prospero (the part of Quilltap that handles tools and projects) records the change in the chat.
 
-**System prompt dropdown.** Appears for AI characters that have more than one named system prompt on their character page. Choose **Use default prompt** or one of the named prompts. The next turn uses your choice. A system prompt is the standing instructions a model receives about who it is playing.
+**System prompt dropdown.** Appears for AI characters that have more than one named system prompt on their character page. Choose **Use default prompt** or one of the named prompts. The next turn uses your choice. A system prompt is the standing instructions a model receives about who it is playing. For a character who answers through [The Courier](the-courier.md), click **Use full context** on that turn to send it.
 
-**Rebuild button (circular arrow).** Quilltap saves each character's compiled system prompt in the chat. Changing the dropdown refreshes it at once, but edits you make on the character's page may not appear in a running chat for a turn or two. Press the rebuild button to recompile it right away. A message confirms it. Use it after you edit a character's personality, manifesto or prompts and want the chat to use the new text immediately.
+**Rebuild button (circular arrow).** You no longer need it. Edits you make on a character's page, such as to the personality, manifesto or prompts, apply in every chat from that character's next reply. Edits to the name or description of a character you play reach the other characters' prompts in the same way. For a character who answers through [The Courier](the-courier.md), click **Use full context** on their next turn to send the new text. Pressing the button does no harm and changes nothing in the reply.
 
 **Subprompts dropdown.** Shows a summary such as "2 of 5 in play". Open it and tick the [subprompts](character-subprompts.md) (short, optional instructions stored with the character) that should apply in this chat. The change takes effect at once. **New subprompt...** at the bottom opens the editor and turns the new subprompt on for this chat. Each chat keeps its own selection. A character with none shows "None on file".
 
@@ -314,7 +314,7 @@ Check the **Turn mode**: **Manual** saves your messages without a reply. Otherwi
 The character is still generating, or they are the only AI-controlled character left. Wait for the reply, or add another character first.
 
 ### My edits to a character do not show up in the chat.
-Press the circular-arrow rebuild button on that character's card.
+An edit applies from the character's next reply. Replies already in the chat do not change. If the character answers through [The Courier](the-courier.md), click **Use full context** on their next turn, because the shorter bundle leaves the system prompt out. Otherwise, if the next reply still follows the old text, check that the page saved your edit, and that the card's **System prompt** dropdown names the prompt you changed.
 
 ### I changed a character's connection profile and the style changed.
 That is expected. Different models write differently. Change back from the same dropdown.

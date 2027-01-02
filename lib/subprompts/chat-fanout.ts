@@ -1,10 +1,10 @@
 /**
  * Subprompt edits → the chats that carry them.
  *
- * A subprompt's text is baked into every chat's compiled identity stack for
- * the seats that have it ticked on, so an edit or a deletion has to reach
- * those chats or the running conversation keeps speaking from yesterday's
- * draft. This is the one place that does that fan-out:
+ * A subprompt's text is baked into every chat's stored identity stack for
+ * the seats that have it ticked on. No turn reads that copy (each builds its
+ * own from the files), and this is the one place that refreshes it; what a
+ * deletion must also reach is the seats' selections:
  *
  * - **update** — recompile the stack of every LLM-controlled seat of this
  *   character whose selection includes the subprompt.
@@ -12,7 +12,7 @@
  *   record never points at a file that no longer exists), then recompile.
  *
  * Everything fails soft: the compiler keeps no stack that it could not compile
- * anew, and a turn without one builds its own from the files.
+ * anew.
  *
  * @module subprompts/chat-fanout
  */

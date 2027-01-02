@@ -409,7 +409,7 @@ If a memory's new text cannot be indexed (for example, the embedding provider is
 
 **The page is read-only.** The character is archived. Click **Rehydrate**.
 
-**Changes seem not to apply in a running chat.** Prompts are rebuilt when the chat's character setup changes. Start a new chat to be sure you are testing the latest version.
+**Changes seem not to apply in a running chat.** An edit applies from the character's next reply, in running chats too. The exception is a character who answers through [The Courier](the-courier.md) (you copy the prompt to an outside app): click **Use full context** on their next turn, or the outside LLM keeps the earlier text. Replies already in the chat do not change, and a model may go on in the style of its earlier lines. To test a character without that influence, start a new chat.
 
 **The page shows a vault inventory instead of the character.** The vault is damaged. See "When the vault is damaged" above.
 

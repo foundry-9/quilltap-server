@@ -28,7 +28,10 @@ import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service';
 import { recompileCharacterSeats } from '@/lib/services/system-prompt-compiler/character-fanout';
 import { getRepositories } from '@/lib/repositories/factory';
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler';
+import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder';
+import { createCharacterSubprompt } from '@/lib/subprompts/subprompts';
 import { handlePost } from '@/server/routes/v1/characters/[id]/handlers/post';
+import { handlePut } from '@/server/routes/v1/characters/[id]/handlers/put';
 import {
   handleAddParticipantAction,
   handleImpersonate,
@@ -90,6 +93,7 @@ const nextPrompt = async (chatId: string, characterId: string) => {
   const chat = await chatOf(chatId);
   return (await buildTurnSystemPrompt({
     provider: 'OPENAI',
+    userId: SINGLE_USER_ID,
     character: (await repos().characters.findById(characterId))!,
     userCharacter: await loadUserBinding(chat),
     chat,
@@ -275,6 +279,58 @@ describe('the order of a compile and a change', () => {
     await rebuilding;
     spy.mockRestore();
     expect(await stackOf(chatId, tobiah)).toContain('windy pier');
+  });
+});
+
+describe('the next turn of a seat', () => {
+  const put = async (id: string, body: object) => {
+    const response = await handlePut({ url: `http://localhost/api/v1/characters/${id}`, json: async () => body, headers: new Headers() } as never, context(), id);
+    expect(response.status).toBe(200);
+  };
+
+  it("has an edit of the character, and of the operator's own, whatever is stored", async () => {
+    const quill = (await repos().characters.create({ name: 'Quill', description: 'Of the company.', personality: 'Patient with {{user}}, who is {{persona}}.' } as never)).id;
+    const wren = (await repos().characters.create({ name: 'Wren', description: 'a diver', controlledBy: 'user' } as never)).id;
+    const chatId = (await chats().create({ title: 'Two at the table', participants: [
+      seat(quill, 0), { ...seat(wren, 1), controlledBy: 'user', connectionProfileId: null },
+    ] } as never)).id;
+    await compileAllIdentityStacks(await chatOf(chatId));
+    expect(await nextPrompt(chatId, quill)).toContain('Patient with Wren, who is a diver.');
+    await put(wren, { description: 'a retired diver' });
+    expect(await nextPrompt(chatId, quill)).toContain('Patient with Wren, who is a retired diver.');
+    await put(quill, { personality: 'Impatient at last.' });
+    expect(await nextPrompt(chatId, quill)).toContain('Impatient at last.');
+  });
+
+  it('names a character of the operator that has just been added', async () => {
+    const chatId = await compiled(hesper, tobiah);
+    expect(await nextPrompt(chatId, tobiah)).toContain('friend of User');
+    expect((await add(chatId, olive)).ok).toBe(true);
+    expect(await nextPrompt(chatId, tobiah)).toContain('friend of Olive');
+  });
+
+  it.each([
+    ['alone with the operator', () => [tobiah, olive], false],
+    ['in a room', () => [tobiah, hesper, olive, pell], false],
+    ['with nobody of the operator', () => [tobiah, hesper], false],
+    ['before an operator in a disguise', () => [tobiah, hesper, olive], true],
+  ] as const)('is byte for byte the one built from the stored stack: %s', async (_what, company, disguised) => {
+    const { id: terse } = await createCharacterSubprompt(tobiah, { title: 'Terse', content: 'Answer {{user}} in one line.' });
+    const chatId = await room(...company());
+    await chats().updateParticipant(chatId, (await seatOf(chatId, tobiah))!.id, { selectedSubpromptIds: [terse] });
+    await setScene(chatId, 'A windy pier.');
+    if (disguised) await wear(chatId, olive);
+    await compileAllIdentityStacks(await chatOf(chatId));
+    const chat = await chatOf(chatId);
+    const held = await stackOf(chatId, tobiah);
+    expect(held).toContain('in one line');
+    expect(held).toContain(disguised ? 'friend of Count Orlov' : company().includes(olive) ? 'friend of Olive' : 'friend of User');
+    expect(await nextPrompt(chatId, tobiah)).toBe(buildSystemPrompt({
+      character: (await repos().characters.findById(tobiah))!,
+      userCharacter: await loadUserBinding(chat),
+      scenarioText: chat.scenarioText,
+      precompiledIdentityStack: held,
+    }));
   });
 });
 

@@ -54,7 +54,7 @@ The default does not limit you. A chat can use any of the character's prompts:
 - In the **New Chat** dialog, use the **System Prompt** dropdown beside the character, or, when you started from the character and the picker is hidden, the one under **More options**. It appears when the character has more than one prompt.
 - In an existing chat, open the Participants drawer and use the dropdown on the character's card. **Use default prompt** returns to the default. The default is marked **(Default)** in the list.
 
-If a chat does not seem to use the latest text of a prompt you just edited, click the refresh button on that character's card in the Participants drawer (**Rebuild system prompt from latest character data**). Quilltap keeps a compiled copy of each character's prompt for the chat, and this button refreshes it.
+When you edit a prompt, every chat that uses it follows the new text from the character's next reply. You do not need to do anything else, unless the character answers through [The Courier](the-courier.md), where you click **Use full context** on their next turn to send the new text. The button on the character's card in the Participants drawer named **Rebuild system prompt from latest character data** is no longer needed.
 
 ## What Goes Into a System Prompt
 
@@ -206,7 +206,7 @@ Only one system prompt is in use at a time. For small changes such as "be terse"
 
 ## If Something Goes Wrong
 
-**My edit has no effect in an existing chat.** Click **Rebuild system prompt from latest character data** on the character's card in the Participants drawer, or start a new chat.
+**My edit has no effect in an existing chat.** An edit applies from the character's next reply. If the character answers through [The Courier](the-courier.md), click **Use full context** on their next turn, because the shorter bundle leaves the system prompt out. Replies already in the chat do not change, and a model may go on in the style of its earlier lines. Check that the chat uses the prompt you edited (the dropdown on the character's card in the Participants drawer), then regenerate the last reply or send a new message.
 
 **A different prompt is used than I expected.** The chat uses the prompt chosen for that chat, and the default only when none was chosen. Check the dropdown on the Participants drawer.
 

@@ -8,10 +8,8 @@
  *  - `chats.compressionCache`      — pre-compression cache; documented as
  *    regenerable with a synchronous-recompute fallback.
  *  - `chats.compiledIdentityStacks` — precompiled per-participant identity
- *    stacks; a read-through cache stamped with `IDENTITY_STACK_BUILDER_VERSION`
- *    whose miss path (`buildSystemPrompt`) rebuilds from the character's own
- *    fields. A stale entry is already discarded wholesale on a version bump,
- *    so clearing it costs one recompile on the chat's next turn.
+ *    stacks, which no turn reads: each builds its own (`seatIdentityStack`),
+ *    so clearing them costs nothing.
  *  - `chat_messages.rawResponse`   — byte-exact provider payload; only read
  *    by generation-time services (failover/finalizer/regenerate), never by
  *    the historical read/render path.

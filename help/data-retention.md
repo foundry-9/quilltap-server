@@ -27,7 +27,7 @@ A chat is idle when no one has spoken in it for the number of days you set. "Spo
 
 Once a chat passes the threshold, the nightly sweep clears:
 
-- **Regenerable caches**: the compression cache, pre-rendered message text, and the precompiled character introductions Quilltap builds for each chat. All are rebuilt automatically when next needed.
+- **Regenerable caches**: the compression cache, pre-rendered message text, and the precompiled character introductions Quilltap builds for each chat. Nothing you can read is lost, and whatever a later reply needs is made again automatically.
 - **Model scratch work** on old messages: the raw provider replies, the thinking or reasoning traces, and memory-extraction debug logs. The messages themselves are untouched.
 - **Superseded generated images**: old story backgrounds and outfit avatars the chat no longer uses. The current ones always stay, and so does anything you saved to a gallery or made a character's avatar. A picture also stays while Quilltap cannot tell whether a gallery holds it, for example because a document store's folder is on a drive that is not connected.
 

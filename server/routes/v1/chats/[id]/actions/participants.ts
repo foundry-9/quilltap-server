@@ -484,9 +484,8 @@ export async function handleAddParticipantAction(
 
 /**
  * Force-rebuild the cached identity stack (system prompt prefix) for a single
- * participant. Used by the Participants sidebar "Rebuild system prompt"
- * button to pick up edits to the underlying character (manifesto, personality,
- * named systemPrompts, etc.) that aren't auto-invalidated by the compiler.
+ * participant, for the Participants sidebar's "Rebuild system prompt" button. No
+ * turn reads what it stores: edits of the character reach the next reply without it.
  */
 export async function handleRebuildSystemPromptAction(
   req: Request,

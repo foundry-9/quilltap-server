@@ -89,6 +89,8 @@ Messages that are added while a turn waits for your paste are in that character'
 
 A short bundle does not repeat a message that you edit or regenerate after the outside LLM has seen it. The outside LLM keeps the old words. When the change matters, click **Use full context** on the character's next turn.
 
+A short bundle also does not carry an edit to anything in the system prompt: the character's personality, manifesto, system prompt or subprompts, the name or description of a character you play, the roleplay template, or project and group instructions. The outside LLM goes on with the old text. After such an edit, click **Use full context** on the character's next turn. Once you have pasted the full bundle, later turns can be short again. A turn that was already waiting when you made the edit does not have it in either bundle.
+
 If the outside LLM loses the thread, for example you opened a new conversation, restarted the app or switched to another model, click **Use full context** at the top of the waiting message (it appears only on a delta bundle). It swaps the shown bundle for the full one. Copy that and paste it so the LLM is fully briefed again. A button then offers **Use delta** to switch back.
 
 If you move between apps or conversations on every turn, open the profile and untick **Delta mode after first turn**. Every turn will then be a full bundle.

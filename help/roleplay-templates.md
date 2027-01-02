@@ -61,7 +61,7 @@ Ordinary Markdown emphasis (`*word*` or `_word_`) is styled the same way as the 
 
 ## Placeholders
 
-A template's text can contain `{{char}}` and `{{user}}`. Quilltap replaces them with the responding character's name and your name when it builds the message to the model.
+A template's text can contain `{{char}}` and `{{user}}`. Quilltap replaces them with the responding character's name and your name when it builds the message to the model. If you play more than one character in a chat, `{{user}}` is the first of them that is present, whichever one you are speaking as.
 
 ## Where a template comes from
 

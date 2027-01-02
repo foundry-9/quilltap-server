@@ -23,10 +23,6 @@ jest.mock('@/lib/services/announcer/in-scene-voiced', () => ({
   generateInSceneVoicedLine: jest.fn(),
 }))
 
-jest.mock('@/lib/subprompts/subprompts', () => ({
-  resolveSelectedSubprompts: jest.fn(async () => []),
-}))
-
 jest.mock('@/lib/concierge/chat-override', () => ({
   shouldUseUncensoredRoute: jest.fn(() => false),
 }))

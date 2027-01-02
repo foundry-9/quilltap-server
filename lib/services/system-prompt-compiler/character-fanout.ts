@@ -1,9 +1,10 @@
 /**
  * Character edits → the compiled identity stacks of the chats that seat them.
  *
- * The compiler does not invalidate a chat's cached stack when the character
- * behind a seat is edited (see the compiler's header); a change that must
- * reach running conversations fans out from here instead. Subprompt edits
+ * No turn reads the stored stacks (see the compiler's header); an edit reaches
+ * running conversations without this. The compiler does not invalidate a chat's
+ * stored stack when the character behind a seat is edited, and the changes that
+ * refresh it fan out from here. Subprompt edits
  * (`lib/subprompts/chat-fanout.ts`), the Humanoid flag on the physical
  * description (the character PUT handler) and a character's own doc-tool
  * write of one of her core files or system prompts (`managedFieldNoteFor`,

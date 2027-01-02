@@ -33,11 +33,10 @@ import type {
   ChatParticipantBase,
   ConnectionProfile,
 } from '@/lib/schemas/types'
-import type { SubpromptForPrompt } from '@/lib/subprompts/subprompts'
 import { selectionFromProfile } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
-import { getCompiledIdentityStack } from '@/lib/services/system-prompt-compiler/compiler'
+import { seatIdentityStack } from '@/lib/chat/context/seat-identity-stack'
 import { resolveStandingInstructionsSection } from '@/lib/chat/context/standing-instructions'
 import { resolveStandingFactsSection } from '@/lib/chat/context/standing-facts'
 import { getTabooSettings } from '@/lib/instance-settings'
@@ -115,8 +114,6 @@ export interface InSceneVoicedLineParams {
   seedMarkdown: string
   /** Resolved by the caller: override → participant selection → character default. */
   systemPromptId: string | null
-  /** Resolved by the caller from `participant.selectedSubpromptIds`. */
-  subprompts: readonly SubpromptForPrompt[] | null
   userId: string
 }
 
@@ -190,8 +187,7 @@ function buildTranscriptForSeat(
 export async function generateInSceneVoicedLine(
   params: InSceneVoicedLineParams,
 ): Promise<InSceneVoicedLineResult> {
-  const { chat, participant, character, profile, seedMarkdown, systemPromptId, subprompts, userId } =
-    params
+  const { chat, participant, character, profile, seedMarkdown, systemPromptId, userId } = params
 
   try {
     const repos = getRepositories()
@@ -199,10 +195,10 @@ export async function generateInSceneVoicedLine(
     // settings (e.g. DeepSeek thinking mode) take effect for this call too.
     const selection = selectionFromProfile(profile)
 
-    // `{{user}}` is the OWNER persona, not the seat being impersonated — the
-    // seat's compiled stack was built that way and the overlay does not change
-    // it. Passing no active-speaker id is what makes the resolver fall back to
-    // the owner seat rather than to whoever is being impersonated.
+    // `{{user}}` is the OWNER persona, not the seat being impersonated — as in
+    // the seat's own turns, which the overlay does not change. Passing no
+    // active-speaker id is what makes the resolver fall back to the owner seat
+    // rather than to whoever is being impersonated.
     const resolvedIdentity = await resolveUserIdentity(repos, userId, chat, null)
     const userCharacter = {
       name: resolvedIdentity.name,
@@ -234,7 +230,12 @@ export async function generateInSceneVoicedLine(
     // The line is PLAYED, so it gets the per-turn prompt the seat would get —
     // template, Taboo, standing instructions, the lot. No tool instructions:
     // a rehearsal has nothing to call.
-    const precompiledIdentityStack = getCompiledIdentityStack(chat, participant.id)
+    // The prompt the operator picked in the dialog stands in for the seat's own.
+    const precompiledIdentityStack = await seatIdentityStack(
+      chat,
+      { ...participant, selectedSystemPromptId: systemPromptId },
+      { character },
+    )
     const systemPrompt = buildSystemPrompt({
       character,
       userCharacter,
@@ -245,7 +246,6 @@ export async function generateInSceneVoicedLine(
       tabooPhrases,
       standingInstructions,
       standingFacts,
-      subprompts: precompiledIdentityStack ? null : subprompts,
     })
 
     // The scene as this seat sees it, with `[Name]` attribution in a
@@ -300,7 +300,6 @@ export async function generateInSceneVoicedLine(
       hasRecall: recallText.length > 0,
       hasTemplate: !!roleplayTemplate,
       tabooPhrases: tabooPhrases.length,
-      usedPrecompiledStack: !!precompiledIdentityStack,
       seedLength: seedTrimmed.length,
       maxTokens,
     })

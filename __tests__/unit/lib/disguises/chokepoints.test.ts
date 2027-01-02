@@ -203,7 +203,7 @@ defineFence({
   passes: ["await repos.chats.updateParticipant(chatId, id, { connectionProfileId })", "const seat = { status: 'active' }"],
 })
 
-// A turn sends a stored prompt as it stands, so what it was built from takes it along.
+// An earlier version sends a stored prompt as it stands, so what it was built from takes it along.
 defineFence({
   name: 'stored prompts written past their door',
   door: 'the compiler, which fills them, and the repositories, which drop them with what they were built from',

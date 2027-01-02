@@ -10,7 +10,7 @@ The short version: **the system prompt is a stable, cacheable block of character
 
 Two rules explain nearly every decision in this subsystem:
 
-1. **If it is stable for a character, it goes in the system prompt.** Identity, base prompt, manifesto, personality, aliases, pronouns, appearance, example dialogue. This region is compiled once per participant and cached (`chats.compiledIdentityStacks`), and providers keep it warm across turns.
+1. **If it is stable for a character, it goes in the system prompt.** Identity, base prompt, manifesto, personality, aliases, pronouns, appearance, example dialogue. Each turn builds this region afresh from what is stored (`seatIdentityStack`); the same inputs give the same bytes, and providers keep it warm across turns.
 2. **If it varies with the moment, a member of the Staff says it out loud in the transcript.** Scenario, who joined, who went silent, what time it is, what the character is wearing, what they remember, what the project is, what letters arrived. These are real chat messages with a `systemSender`, visible to the user in the Salon with the speaking feature's avatar, and delivered to the model as ordinary conversation history.
 
 Rule 2 buys three things at once: prompt-cache stability (dynamic content lives *after* the cache breakpoint, not inside the prefix), user visibility (nothing is whispered to the model that the operator cannot read), and natural recency (the model treats "the Host notes it is now half past nine" as an event in the scene, not as a standing instruction).
@@ -53,7 +53,7 @@ On Anthropic, step 7 is impossible (Sonnet 4.6+ rejects a trailing `assistant` m
 
 1. `## Character Identity` — "You are {{char}}. Everything that follows defines who you are…"
 2. **Base system prompt** — the participant's `selectedSystemPromptId`, falling back to the character's `isDefault` prompt, falling back to nothing.
-2a. `## Additional Instructions` — the participant's `selectedSubpromptIds`, resolved from the character vault's `Subprompts/*.md` by the compiler and rendered as `### <title>` blocks under the wrapper "The following also apply to you in this conversation." Omitted entirely when none are selected, so the output for an unselected seat is byte-identical and no version bump was needed.
+2a. `## Additional Instructions` — the participant's `selectedSubpromptIds`, resolved from the character vault's `Subprompts/*.md` by `seatIdentityStack` and rendered as `### <title>` blocks under the wrapper "The following also apply to you in this conversation." Omitted entirely when none are selected, so the output for an unselected seat is byte-identical and no version bump was needed.
 3. `## Character Manifesto` — `character.manifesto`, under the wrapper "The following you hold as true about yourself, without question."
 4. `## Character Personality` — `character.personality`, under the wrapper "The following is what you know about yourself. Others do not see it unless you show them."
 5. `## Character Aliases` — "You also go by: …"
@@ -61,7 +61,7 @@ On Anthropic, step 7 is impossible (Sonnet 4.6+ rejects a trailing `assistant` m
 7. `## Physical Appearance` — "This is how you look — …": the selected physical description (`shortPrompt` → `mediumPrompt` → `longPrompt` → `completePrompt` → `fullDescription`, first non-empty), with its usage-context note. The wrapper is second person; the body stays noun phrases because it is shared with the image pipelines.
 8. `## Example Dialogue Style` — `character.exampleDialogues`, under the wrapper "This is how you speak."
 
-Joined with `\n\n`. `{{char}}`, `{{user}}`, `{{scenario}}`, `{{persona}}` are resolved **here**, at compile time.
+Joined with `\n\n`. `{{char}}`, `{{user}}`, `{{scenario}}`, `{{persona}}` are resolved **here**. `{{user}}` and `{{persona}}` are the chat's first operator seat as the room is told of it (`loadUserBinding`), the same for every seat.
 
 Every block addresses the character in the second person — same register as the preamble — and the author-carried fields (3, 4, 8) get referent-fixing wrappers rather than any policing of the author's own person. Outward-facing renderers (§8's identity cards, Host whispers) stay third person: their referent is someone other than the reader. **Any edit that changes this function's output must bump `IDENTITY_STACK_BUILDER_VERSION` (same file) and register a golden in `__tests__/unit/cache-determinism/system-prompt.test.ts`** — CI fails in both directions if you forget (see §6).
 
@@ -77,7 +77,7 @@ See the character-fields glossary in [CLAUDE.md](../../CLAUDE.md) before moving 
 
 ## 4. The per-turn wrapper — `buildSystemPrompt()`
 
-Same file. Takes the identity stack (precompiled or freshly built) and appends, in order:
+Same file. Takes the identity stack (built by `seatIdentityStack`; here, for a caller that has no seat) and appends, in order, with `{{user}}` naming the operator without the voice they have chosen for the turn (`operatorOfThePrompt` in `turn-system-prompt.ts`), so that switching who they speak as leaves block 1 byte-identical:
 
 1. **Roleplay template** — the chat's `roleplayTemplateId`, inherited from project default → user default on first use and then persisted onto the chat (`getRoleplayTemplate` in `lib/services/chat-message/participant-resolver.service.ts`). Template-processed.
 2. **Math-notation note** — universal, template-free. The Salon renders KaTeX only for `$$…$$`; single-`$` is deliberately disabled so prose like "$50 … $20" is not eaten as math. Without this note models reach for `$x$` or `\(x\)` and their formulas render as literal text.
@@ -94,25 +94,15 @@ The `{{timestamp}}` template variable is populated here **only** when `timestamp
 
 It deliberately **does not name the other participants**. An inline roster is exactly the turn-variable content that bisects a cache prefix; the model already knows who is present from Host roster announcements in history and from per-message `name` attribution. Keep it static.
 
-## 6. Compiling and caching the stack
+## 6. Building the stack
 
-`lib/services/system-prompt-compiler/compiler.ts` builds the identity stack for every LLM-controlled CHARACTER participant and stores it on `chats.compiledIdentityStacks` (column added by `migrations/scripts/add-compiled-identity-stacks-field.ts`, see [DDL.md](DDL.md)). Since 4.9 the stored value is a **stamped envelope** `{ version, stacks: { participantId → stack } }`, where `version` is `IDENTITY_STACK_BUILDER_VERSION` (colocated with `buildIdentityStack`). Reads require strict version equality — absent, legacy bare-map, older, *and newer* (downgrade) all read as "nothing cached" and rebuild lazily through the read-through fallback; a stale map is discarded on merge, never blended into. Bumping the constant is how a wording change in the builder reaches every existing chat, with no migration.
+**A turn builds its seat's stack; it does not read a stored one.** `seatIdentityStack(chat, seat, { character, characters })` (`lib/chat/context/seat-identity-stack.ts`) gathers the seat's prompt and subprompt choices, the scene and the operator's character (`loadUserBinding(chat)`), and calls `buildIdentityStack`. Its callers are `buildTurnSystemPrompt` and the in-scene rehearsal (`in-scene-voiced.ts`, which puts the prompt picked in its dialog in place of the seat's own). So an edit of a character, of the operator's own character, of a subprompt or of the scene is in the next turn of every chat, an autonomous room's included. (A Courier turn in delta mode is the exception: its short bundle, `renderCourierDeltaAsMarkdown`, carries no system prompt. The edit is in the full bundle beside it, and the help pages that promise the next reply say so, which `character-edits-reach-chats.test.ts` holds.) An edit changes the prefix, so each running chat that has the character misses the provider's prompt cache once.
 
-**Invalidation hooks** — the only places that recompile:
+- **The binding is the chat's, not the turn's.** `{{user}}` is the first operator seat, whoever the operator is speaking as. Never pass the turn's `userCharacter` to the stack.
+- **A failed read of the room fails the turn** (`loadUserBinding` throws): a prompt must not name the wrong person. Subprompts that cannot be read are left out, with a warning.
+- **The bytes are held** by the goldens of `__tests__/unit/cache-determinism/system-prompt.test.ts`, and `seat-identity-stack.test.ts` holds that the prompt equals the one built from a stored stack while nothing has changed.
 
-| Event | Call |
-|---|---|
-| Chat created | `compileAllIdentityStacks` |
-| Participant added / reactivated | `compileIdentityStackForParticipant` |
-| Participant `selectedSystemPromptId` changed | `compileIdentityStackForParticipant` |
-| Participant `selectedSubpromptIds` changed (order-insensitive) | `compileIdentityStackForParticipant` |
-| A subprompt file edited or deleted | `fanOutSubpromptChange` (`lib/subprompts/chat-fanout.ts`) → `compileIdentityStackForParticipant` for every live LLM seat of that character carrying it; a delete strips the id from the seat first |
-| Chat `scenarioText` changed | `compileAllIdentityStacks` |
-| Chat merge brings a participant across | `compileIdentityStackForParticipant` |
-
-**Edits to the character record itself do not invalidate anything** (the subprompt fan-out above is the one deliberate exception — a subprompt is per-chat input the user toggled, and the seat record would otherwise point at text that no longer exists). Renaming a character or rewriting their personality does not fan out across their chats; that fan-out is an unbuilt design pass. Correctness is preserved by the **read-through fallback**: when the cached entry is missing or empty, `buildSystemPrompt` rebuilds from current data for that turn and does not persist it. So a stale entry is a stale *prompt*, not a broken one — worth knowing when a character edit appears not to take effect in an existing chat.
-
-Compiler failures never propagate: a cache write that fails logs and returns, and the fallback covers it.
+**The stored copy.** `lib/services/system-prompt-compiler/compiler.ts` still keeps `chats.compiledIdentityStacks` (see [DDL.md](DDL.md)), a stamped envelope `{ version, stacks: { participantId → stack } }`, and its writers still run when a chat opens, a seat or its choices change, the scene changes, a subprompt is edited or the operator's seat changes face. No turn reads it: it is there for a version from before this change, after a downgrade, and its `version` (`IDENTITY_STACK_BUILDER_VERSION`) is what such a version checks. A grep-test in `seat-identity-stack.test.ts` fails on a new reader.
 
 ## 7. Provider prompt caching
 
@@ -255,7 +245,7 @@ It deliberately omits `personality` and `manifesto`, the private vantage points,
 
 ## 14. Traps
 
-- **Character edits do not invalidate compiled stacks** (§6). Expect one stale turn's worth of confusion when debugging.
+- **Never read a stored identity stack** (§6). It may hold a character as they were; a grep-test holds it.
 - **Nothing turn-variable belongs in system blocks 1–2** (§1, §5).
 - **The inform block is a trailing context section, and it is empty-is-absent** (§2). It is never inside the system prefix; it is the operator's words verbatim under one fixed vouching header (`INFORM_BLOCK_HEADER`), and when there is nothing pending the builder appends *nothing* rather than an empty string — that conditional is what keeps a turn without informs byte-identical and the cache-determinism golden intact. It is also the only reader of `chat_informs` on the prompt path (`buildInformBlock`), and it never writes: consumption happens in the finalizer, against a persisted assistant message. A **standing** inform (`permanent`) is never retired by consumption — the finalizer only stamps its first delivery — so it rides every turn (swipes included) until withdrawn; standing passages lead the block so its front stays stable turn to turn.
 - **The `inform` record never reaches a model.** It is a Host transcript row documenting a delivery, and it wears `role: 'ASSISTANT'`, so a role filter alone lets it through. Three places strip it: `buildMessageContext` (every character, transparent or opaque, single- or multi-character, swipes included), `extractVisibleConversation` (every cheap-LLM task — titles, summaries, story backgrounds, and the async pre-compression whose output comes back as system block 3), and the Courier transport, which builds its own transcript from raw events. A new transcript-from-raw-events path must strip it too.
@@ -270,9 +260,10 @@ It deliberately omits `personality` and `manifesto`, the private vantage points,
 |---|---|
 | `lib/chat/context/system-prompt-builder.ts` | `buildIdentityStack`, `buildSystemPrompt`, `buildIdentityReinforcement`, `buildPublicIdentityCard`, `renderTabooSection` |
 | `lib/chat/context/standing-instructions.ts` | Resolve + render project/group `instructions` for the standing-instructions section |
-| `lib/services/system-prompt-compiler/compiler.ts` | Compile / cache / invalidate `chats.compiledIdentityStacks` |
+| `lib/chat/context/seat-identity-stack.ts` | `seatIdentityStack` — a seat's identity stack from what is stored now |
+| `lib/services/system-prompt-compiler/compiler.ts` | Keeps `chats.compiledIdentityStacks`, which no turn reads |
 | `lib/chat/context-manager.ts` | `buildContext` — the turn's phases in order (module header has the map); `calculateContextBudget`; the option and result types |
-| `lib/chat/context/turn-system-prompt.ts` | System block 1: compiled stack, fallback subprompts, Taboo, standing instructions, truncation |
+| `lib/chat/context/turn-system-prompt.ts` | System block 1: the seat's identity stack, Taboo, standing instructions, truncation |
 | `lib/chat/context/turn-compression.ts` | Budget-driven history compression (system block 3, the verbatim window) and memory compression |
 | `lib/chat/context/turn-scene-state.ts` | The `## Current State` section and its per-recipient emission cache |
 | `lib/chat/context/turn-recall.ts` | Recall assembly, knowledge retrieval, the recent-window query |

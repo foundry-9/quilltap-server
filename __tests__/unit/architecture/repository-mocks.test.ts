@@ -73,7 +73,6 @@ const UNTRACED_ALLOWED: Readonly<Record<string, readonly [count: number, why: st
   '__tests__/unit/lib/memory/extraction/episode-fold-pass.test.ts: mockRepos': [1, NO_CONTAINER],
   '__tests__/unit/lib/pascal/llm-consult.test.ts: mockRepos': [1, NO_CONTAINER],
   '__tests__/unit/lib/tools/handlers/web-search-configured.test.ts: getRepositories': [1, NO_CONTAINER],
-  'lib/services/announcer/__tests__/in-scene-voiced.test.ts: mockRepos': [1, NO_CONTAINER],
 }
 
 // `jest.setup.ts` mocks the factory, so the container is made from the real classes.

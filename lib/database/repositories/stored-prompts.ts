@@ -2,12 +2,13 @@
  * What of a chat's stored identity stacks (`chats.compiledIdentityStacks`)
  * still holds once the chat changes.
  *
- * A turn sends a stored stack as it stands and builds its own only when there
- * is none. So whatever a stack was built from takes it along in the same write:
+ * No turn reads them: each builds its own stack (`seatIdentityStack`). A version
+ * before that change sends a stored stack as it stands, so after a downgrade
+ * what is stored must still hold. Whatever a stack was built from takes it along
+ * in the same write:
  * `ChatsRepository.update` asks {@link stacksAfter} of every patch to the seats
  * or the scene, and a ledger row of a seat the operator plays drops them all
- * (`appendDisguiseRow`). Compiling anew comes afterwards and may fail: a turn
- * that finds no stack builds its own.
+ * (`appendDisguiseRow`). Compiling anew comes afterwards and may fail.
  *
  * A compile takes a while, and the chat may change under it. So each such
  * change counts ({@link promptsChanged}), inside the transaction that makes it,

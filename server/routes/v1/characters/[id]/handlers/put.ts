@@ -145,8 +145,9 @@ async function handleUpdateCharacter(
     }
   }
 
-  // The Humanoid flag is baked into every chat's cached identity stack for
-  // this character, which a character edit does not otherwise invalidate.
+  // The Humanoid flag is baked into every chat's stored identity stack for
+  // this character, which a character edit does not otherwise invalidate (no
+  // turn reads it: each builds its own).
   // Read the vault's current value so a flip can be fanned out below.
   const incomingHumanoid = physicalDescription ? physicalDescription.humanoid : undefined;
   let previousHumanoid: boolean | undefined;

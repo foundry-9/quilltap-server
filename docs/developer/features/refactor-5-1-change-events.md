@@ -86,10 +86,10 @@ Also left out:
 |---|---|---|---|---|---|
 | L096 | medium | A character's or project's own file edited as a document does not refresh its open page | `lib/mount-index/realtime.ts` `publishMountChange`; `lib/mount-index/db-store-events.ts` | traced | S6.P14 |
 | L097 | medium | The stored history compression keeps the old words after a line is edited, regenerated, re-attributed or deleted | `lib/services/chat-message/compression-cache.service.ts` `isCacheValid` | traced | S6.P4 |
-| L098 | medium | Editing a character's personality, prompt or other identity field does not reach chats already under way | `server/routes/v1/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `lib/services/system-prompt-compiler/compiler.ts` `getCompiledIdentityStack` | traced | S6.P5 |
+| L098 | medium | Editing a character's personality, prompt or other identity field does not reach chats already under way | `server/routes/v1/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `lib/services/system-prompt-compiler/compiler.ts` `getCompiledIdentityStack` | traced | S6.P5 (#1679) |
 | L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 (#1662) |
 | L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
-| L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | traced | S6.P5 |
+| L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | struck: its test passed before the change (a seat the operator plays already dropped every stored stack) | S6.P5 |
 | L102 (#1646) | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
 | L103 | medium | A replace restore can leave another open window with an empty character list | `lib/backup/restore/restore.ts` `restore` | traced | S6.P7 (#1674) |
 | L104 | low | A retitled chat keeps its old title in the characters' vault summaries, which recall quotes, until a restart or the next summary | `lib/startup/sync-conversation-summary-titles.ts` `syncConversationSummaryTitles` | traced | S6.P21 |
@@ -897,3 +897,31 @@ Left:
 - A stored theme that cannot be worn is asked for again at each `settings` hint.
 - The Help composer is off for the moment in which the conversation is read again; its text is kept.
 - Left: #1677.
+
+### S6.P5 — 2027-01-01
+
+L098 was reproduced and is fixed. **L101 is struck:** on the base commit, adding a character the operator plays already dropped every stored stack of the chat in the same write, and the next prompt named the character. A test holds it. A chat whose stored stacks went stale before that was changed still sent the old `{{user}}`; that was reproduced with a stored stack, and it ends with this phase.
+
+Landed as planned: `seatIdentityStack` in `lib/chat/context/seat-identity-stack.ts`, called by `buildTurnSystemPrompt` and `in-scene-voiced.ts`. The writers and the column stay until S6.P23. `getCompiledIdentityStack` has no reader left, and a fence in `seat-identity-stack.test.ts` fails on a new one.
+
+Departures:
+
+- **What follows the stack in system block 1 no longer names the voice chosen for the turn.** The stack was already the same for every voice, but the roleplay template, the story section, the standing instructions and the tool instructions were filled with whoever the operator was speaking as. So a switch of voice changed the prompt of every roleplay character, and the test of this phase failed on it. They now name the operator as with no voice chosen (`operatorOfThePrompt`). In a chat where a second voice is chosen at the time of the upgrade, these blocks change once; in every other chat the bytes stay.
+- **The prompt picked in the restatement dialog is honored.** It was ignored whenever the seat had a stored stack. The rehearsal now builds the seat's stack under the picked prompt. The `subprompts` parameter of `generateInSceneVoicedLine` is gone, since the door resolves them.
+- **An operator's character whose vault cannot be read keeps its name in the stack**, without its description, as `resolveUserIdentity` has it. A stored stack used to cover that case.
+- **The note on a character's write to its own file says "live from your next turn" in the job child too.** It said that running conversations might keep the earlier version, which is no longer so.
+- **The compiler keeps its own `buildStackFor`** and does not call the new function. The test that compares the two prompts would otherwise compare a function with itself.
+
+What it does to an ordinary request: a turn reads the operator's character in a one-to-one chat, the disguise ledger once more, the seats of a room that are not present, and the subprompts of a seat that has some ticked. An edit misses the provider's prompt cache once in each running chat.
+
+A Courier turn in delta mode is the exception, as it was before: its short bundle carries no system prompt, so the outside app keeps the old text until the person clicks **Use full context**. The Courier help page says so, and every help paragraph that promises an edit from the next reply links to it (`__tests__/unit/help/character-edits-reach-chats.test.ts`). The same test holds that no help page says a room keeps an earlier version.
+
+Checked by a person still: on the scratch instance, edit the personality of a character in a running chat, send a line, and read the newest request in the LLM log. Its first system message has the new text.
+
+Left:
+
+- A chat where the operator plays nobody has "User" for `{{user}}` in the identity stack, and the name on the profile in the blocks after it. That is as it was for a chat with a stored stack. A chat without one (its caches collapsed while it was idle, a stack of another builder version, or a compile that failed) had the answer of `resolveUserIdentity` in both: the name and description of the operator's character when the instance has exactly one, and otherwise the name on the profile. It now has "User" in the stack.
+- Subprompts that cannot be read are left out of that turn's prompt, with a warning. A stored stack covered such a failure.
+- The `prompt` section of `self_inventory` builds its own copy of the prompt. It leaves out the subprompts and names the operator's first seat even when that seat is away.
+- The Rebuild System Prompt button and its comment stay until S6.P23.
+- Left: #1680.

@@ -88,6 +88,7 @@ const nextPrompt = async (chatId: string, characterId: string) => {
   const chat = await chatOf(chatId);
   return (await buildTurnSystemPrompt({
     provider: 'OPENAI',
+    userId: SINGLE_USER_ID,
     character: (await repos().characters.findById(characterId))!,
     userCharacter: await loadUserBinding(chat),
     chat,

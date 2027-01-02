@@ -7,10 +7,11 @@
  * aliases, pronouns, physical descriptions, example dialogues — with the chat-level
  * `{{user}}`, `{{scenario}}`, and `{{persona}}` template variables resolved.
  *
- * The per-turn `buildSystemPrompt` consumes the cached stack and wraps it
- * with the chat-level roleplay template, tool instructions, and tool
- * reinforcement. The cache lets the LLM provider see a stable
- * cache-friendly prefix across turns, and lets us skip the rebuild work.
+ * **No turn reads what is stored here.** A turn builds its stack from the same
+ * inputs each time (`seatIdentityStack`, lib/chat/context/seat-identity-stack.ts),
+ * so an edit of a character is in its next prompt whatever this holds. The
+ * stored copy is kept up for a version that still reads it, after a downgrade;
+ * the rest of this header is about that copy.
  *
  * Invalidation is the write's own: a change of the seats, of who plays one, of
  * a seat's chosen prompts or of the scene drops the stacks built from it in the
@@ -26,19 +27,15 @@
  *
  * Edits to the underlying character record (name, manifesto, personality,
  * aliases, pronouns, physical descriptions, example dialogues, systemPrompts) are NOT
- * auto-invalidated — that fan-out across chats is its own design pass.
- * Read-through fallback in `buildSystemPrompt` ensures correctness when there
- * is no stack for the seat, or one of another builder version: the stack is
- * rebuilt from current data and used for that turn (without persisting).
+ * auto-invalidated here.
  *
  * Edits to the BUILDER (the wording `buildIdentityStack` emits) ARE
  * invalidated, via `IDENTITY_STACK_BUILDER_VERSION`: every write is stamped
  * with the version, reads require strict equality, and a mismatch reads as
- * "nothing cached" so the read-through path rebuilds with current wording.
+ * "nothing cached".
  *
- * A stored stack is used as it stands, however old. So one that could not be
- * compiled anew (a read failed) is dropped, never left: the next turn then
- * builds its own. Both compile functions do so themselves and then throw, so a
+ * One that could not be compiled anew (a read failed) is dropped, never left.
+ * Both compile functions do so themselves and then throw, so a
  * caller that goes on has nothing to clean up. A cache write that fails throws
  * too: what is stored then is what the change left.
  */
@@ -62,10 +59,9 @@ import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types'
  * The legacy shape (rows written before the version stamp) is a bare
  * `Record<participantId, stack>` with no `version` key — participant ids are
  * UUIDs, so `version` can never collide with a real entry. Legacy rows are
- * detected by the absent/non-numeric `version` and read as stale; the
- * read-through fallback in `buildSystemPrompt` then rebuilds with current
- * wording. The Zod schema for the column stays a permissive `JsonSchema`
- * precisely so the legacy shape remains readable.
+ * detected by the absent/non-numeric `version` and read as stale. The Zod
+ * schema for the column stays a permissive `JsonSchema` precisely so the
+ * legacy shape remains readable.
  */
 interface CompiledIdentityStacks {
   /** `IDENTITY_STACK_BUILDER_VERSION` at write time. */
@@ -94,7 +90,8 @@ function readCurrentStacks(chat: ChatMetadataBase): Record<string, string> | nul
 
 /**
  * Read the cached stack for a participant from a chat. Returns null when
- * absent or version-stale (caller should fall back to fresh build).
+ * absent or version-stale. Not for a turn: that builds its own
+ * (`seatIdentityStack`; a grep-test holds it).
  */
 export function getCompiledIdentityStack(
   chat: ChatMetadataBase,

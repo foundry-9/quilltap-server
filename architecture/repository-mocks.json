@@ -648,7 +648,6 @@
     "lib/research/__tests__/pictures.test.ts": { "byHand": 1 },
     "lib/scenario-builder/__tests__/mount-pool.test.ts": { "cast": 1 },
     "lib/scenarios/__tests__/location.test.ts": { "byHand": 1, "cast": 1 },
-    "lib/services/announcer/__tests__/in-scene-voiced.test.ts": { "byHand": 1, "cast": 2 },
     "lib/services/aurora-notifications/__tests__/assemble-core-packet.test.ts": { "cast": 5 },
     "lib/services/brahma-console/__tests__/orchestrator.service.test.ts": { "cast": 1 },
     "lib/services/carina/__tests__/carina.service.test.ts": { "cast": 31 },

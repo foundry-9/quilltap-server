@@ -612,7 +612,7 @@ How `buildContext()` (`lib/chat/context-manager.ts`) assembles one turn's messag
 flowchart TD
     START["buildContext()"] --> TX["createTurnTranscript()<br/>one pre-turn read of the chat's events,<br/>shared by the gates, cadences and ledger"]
     TX --> TIME["resolveAnnouncedTime()<br/>timestamp gate, one clock value"]
-    TIME --> SYS["1. buildTurnSystemPrompt()<br/>compiled stack, subprompts, Taboo,<br/>standing instructions<br/><i>turn-system-prompt.ts</i>"]
+    TIME --> SYS["1. buildTurnSystemPrompt()<br/>identity stack, Taboo,<br/>standing instructions<br/><i>turn-system-prompt.ts</i>"]
     SYS --> COMP["2. compressTurnHistory()<br/>budget gate → cached or sync summary<br/>→ system block 3 + windowStart<br/><i>turn-compression.ts</i>"]
     COMP --> SCENE["3. buildTurnSceneState()<br/>stored scene + live wardrobe<br/>+ per-recipient cache<br/><i>turn-scene-state.ts</i>"]
     SCENE --> RECALL["4. assembleTurnRecall() ∥ retrieveTurnKnowledge()<br/>→ compressTurnMemories()<br/><i>turn-recall.ts</i>"]

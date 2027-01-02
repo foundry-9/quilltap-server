@@ -79,7 +79,7 @@ If you let the character choose their own opening outfit, the active subprompts 
 
 Open the [Chat Sidebar](chat-participants.md) and find the character's card in the **Participants** drawer. The **Subprompts** dropdown there works the same way, including **New subprompt…**.
 
-A change takes effect right away. Quilltap rebuilds the character's prompt, and the next time the character speaks they follow the new set. A toast message confirms the change.
+A change takes effect right away. Quilltap rebuilds the character's prompt, and the next time the character speaks they follow the new set. For a character who answers through [The Courier](the-courier.md), click **Use full context** on that turn to send it. A toast message confirms the change.
 
 Editing or deleting a subprompt on the character's page also reaches every chat that uses it. A deleted subprompt is simply dropped from those chats. You do not need to do anything else.
 

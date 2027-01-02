@@ -6,7 +6,7 @@
  * instruction itself as the body, written in the second person like every
  * other prompt the character receives. A chat picks which of them are in play
  * per participant (`selectedSubpromptIds` on the participant record), and the
- * chosen ones ride into the compiled identity stack directly after the
+ * chosen ones ride into the identity stack directly after the
  * character's system prompt — and into the green-room dressing call when the
  * character chooses their own opening outfit.
  *

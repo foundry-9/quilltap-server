@@ -262,7 +262,7 @@ describe('managedFieldNoteFor', () => {
     expect(await managedFieldNoteFor(at(MY_VAULT, 'manifesto.md'), operator, 'write')).toBe('');
   });
 
-  it('rebuilds her identity stacks after a write to her own core file or prompt, so "live from your next turn" is true', async () => {
+  it('says that her own core file or prompt is live from her next turn, and rebuilds her stored identity stacks', async () => {
     const recompile = recompileCharacterSeats as jest.MockedFunction<typeof recompileCharacterSeats>;
 
     const note = await managedFieldNoteFor(at(MY_VAULT, 'personality.md'), me, 'write');
@@ -282,13 +282,12 @@ describe('managedFieldNoteFor', () => {
     expect(scenarioNote).not.toContain('live from your next turn');
   });
 
-  it('does not promise "live from your next turn" in the job child, where it cannot rebuild', async () => {
+  it('says the same in the job child, where nothing is rebuilt: a turn builds its own stack', async () => {
     const recompile = recompileCharacterSeats as jest.MockedFunction<typeof recompileCharacterSeats>;
     process.env.QUILLTAP_JOB_CHILD = '1';
     try {
       const note = await managedFieldNoteFor(at(MY_VAULT, 'personality.md'), me, 'write');
-      expect(note).not.toContain('live from your next turn');
-      expect(note).toContain('earlier version');
+      expect(note).toContain('live from your next turn');
       expect(recompile).not.toHaveBeenCalled();
     } finally {
       delete process.env.QUILLTAP_JOB_CHILD;
