@@ -512,6 +512,8 @@ export class LoadedCharacterPage {
     // Images that were to go and did not are no plain success.
     this.toasts[result.keptImages ? 'warning' : 'success'](deletionSummary(result, name));
     this.invalidateLists();
+    // It has left its groups, whose cards count their members.
+    void this.queryClient.invalidateQueries({ queryKey: queryKeys.groups.all });
     // The page goes first: while it is up it would only read the character again.
     this.back.emit();
     this.queryClient.removeQueries({ queryKey: queryKeys.characters.detail(id) });

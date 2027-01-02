@@ -240,6 +240,7 @@ describe('qt-aurora-view', () => {
     const bed = await show({
       routes: {
         [LIST]: () => ({ characters }),
+        'GET /api/v1/groups': () => ({ groups: [group('g1', 'The Regatta Set', characters.length)] }),
         'GET /api/v1/characters/c1?action=cascade-preview': {
           exclusiveChats: [{ id: 'x', title: 'Tea', messageCount: 1, lastMessageAt: null }],
           totalExclusiveImageCount: 0,
@@ -255,6 +256,8 @@ describe('qt-aurora-view', () => {
     await bed.until(() => expect(shelf()).toEqual(['Bertram']));
     await bed.until(() => expect(dialog()).toBeNull());
     expect(bed.toasts()).toEqual(['Character deleted. 1 chat deleted. 2 memories deleted']);
+    // The group's card counts its members again.
+    await bed.until(() => expect(text(bed.element)).toContain('The Regatta Set 1 member'));
   });
 
   it('says which images were kept when a delete could not take them, and why a delete was refused', async () => {

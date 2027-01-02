@@ -887,7 +887,7 @@ S13.P2's `json_valid` leaves a digest with a damaged list out of the cascade, wh
 Left for later rows:
 
 - `DELETE /api/v1/memories/[id]` finds the memory with the validated `findById`, so a memory whose row does not validate answers 404 and cannot be deleted one at a time. No row has this yet.
-- Retirements that choose their rows by message or by character still use validated reads and leave a damaged row behind: `findBySourceMessageId` (S7.P1's `findBySourceMessageIds` should read raw), the character's delete (S11.P4) and the archive (S11.P7).
+- Retirements that choose their rows by message or by character still use validated reads and leave a damaged row behind: `findBySourceMessageId` (S7.P1's `findBySourceMessageIds` should read raw), the character's delete (S11.P4, and S11.P19, whose `planRetirement` must keep taking damaged rows) and the archive (S14.P14, whose `verifyArchiveBundle` refuses a bundle with an omitted memory).
 - A digest whose list does not parse hydrates with an empty list, so consolidation can add a member to it, and `mutateIdList` then replaces the damaged text with that one member. Its older members are no longer listed. No row has this yet.
 
 ### S1.P30 — 2026-12-28

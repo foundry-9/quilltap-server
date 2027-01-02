@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 227 of 552 rows have landed; the last is S2.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 228 of 552 rows have landed; the last is S11.P4 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -288,7 +288,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S17.P6 | Lists of compliant files become searches | S17.P5, S5.P6 |  |  |  | |
 | S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
 | S11.P3 | A project or group is deleted whole |  | B |  | L202 (#1654), L209 (#1655), L216 (#1656), L217 (#1657) | 2027-01-01 |
-| S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206, L213 | |
+| S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206 (#1672), L213 (#1673) | 2027-01-01 |
 | S11.P7 | An archived character keeps its bundle |  | B |  | L204 (#1666) | 2027-01-01 |
 | S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 | |
 | S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
@@ -1153,3 +1153,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S4.P6 landed with no rework. A chat judged dangerous whose move to Unmoderated failed, or whose server stopped between the commit and the move, is moved by the next scheduled danger scan from the stored verdict (`awaitsClassifierSwitch`), with no classifier call and no job. `applyConciergeFlip` now clears the verdict and the refusal ledger before it writes Moderated, so the scan cannot undo a return to Moderated after a partial failure. Open, and for the owner: a check still running when a chat is returned to Moderated stores its verdict afterwards and moves the chat (older than the row; #1665 item 1).
 - 2027-01-01 — S11.P7 landed with no rework. In `archiveCharacter` the commit has its own `try`; after a throw it asks `characters.findArchiveHolder` who holds the new bundle (the door the rules name, which throws when it cannot tell) in place of the strict raw read the entry names. Held: the archive goes on. Not held: the bundle is discarded. Unreadable: the bundle is kept and the error is reported. The mirrored fault in the wake (`rehydrateCharacter`) was reproduced and left; it is item 1 of #1670 and wants a row.
 - 2027-01-01 — S2.P3 landed with no rework. An update of a General, project or group scenario is laid over the file as it is when it is written, through `editDatabaseDocument`, and changes only the fields it names; Set as default, Archive and Restore send only their flag; a new scenario is create-only. The spec's unverified item (two scenarios created at once under one name) was shown by a failing test and filed as #1669. `setDefault` is gone from the store location. A conflict from the door answers 409 with a plain sentence. The scenario editor still sends every field; that and the rest of what it left are in #1671.
+- 2027-01-01 — S11.P4 landed after one rework round. After the row goes, a deleted character leaves its groups, every project roster (`removeFromRosters`) and other characters' partner fields (`characters.removePartnerFromAll`); each step stands alone and a failure is logged. Memory ids are read raw and throwing before the chats go and again after; a failed read, retirement or exclusive-chat delete stops the delete and the character stays. Its reader found that the new stop made Reset Built-in Characters lose a built-in and its id when the second one's memories could not be deleted; the rework lets the reset go on under `keepReferences`. Not flagged W, but two Angular views now read the groups again after a delete. What it left is #1676.

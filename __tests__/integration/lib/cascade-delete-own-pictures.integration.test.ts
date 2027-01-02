@@ -808,21 +808,30 @@ describe('a project whose settings cannot be read', () => {
   });
 });
 
-describe('a chat whose delete fails', () => {
-  it.each(['throws', 'answers false'])('keeps its pictures when the delete %s, and the other chat\'s go', async (how) => {
+describe('a chat that is not deleted', () => {
+  /** Two exclusive chats; `delete` of the first does what `how` says. */
+  async function twoChats(how: () => Promise<boolean>) {
     const other = await makeChat([hesper]);
     const [kept, backdrop, gone] = [await uploadInComposer(chat), await uploadInComposer(chat), await uploadInComposer(other)];
     await say(chat, [kept], false);
     await repos().chats.update(chat, { storyBackgroundImageId: backdrop } as never);
     await say(other, [gone], false);
     const drop = repos().chats.delete.bind(repos().chats);
-    jest.spyOn(repos().chats, 'delete').mockImplementation(async (...args: Parameters<typeof drop>) => {
-      if (args[0] !== chat) return drop(...args);
-      if (how === 'throws') throw new Error('database or disk is full');
-      return false;
-    });
+    jest.spyOn(repos().chats, 'delete').mockImplementation(async (...args: Parameters<typeof drop>) => (args[0] === chat ? how() : drop(...args)));
+    return { kept, backdrop, gone };
+  }
+
+  it('because it is no longer found keeps its pictures, and the other chat\'s go', async () => {
+    const { kept, backdrop, gone } = await twoChats(async () => false);
     expect(await deleteWith()).toMatchObject({ success: true, deletedChats: 1, deletedImages: 1 });
     expect([await isThere(kept), await isThere(backdrop), await isThere(gone)]).toEqual([true, true, false]);
+  });
+
+  it('because its delete throws keeps the character, and every picture (S11.P4)', async () => {
+    const { kept, backdrop, gone } = await twoChats(async () => { throw new Error('database or disk is full'); });
+    await expect(deleteWith()).rejects.toThrow('database or disk is full');
+    expect(await repos().characters.findForDelete(hesper)).not.toBeNull();
+    expect([await isThere(kept), await isThere(backdrop), await isThere(gone)]).toEqual([true, true, true]);
   });
 
   it('a character whose own delete fails keeps every picture', async () => {

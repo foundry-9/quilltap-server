@@ -189,4 +189,16 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
     logger.debug('Deleted the memberships of a group', { groupId, removed });
     return removed;
   }
+
+  /**
+   * Delete every membership of a character, which has just been deleted itself.
+   *
+   * @returns how many memberships went
+   * @throws when they cannot be deleted
+   */
+  async deleteByCharacterId(characterId: string): Promise<number> {
+    const removed = await this.deleteMany({ characterId } as TypedQueryFilter<GroupCharacterMember>);
+    logger.debug('Deleted the memberships of a character', { characterId, removed });
+    return removed;
+  }
 }

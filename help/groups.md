@@ -70,7 +70,7 @@ Membership gives access to the Group's stores. It does not decide who may be inv
 
 A member's Groups appear as badges at the top of the character's page and on the card that opens when you rest the pointer on their portrait on the [homepage](homepage.md). Rest the pointer on a badge to read the Group's description. Click it to open the Group.
 
-Removing a member takes effect on their next turn.
+Removing a member takes effect on their next turn. When you delete a character, they leave all their Groups. See [Managing Characters](character-management.md).
 
 ### The Scriptorium (linked stores)
 

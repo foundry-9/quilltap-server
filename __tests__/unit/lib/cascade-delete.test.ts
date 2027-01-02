@@ -55,7 +55,6 @@ jest.mock('@/lib/instance-settings', () => ({
 }))
 
 import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
-import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { chatRows } from '@/__tests__/helpers/chat-rows'
 import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
@@ -63,8 +62,6 @@ import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtur
 // Mock dependencies - these are already set up in jest.setup.ts
 // We just need to get the mocked versions for setting return values
 jest.mock('@/lib/repositories/factory')
-
-const mockGetRepositories = jest.mocked(getRepositories)
 
 // The cascade-delete module needs to be loaded *after* the retire mock is
 // registered so the import inside it picks up the mocked chokepoint. Loading via isolateModules + require keeps it tidy.
@@ -160,30 +157,18 @@ describe('Cascade Delete Utilities', () => {
 
   describe('findExclusiveChatsForCharacter', () => {
     it('should return empty array when character has no chats', async () => {
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      const repos = useFakeRepositories({ chats: { findByCharacterId: async () => [] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
       expect(result).toEqual([])
-      expect(chatsRepo.findByCharacterId).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.chats.findByCharacterId).toHaveBeenCalledWith('char-1')
     })
 
     it('should return exclusive chat with single character participant', async () => {
       const mockChat = createMockChat('chat-1', 'char-1', 10)
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      useFakeRepositories({ chats: { findByCharacterId: async () => [mockChat] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
@@ -230,13 +215,7 @@ describe('Cascade Delete Utilities', () => {
         updatedAt: new Date().toISOString(),
       })
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      useFakeRepositories({ chats: { findByCharacterId: async () => [mockChat] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
@@ -280,13 +259,7 @@ describe('Cascade Delete Utilities', () => {
         updatedAt: new Date().toISOString(),
       })
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      useFakeRepositories({ chats: { findByCharacterId: async () => [mockChat] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
@@ -297,13 +270,7 @@ describe('Cascade Delete Utilities', () => {
     it('should handle chats with zero message count', async () => {
       const mockChat = createMockChat('chat-1', 'char-1', 0)
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([mockChat]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      useFakeRepositories({ chats: { findByCharacterId: async () => [mockChat] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
@@ -315,13 +282,7 @@ describe('Cascade Delete Utilities', () => {
       const mockChat1 = createMockChat('chat-1', 'char-1', 5)
       const mockChat2 = createMockChat('chat-2', 'char-1', 10)
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([mockChat1, mockChat2]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
+      useFakeRepositories({ chats: { findByCharacterId: async () => [mockChat1, mockChat2] } })
 
       const result = await findExclusiveChatsForCharacter('char-1')
 
@@ -351,7 +312,7 @@ describe('Cascade Delete Utilities', () => {
           findByCharacterId: async () => [createMockChat('chat-1')],
           delete: async () => { order.push('chat'); return true },
         },
-        memories: { countByCharacterId: async () => 0 },
+        memories: { countByCharacterIds: async () => new Map(), findStoredIdsByCharacterId: async () => [] },
       })
       mockFindPictures.mockImplementation(async ({ chatIds }) => [picture('portrait'), ...(chatIds.length > 0 ? [picture('upload')] : [])])
       mockStillOnlyIn.mockImplementation(async (pictures) => ({ still: [...pictures], gone: 0 }))
@@ -434,7 +395,7 @@ describe('Cascade Delete Utilities', () => {
             return true
           },
         },
-        memories: { countByCharacterId: async () => 0 },
+        memories: { countByCharacterIds: async () => new Map(), findStoredIdsByCharacterId: async () => [] },
         users: { findImages: async () => [] },
         projects: { findNamesAndStores: async () => [] },
         docMountPoints: { findAllOrThrow: async () => [{ id: LANTERN, mountType: 'database' }, { id: 'mp-vault', mountType: 'database' }] as never },
@@ -558,275 +519,127 @@ describe('Cascade Delete Utilities', () => {
     })
   })
 
+  /** A character with no chats and no pictures, and nothing that names it. */
+  function bareCharacter(memoryIds: string[] = []) {
+    return useFakeRepositories({
+      characters: {
+        findForDelete: async () => rowForDelete(createMockCharacter('char-1')),
+        delete: async () => true,
+        removePartnerFromAll: async () => 0,
+      },
+      chats: { findByCharacterId: async () => [] },
+      memories: {
+        countByCharacterIds: async (ids) => new Map(memoryIds.length > 0 ? ids.map((id) => [id, memoryIds.length]) : []),
+        findStoredIdsByCharacterId: async () => memoryIds,
+      },
+      characterPluginData: { deleteByCharacterId: async () => 0 },
+      wardrobeWear: { foldWearerIntoUnattributed: async () => undefined as never },
+      avatarTimeline: { deleteByCharacter: async () => undefined },
+      wardrobeHistory: { deleteByCharacter: async () => undefined },
+      disguiseTimeline: { deleteByCharacter: async () => undefined },
+      groupCharacterMembers: { deleteByCharacterId: async () => 0 },
+      projects: { findNamesAndStores: async () => [] },
+      docMountDocuments: { findManyByMountPointsAndPath: async () => [] },
+    })
+  }
+  const alone = { deleteExclusiveChats: false, deleteExclusiveImages: false }
+
   describe('getCascadeDeletePreview', () => {
     it('should return null when character not found', async () => {
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(null),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-      } as any)
-
-      const result = await getCascadeDeletePreview('nonexistent-char')
-
-      expect(result).toBeNull()
+      bareCharacter().mocks.characters.findForDelete.mockResolvedValue(null)
+      expect(await getCascadeDeletePreview('nonexistent-char')).toBeNull()
     })
 
     it('should return preview with empty collections for isolated character', async () => {
-      const character = createMockCharacter('char-1')
-
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-        getMessages: jest.fn().mockResolvedValue([]),
-      }
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-      }
-
-      const memoriesRepo = {
-        countByCharacterId: jest.fn().mockResolvedValue(0),
-      }
-
-      const docMountFileLinksRepo = {
-        findByIdsWithContent: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-        chats: chatsRepo as any,
-        memories: memoriesRepo as any,
-        docMountFileLinks: docMountFileLinksRepo as any,
-      } as any)
-
-      const result = await getCascadeDeletePreview('char-1')
-
-      expect(result).not.toBeNull()
-      expect(result?.characterId).toBe('char-1')
-      expect(result?.characterName).toBe('Test Character')
-      expect(result?.exclusiveChats).toEqual([])
-      expect(result?.memoryCount).toBe(0)
+      bareCharacter()
+      expect(await getCascadeDeletePreview('char-1')).toMatchObject({
+        characterId: 'char-1', characterName: 'Test Character', exclusiveChats: [], memoryCount: 0,
+      })
     })
 
     it('should include memory count in preview', async () => {
-      const character = createMockCharacter('char-1')
+      bareCharacter(Array.from({ length: 25 }, (_, n) => `mem-${n}`))
+      expect((await getCascadeDeletePreview('char-1'))?.memoryCount).toBe(25)
+    })
 
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-        getMessages: jest.fn().mockResolvedValue([]),
-      }
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-      }
-
-      const memoriesRepo = {
-        countByCharacterId: jest.fn().mockResolvedValue(25),
-      }
-
-      const docMountFileLinksRepo = {
-        findByIdsWithContent: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-        chats: chatsRepo as any,
-        memories: memoriesRepo as any,
-        docMountFileLinks: docMountFileLinksRepo as any,
-      } as any)
-
-      const result = await getCascadeDeletePreview('char-1')
-
-      expect(result?.memoryCount).toBe(25)
+    it('throws when the memories cannot be counted, and does not say that there are none', async () => {
+      bareCharacter(['mem-1']).failReads('memories', 'countByCharacterIds')
+      await expect(getCascadeDeletePreview('char-1')).rejects.toMatchObject({ code: 'READ_FAILED' })
     })
   })
 
   describe('executeCascadeDelete', () => {
     it('should return failure when character not found', async () => {
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(null),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-      } as any)
-
-      const result = await executeCascadeDelete('nonexistent-char', {
-        deleteExclusiveChats: true,
-        deleteExclusiveImages: true,
-      })
-
-      expect(result.success).toBe(false)
-      expect(result.deletedChats).toBe(0)
-      expect(result.deletedImages).toBe(0)
-      expect(result.deletedMemories).toBe(0)
+      bareCharacter().mocks.characters.findForDelete.mockResolvedValue(null)
+      expect(await executeCascadeDelete('nonexistent-char', { deleteExclusiveChats: true, deleteExclusiveImages: true }))
+        .toMatchObject({ success: false, deletedChats: 0, deletedImages: 0, deletedMemories: 0 })
     })
 
     it('should delete character and memories only when deleteExclusiveChats=false', async () => {
-      const character = createMockCharacter('char-1')
-      const memories = [
-        { id: 'mem-1', characterId: 'char-1', content: 'Memory 1' },
-        { id: 'mem-2', characterId: 'char-1', content: 'Memory 2' },
-      ]
-
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-        getMessages: jest.fn().mockResolvedValue([]),
-      }
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(true),
-      }
-
-      const memoriesRepo = {
-        countByCharacterId: jest.fn().mockResolvedValue(2),
-        findByCharacterId: jest.fn().mockResolvedValue(memories),
-      }
-
-      const docMountFileLinksRepo = {
-        findByIdsWithContent: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-        chats: chatsRepo as any,
-        memories: memoriesRepo as any,
-        docMountFileLinks: docMountFileLinksRepo as any,
-      } as any)
-
-      const result = await executeCascadeDelete('char-1', {
-        deleteExclusiveChats: false,
-        deleteExclusiveImages: false,
-      })
-
-      expect(result.success).toBe(true)
-      expect(result.deletedChats).toBe(0)
-      expect(result.deletedImages).toBe(0)
-      expect(result.deletedMemories).toBe(2)
+      const repos = bareCharacter(['mem-1', 'mem-2'])
+      expect(await executeCascadeDelete('char-1', alone))
+        .toMatchObject({ success: true, deletedChats: 0, deletedImages: 0, deletedMemories: 2 })
       expect(mockRetireMemories).toHaveBeenCalledWith(['mem-1', 'mem-2'], { reason: 'character-delete' })
       // The vectors lived on the retired rows: the character's cache is dropped.
       expect(mockMemoryIndex.reload).toHaveBeenCalledWith('char-1')
-      expect(charsRepo.delete).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.characters.delete).toHaveBeenCalledWith('char-1')
     })
 
-    it('should always delete character regardless of options', async () => {
-      const character = createMockCharacter('char-1')
-
-      const chatsRepo = {
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-        getMessages: jest.fn().mockResolvedValue([]),
-      }
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(true),
-      }
-
-      const memoriesRepo = {
-        countByCharacterId: jest.fn().mockResolvedValue(0),
-        findByCharacterId: jest.fn().mockResolvedValue([]),
-      }
-
-      const docMountFileLinksRepo = {
-        findByIdsWithContent: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-        chats: chatsRepo as any,
-        memories: memoriesRepo as any,
-        docMountFileLinks: docMountFileLinksRepo as any,
-      } as any)
-
-      await executeCascadeDelete('char-1', {
-        deleteExclusiveChats: false,
-        deleteExclusiveImages: false,
-      })
-
-      expect(charsRepo.delete).toHaveBeenCalledWith('char-1')
+    it('reads the memories before any chat goes, and nothing goes while they cannot be read', async () => {
+      const repos = bareCharacter(['mem-1'])
+      repos.mocks.chats.findByCharacterId.mockResolvedValue([createMockChat('chat-1')])
+      repos.failReads('memories', 'findStoredIdsByCharacterId')
+      await expect(executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: false }))
+        .rejects.toMatchObject({ code: 'READ_FAILED' })
+      expect(repos.mocks.chats.delete).not.toHaveBeenCalled()
+      expect(repos.mocks.characters.delete).not.toHaveBeenCalled()
     })
 
-    function minimalReposFor(character: ReturnType<typeof createMockCharacter>, wardrobeWear: unknown, order?: string[]) {
-      return {
-        characters: {
-          findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-          findPictureUsers: jest.fn().mockResolvedValue([]),
-          delete: jest.fn().mockImplementation(async () => {
-            order?.push('delete-character')
-            return true
-          }),
-        },
-        chats: {
-          findByCharacterId: jest.fn().mockResolvedValue([]),
-          getMessages: jest.fn().mockResolvedValue([]),
-        },
-        memories: {
-          countByCharacterId: jest.fn().mockResolvedValue(0),
-          findByCharacterId: jest.fn().mockResolvedValue([]),
-        },
-        docMountFileLinks: { findByIdsWithContent: jest.fn().mockResolvedValue([]) },
-        characterPluginData: { deleteByCharacterId: jest.fn().mockResolvedValue(0) },
-        wardrobeWear,
-        wardrobeHistory: {
-          deleteByCharacter: jest.fn().mockImplementation(async () => {
-            order?.push('drop-history')
-          }),
-        },
-      }
-    }
+    it('goes on without the memories when the caller puts the character back', async () => {
+      const repos = bareCharacter(['mem-1'])
+      repos.failReads('memories', 'findStoredIdsByCharacterId')
+      expect(await executeCascadeDelete('char-1', { ...alone, keepReferences: true }))
+        .toMatchObject({ success: true, deletedMemories: 0 })
+      expect(repos.mocks.characters.delete).toHaveBeenCalledWith('char-1')
+    })
 
-    it("folds the character's wear-ledger rows into unattributed before deleting the character", async () => {
+    it('cleans up what named the character once it has gone, unless the caller puts it back', async () => {
+      const repos = bareCharacter()
+      await executeCascadeDelete('char-1', { ...alone, keepReferences: true })
+      expect(repos.mocks.characters.delete).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.groupCharacterMembers.deleteByCharacterId).not.toHaveBeenCalled()
+      expect(repos.mocks.characters.removePartnerFromAll).not.toHaveBeenCalled()
+      expect(repos.mocks.projects.findNamesAndStores).not.toHaveBeenCalled()
+
+      // One that another delete took is that one's to clean up after.
+      repos.mocks.characters.delete.mockResolvedValueOnce(false)
+      await executeCascadeDelete('char-1', alone)
+      expect(repos.mocks.groupCharacterMembers.deleteByCharacterId).not.toHaveBeenCalled()
+
+      await executeCascadeDelete('char-1', alone)
+      expect(repos.mocks.groupCharacterMembers.deleteByCharacterId).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.characters.removePartnerFromAll).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.projects.findNamesAndStores).toHaveBeenCalledTimes(1)
+    })
+
+    it("folds the character's wear-ledger rows and drops its outfit history before deleting the character", async () => {
       const order: string[] = []
-      const wardrobeWear = {
-        foldWearerIntoUnattributed: jest.fn().mockImplementation(async () => {
-          order.push('fold')
-        }),
-      }
-      const repos = minimalReposFor(createMockCharacter('char-1'), wardrobeWear, order)
-      mockGetRepositories.mockReturnValue(repos as any)
+      const repos = bareCharacter()
+      repos.mocks.wardrobeWear.foldWearerIntoUnattributed.mockImplementation(async () => { order.push('fold'); return undefined as never })
+      repos.mocks.wardrobeHistory.deleteByCharacter.mockImplementation(async () => { order.push('drop-history') })
+      repos.mocks.characters.delete.mockImplementation(async () => { order.push('delete-character'); return true })
 
-      const result = await executeCascadeDelete('char-1', {
-        deleteExclusiveChats: false,
-        deleteExclusiveImages: false,
-      })
-
-      expect(result.success).toBe(true)
-      expect(wardrobeWear.foldWearerIntoUnattributed).toHaveBeenCalledWith('char-1')
+      expect((await executeCascadeDelete('char-1', alone)).success).toBe(true)
+      expect(repos.mocks.wardrobeWear.foldWearerIntoUnattributed).toHaveBeenCalledWith('char-1')
+      expect(repos.mocks.wardrobeHistory.deleteByCharacter).toHaveBeenCalledWith('char-1')
       expect(order).toEqual(['fold', 'drop-history', 'delete-character'])
     })
 
-    it("drops the character's outfit history before deleting the character", async () => {
-      const repos = minimalReposFor(createMockCharacter('char-1'), { foldWearerIntoUnattributed: jest.fn() })
-      mockGetRepositories.mockReturnValue(repos as any)
-
-      await executeCascadeDelete('char-1', {
-        deleteExclusiveChats: false,
-        deleteExclusiveImages: false,
-      })
-
-      expect(repos.wardrobeHistory.deleteByCharacter).toHaveBeenCalledWith('char-1')
-    })
-
     it('still deletes the character when the wear-ledger fold fails', async () => {
-      const wardrobeWear = {
-        foldWearerIntoUnattributed: jest.fn().mockRejectedValue(new Error('ledger busy') as never),
-      }
-      const repos = minimalReposFor(createMockCharacter('char-1'), wardrobeWear)
-      mockGetRepositories.mockReturnValue(repos as any)
-
-      const result = await executeCascadeDelete('char-1', {
-        deleteExclusiveChats: false,
-        deleteExclusiveImages: false,
-      })
-
-      expect(result.success).toBe(true)
-      expect(repos.characters.delete).toHaveBeenCalledWith('char-1')
+      const repos = bareCharacter()
+      repos.failWrite('wardrobeWear', 'foldWearerIntoUnattributed', 'SQLITE_BUSY')
+      expect((await executeCascadeDelete('char-1', alone)).success).toBe(true)
+      expect(repos.mocks.characters.delete).toHaveBeenCalledWith('char-1')
     })
   })
 })

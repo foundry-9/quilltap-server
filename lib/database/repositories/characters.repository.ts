@@ -21,6 +21,7 @@ import {
 import { CreateOptions } from './base.repository';
 import { rawQuery } from '../manager';
 import { unitOfWork } from '../unit-of-work';
+import { withConnectionTurn } from '../connection-turn';
 import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { withStrictRepositoryFailures } from './strict-failures';
@@ -585,6 +586,55 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
       },
       'Error removing a tag from every character',
       { tagId },
+    );
+  }
+
+  // ============================================================================
+  // PARTNERS
+  // ============================================================================
+
+  /**
+   * Take a character that has been deleted out of every other one's partner
+   * fields (`defaultPartnerId`, `partnerLinks`). Returns how many rows changed.
+   *
+   * Like {@link removeTagFromAll} it goes round `update()` and its archive
+   * guard: it drops a reference to a row that is gone, touches no vault file and
+   * is no edit, so `updatedAt` stays. It goes by the columns, so a row that does
+   * not validate is cleared too. A `partnerLinks` that is not a JSON list is
+   * left alone and logged. One transaction, in a turn of its own, so that it is
+   * not undone with other work that was open meanwhile.
+   *
+   * @throws when the characters cannot be read or written; none has changed then
+   */
+  async removePartnerFromAll(partnerId: string): Promise<number> {
+    const who = 'Partner fields of a deleted character';
+    return this.safeWrite(
+      () => withConnectionTurn('main', who, async () => unitOfWork('main', who, (tx) => {
+        const changed = new Set<string>();
+        const defaults = tx.db.prepare('SELECT "id" FROM "characters" WHERE "defaultPartnerId" = ?').all(partnerId) as Array<{ id: string }>;
+        for (const { id } of defaults) changed.add(id);
+        tx.db.prepare('UPDATE "characters" SET "defaultPartnerId" = NULL WHERE "defaultPartnerId" = ?').run(partnerId);
+
+        const linked = tx.db.prepare('SELECT "id", "partnerLinks" FROM "characters" WHERE instr("partnerLinks", ?) > 0')
+          .all(partnerId) as Array<{ id: string; partnerLinks: string }>;
+        const write = tx.db.prepare('UPDATE "characters" SET "partnerLinks" = ? WHERE "id" = ?');
+        for (const { id, partnerLinks } of linked) {
+          const links = parseJsonOr<unknown>(partnerLinks, undefined);
+          if (!Array.isArray(links)) {
+            logger.warn('A character\'s list of partners is damaged, so a deleted one stays in it', { characterId: id, partnerId });
+            continue;
+          }
+          const kept = links.filter((link) => (link as { partnerId?: unknown } | null)?.partnerId !== partnerId);
+          if (kept.length === links.length) continue;
+          write.run(JSON.stringify(kept), id);
+          changed.add(id);
+        }
+        tx.afterCommit(() => { if (changed.size > 0) publishRealtime('characters'); });
+        logger.debug('Took a deleted character out of the partner fields of others', { partnerId, characters: changed.size });
+        return changed.size;
+      })),
+      'Error taking a deleted character out of the partner fields of others',
+      { partnerId },
     );
   }
 

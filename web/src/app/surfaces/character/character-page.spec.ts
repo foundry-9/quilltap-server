@@ -454,11 +454,14 @@ describe('qt-character-page', () => {
     });
     const back = vi.fn();
     bed.fixture.componentInstance.back.subscribe(back);
+    const invalidate = vi.spyOn(bed.client, 'invalidateQueries');
     ask(bed, 'delete');
     await bed.until(() => button('Delete character', dialog()!).click());
     await bed.until(() => expect(back).toHaveBeenCalledTimes(1));
     expect(bed.toasts()[0]).toMatch(/^Ada deleted/);
     expect(bed.client.getQueryData(queryKeys.characters.detail('c1'))).toBeUndefined();
+    // The groups count their members again.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.groups.all });
   });
 
   it('a failure other than the vault’s keeps the plain message', async () => {

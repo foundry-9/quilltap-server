@@ -347,6 +347,8 @@ export class AuroraView {
     try {
       const result = await deleteCharacter(character.id, options, 'Failed to delete character');
       await this.refresh();
+      // It has left its groups, whose cards count their members.
+      void this.queryClient.invalidateQueries({ queryKey: queryKeys.groups.all });
       this.deleting.set(null);
       // Images that were to go and did not are no plain success.
       this.toasts[result.keptImages ? 'warning' : 'success'](deletionSummary(result, 'Character'));

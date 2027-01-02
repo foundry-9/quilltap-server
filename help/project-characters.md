@@ -56,6 +56,8 @@ Characters already on the roster are not in the list. Archived characters cannot
 
 Click the **×** in the corner of the character's card in the roster. The character keeps its chats, messages and everything else. It loses only access to the project's files, wardrobe and inventory, starting with its next tool call.
 
+A character that you delete is taken off every project's roster. If that leaves the roster empty, no character has access until you add one or switch **Allow Any Character** on.
+
 ### What Each Card Shows
 
 Each card shows the character's avatar, its name and the number of chats it has in the project. Click the name to open the character's page. Quick-hide applies to the roster card, so a hidden character does not appear there, but it keeps its access. The card says "No visible characters (some may be hidden)." when every roster member is hidden.

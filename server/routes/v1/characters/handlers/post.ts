@@ -111,6 +111,9 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
       const deleteResult = await executeCascadeDelete(existingCharacter.id, {
         deleteExclusiveChats: false,
         deleteExclusiveImages: false,
+        // The import puts it back under the id it had. Memories that cannot be
+        // deleted do not stop it: the other built-in may have gone already.
+        keepReferences: true,
       });
 
       // Somebody else deleted it since it was read. It is gone, which is all the

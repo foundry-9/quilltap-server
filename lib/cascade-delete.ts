@@ -18,7 +18,8 @@ import {
 } from '@/lib/files/files-of-deleted-chats'
 import { forEachRow } from '@/lib/utils/for-each-row'
 import type { ChatMetadata } from '@/lib/schemas/types'
-import { toError } from '@/lib/error-utils'
+import { removeFromRosters } from '@/lib/projects/remove-from-rosters'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 export interface ExclusiveChatInfo {
   chat: ChatMetadata
@@ -134,8 +135,8 @@ export async function getCascadeDeletePreview(
     })
   }
 
-  // Get memory count for this character
-  const memoryCount = await repos.memories.countByCharacterId(characterId)
+  // A failed count throws: it is not "no memories".
+  const memoryCount = (await repos.memories.countByCharacterIds([characterId])).get(characterId) ?? 0
 
   return {
     characterId,
@@ -204,11 +205,39 @@ async function deleteOwnedImages(
 }
 
 /**
+ * Take a character that has gone out of what named it: its groups, the rosters
+ * of projects and the partner fields of other characters. Each step is on its
+ * own, and one that fails is logged and does not make the delete a failure.
+ */
+async function leaveReferences(characterId: string): Promise<void> {
+  const repos = getRepositories()
+  const steps: Array<[string, () => Promise<number>]> = [
+    ['memberships', () => repos.groupCharacterMembers.deleteByCharacterId(characterId)],
+    ['rosters', () => removeFromRosters(characterId, repos)],
+    ['partners', () => repos.characters.removePartnerFromAll(characterId)],
+  ]
+  for (const [step, work] of steps) {
+    try {
+      logger.debug('[CascadeDelete] Cleaned up after the character', { context: { characterId, step, changed: await work() } })
+    } catch (err) {
+      logger.warn('[CascadeDelete] A clean-up after the character failed; what named it is left behind', {
+        context: { characterId, step, error: getErrorMessage(err) },
+      })
+    }
+  }
+}
+
+/**
  * Execute cascade deletion for a character.
  * Deletes the character along with its memories, and optionally deletes exclusive chats and images.
  *
  * Which images may go is settled first, while the chats and the character are
- * still there to ask about, and they are deleted last.
+ * still there to ask about, and they are deleted last. The memories are read
+ * first too. While they cannot be read, nothing is deleted.
+ *
+ * A chat or a memory that cannot be deleted stops the delete: the character
+ * stays, and a second try finishes. The chats that went before it are gone.
+ * With `keepReferences` the memories stop nothing.
  *
  * `success` is false when there is no such character: there was none, or
  * another delete took it while this one ran. A delete that fails throws.
@@ -221,6 +250,13 @@ export async function executeCascadeDelete(
   options: {
     deleteExclusiveChats: boolean
     deleteExclusiveImages: boolean
+    /**
+     * Keep the character's groups, its places on rosters and other characters'
+     * partner fields: for a caller that puts it back under the same id. Its
+     * memories then do not stop the delete, because those that stay have their
+     * owner again, and the caller may have deleted another character already.
+     */
+    keepReferences?: boolean
   }
 ): Promise<CascadeDeleteResult> {
   const repos = getRepositories()
@@ -228,11 +264,11 @@ export async function executeCascadeDelete(
   if (!(await repos.characters.findForDelete(characterId))) return { success: false, ...nothing }
 
   const removedChats = new Set<string>()
-  let deletedMemories = 0
 
   const exclusiveChats = options.deleteExclusiveChats ? await findExclusiveChatsForCharacter(characterId) : []
   const chatIds = exclusiveChats.map(({ chat }) => chat.id)
-  const memoryCount = await repos.memories.countByCharacterId(characterId)
+  // Asked before anything goes, and again for the ids once the chats have gone.
+  if (!options.keepReferences) await repos.memories.findStoredIdsByCharacterId(characterId)
   let images: OwnedPicture[] = []
   if (options.deleteExclusiveImages) {
     try {
@@ -247,22 +283,29 @@ export async function executeCascadeDelete(
     try {
       if (await repos.chats.delete(chat.id, { discardAttachments: false })) removedChats.add(chat.id)
     } catch (err) {
-      logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
+      logger.error('[CascadeDelete] A chat could not be deleted; the character stays', {
+        context: { characterId, chatId: chat.id, deletedChats: removedChats.size, chats: chatIds.length },
+      }, toError(err))
+      throw err
     }
   }
 
   // Always delete memories associated with the character. Route through the
   // deletion chokepoint so cross-character links get scrubbed before the rows
   // go away — otherwise every neighbour outside this character keeps a
-  // dangling reference to the deleted memory.
-  if (memoryCount > 0) {
-    try {
-      const memories = await repos.memories.findByCharacterId(characterId)
-      const memoryIds = memories.map(m => m.id)
-      deletedMemories = (await retireMemories(memoryIds, { reason: 'character-delete' })).retired
-    } catch (err) {
-      logger.error(`Failed to delete memories for character ${characterId}`, { context: { characterId } }, toError(err))
-    }
+  // dangling reference to the deleted memory. A failure stops the delete:
+  // nothing would ever take memories whose character has gone. One that comes
+  // back under its id still owns them, and stopping could keep it from coming back.
+  let deletedMemories = 0
+  try {
+    const memoryIds = await repos.memories.findStoredIdsByCharacterId(characterId)
+    deletedMemories = (await retireMemories(memoryIds, { reason: 'character-delete' })).retired
+  } catch (err) {
+    const goesOn = options.keepReferences === true
+    logger.error(`[CascadeDelete] The memories could not be deleted; ${goesOn ? 'the delete goes on without them' : 'the character stays'}`, {
+      context: { characterId, deletedChats: removedChats.size },
+    }, toError(err))
+    if (!goesOn) throw err
   }
 
   // The vectors lived on the memory rows just retired; drop the cached index.
@@ -319,6 +362,7 @@ export async function executeCascadeDelete(
       logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
     }
   }
+  if (success && !options.keepReferences) await leaveReferences(characterId)
   // A character that another delete took is that one's to finish, its images too.
   const taken = success
     ? await deleteOwnedImages(images, {

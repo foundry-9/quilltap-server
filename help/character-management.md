@@ -20,7 +20,7 @@ What this does:
 
 - It deletes the existing Lorian and Riya, if they exist, then imports fresh copies of the first-run versions. It finds them by name, so any character of yours named Lorian or Riya is replaced too.
 - The new copies take over the same internal IDs, so existing chats with them keep working.
-- It replaces everything on those two characters: their text, wardrobe and your edits. Their chats and pictures stay where they are.
+- It replaces everything on those two characters: their text, wardrobe and your edits. Their chats and pictures stay where they are. They also keep their Groups, their places on project rosters, and their role as another character's conversation partner.
 - It deletes the memories they had gathered. The Commonplace Book (a character's long-term memory) starts again from the memories that ship with the new copies.
 
 Use it when:
@@ -165,8 +165,19 @@ If the dialog says that the pictures could not be accounted for, Quilltap could 
 
 After the character is gone, Quilltap checks once more before it deletes the images. If an image has been moved or put to use somewhere else in the meantime, or cannot be checked or deleted, it is kept. The message that confirms the deletion then says how many images were kept.
 
+If Quilltap says that the character could not be deleted, the character is still there, and so are their Groups and project rosters. This happens when a memory, or one of the chats you asked to delete with them, could not be deleted. Some of the exclusive chats may already be gone. Try again, and Quilltap deletes the character and the rest of the chats. Images from chats that were already gone are not deleted by the second try.
+
+### What a Deleted Character Is Removed From
+
+- The Groups they were in. Each Group's member count goes down to match. See [Groups](groups.md).
+- The character roster of every project. See [Project Characters](project-characters.md).
+- Other characters' **Conversation partner** setting. A character that named the deleted one goes back to **No default partner**.
+
+If one of these cannot be changed at that moment, for example because a project's settings are damaged, the character is still deleted and that entry stays.
+
 ### What Deleting Leaves Behind
 
+- Chats that you keep still show what the character said.
 - Other characters' memories of the deleted character stay.
 - Text in other characters that mentions the deleted one is not changed. Edit it yourself if it matters.
 - The character's vault stays in the Scriptorium. Quilltap renames it to the form "Name Version … Store" (with a timestamp in place of the dots) so that a new character with the same name can have the plain name. Delete it in the Scriptorium if you want it gone. See [Scriptorium](mount-points.md).

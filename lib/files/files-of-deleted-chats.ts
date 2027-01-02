@@ -215,7 +215,7 @@ export async function findPicturesOnlyIn(
  * Which of the pictures {@link findPicturesOnlyIn} found may still go, asked
  * just before they do: another chat may have taken one up meanwhile, or the
  * person may have moved it. `chatIds` are the chats that really were deleted,
- * so the pictures of one whose delete failed stay with it. The character and
+ * so the pictures of one that this delete did not take stay. The character and
  * the lines are gone by now; what the pictures were filed for says who they were.
  * `gone` counts the pictures that somebody else has deleted since.
  *

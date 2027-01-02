@@ -2193,6 +2193,25 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
+   * The id of every memory a character holds, from the columns alone: a row that
+   * does not validate is there too, which {@link findByCharacterId} leaves out.
+   * For the delete of the character, which leaves none behind.
+   *
+   * @throws when they cannot be read, since "no memories" would be acted on
+   */
+  async findStoredIdsByCharacterId(characterId: string): Promise<string[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ id: string }>>('SELECT id FROM memories WHERE characterId = ?', [characterId]);
+        logger.debug('Read the ids of a character\'s memories as stored', { characterId, rows: rows.length });
+        return rows.map(({ id }) => id);
+      },
+      'Error reading the ids of a character\'s memories as stored',
+      { characterId },
+    );
+  }
+
+  /**
    * Find all memories associated with a specific source message
    * @param sourceMessageId The source message ID
    * @returns Promise<Memory[]> Array of memories created from the message

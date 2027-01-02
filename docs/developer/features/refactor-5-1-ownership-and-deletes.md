@@ -94,8 +94,8 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L209 | low | A project delete can leave chats pointing at it | `handleDeleteProject`: `findByProjectId` answers `[]` on failure and drops invalid rows | traced | P3 (#1655) |
 | L216 | low | A project or group delete that fails late leaves it stripped | `handleDeleteProject`, `handleDeleteGroup` | traced | P3 (#1656) |
 | L217 | low | A project delete leaves its store links | `handleDeleteProject` | traced | P3 (#1657) |
-| L206 | medium | A deleted character stays in its groups and project rosters | `executeCascadeDelete` | traced | P4 |
-| L213 | low | A character is deleted although its memories were not | `executeCascadeDelete`: the failure is caught, and a failed count reads as 0 | traced | P4 |
+| L206 | medium | A deleted character stays in its groups and project rosters | `executeCascadeDelete` | traced | P4 (#1672) |
+| L213 | low | A character is deleted although its memories were not | `executeCascadeDelete`: the failure is caught, and a failed count reads as 0 | traced | P4 (#1673) |
 | L208 | medium | Reset Built-in Characters deletes both before it knows it can put them back | `handleResetBuiltins`, `server/routes/v1/characters/handlers/post.ts` | traced | P5 |
 | L203 (#1229) | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
 | L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 (#1666) |
@@ -980,3 +980,33 @@ Left:
 - S1.P29 left this phase the archive's validated read of the memories. A damaged memory stops an archive before anything is written, because the bundle would lack it. One that is damaged after the bundle was made is still passed over by the prune, and stays as a row.
 - A bundle that was kept and that nobody holds stays in `files/` until a person deletes it.
 - Left: #1670.
+
+### S11.P4 — A deleted character leaves its groups and rosters (2027-01-01)
+
+L206 and L213 were reproduced on a real instance and are fixed. Nothing was struck. Case (c) of the tests, a reset that keeps the memberships, passed before the change and is a guard: it fails without `keepReferences`.
+
+Landed as the phase has it, in `executeCascadeDelete`. After the row, and each step on its own: the memberships (`groupCharacterMembers.deleteByCharacterId`), the rosters (`removeFromRosters`, `lib/projects/remove-from-rosters.ts`) and the partner fields of others (`characters.removePartnerFromAll`). The suite is `__tests__/integration/lib/character-delete.integration.test.ts`, which is new.
+
+Departures and additions:
+
+- **The memories are chosen by a raw, throwing read of their ids**, `memories.findStoredIdsByCharacterId`. The validated read, strict or not, leaves out a damaged row, which then stayed behind with no owner. All go through `retireMemories`. The archive's prune is as it was: it deletes only what the bundle carries.
+- **They are read before the chats go as well**, so that nothing at all is deleted while they cannot be read.
+- **The preview counts strictly too.** It said that there were no memories when they could not be counted. It is now a failure, and the dialog says that the preview did not load.
+- **The partner fields are cleared by the columns in one transaction**, which takes a turn on the connection. Archived characters and rows that do not validate are reached, and `updatedAt` stays. A list of partners that is not a JSON list is left alone and logged.
+- **A roster is looked for in the text of each `properties.json`**, so that a damaged project costs only itself. The change goes through `projects.update`.
+- **The two pages that delete a character read the groups again**, because a group's card counts its members and no realtime topic covers the groups. This is a change under `web/`, which the phase did not flag.
+- A chat that somebody else deleted meanwhile does not stop the delete, as before.
+- **With `keepReferences`, memories that cannot be read or deleted do not stop the delete.** The reset deletes one built-in, then the other, and only then imports both. A stop at the second would leave the first one gone and its id lost, because a later reset finds the ids by the characters that are there. The memories that stay have their owner again after the import. The other ways in which a reset can lose a built-in are L208. P5 ends them all, with this exception, because it deletes nothing before the import.
+- **A project on whose roster the character stands is read strictly** before the write, so that one that cannot be read is logged and not passed over. Ids are compared without regard to capitals, as the search compares them.
+
+What P19 takes over: the read of the ids becomes the plan, and the three steps the after-steps. P5 removes `keepReferences`.
+
+Left:
+
+- A clean-up that fails after the row is not tried again until P19, and references that earlier deletes left behind are not cleaned up.
+- The roster is read and then written whole, as its route does it, so a change of the same roster in that moment can be lost. S2.P13's door ends that.
+- (#1477) A delete that stops at a chat leaves the pictures of the chats that went before it, and no later delete takes them. Before this phase such a delete went on and took them.
+- A memory, a membership, a roster entry or a partner that is written for the character after its step has run still names it. P19 has the memories.
+- Another window that shows a group goes on counting the character until it reads the group again.
+- Plugin data, the wear ledger and the timelines still go before the row, each with a failure that is only logged. P19 moves them into the transaction.
+- Left: #1676.
