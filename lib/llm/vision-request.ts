@@ -26,7 +26,8 @@
 import { createLLMProvider } from '@/lib/llm'
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils'
 import { profileCanReceiveAttachment, providerCanTransportImages } from '@/lib/llm/image-transport'
-import { requiresApiKey } from '@/lib/plugins/provider-validation'
+import { connectionProfileBase } from '@/lib/profiles/kind-descriptors'
+import { describeKeyFailure, resolveProfileApiKey, type ProfileKeyRepos } from '@/lib/profiles/resolve-api-key'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { shrinkImageForLlmTransport } from '@/lib/files/llm-image-budget'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
@@ -216,8 +217,7 @@ export interface VisionRepos {
   connections: {
     findById(id: string): Promise<ConnectionProfile | null>
     findAll(): Promise<ConnectionProfile[]>
-    findApiKeyById(id: string): Promise<{ key_value: string } | null>
-  }
+  } & ProfileKeyRepos['connections']
 }
 
 export interface ResolveVisionProfileOptions {
@@ -359,8 +359,6 @@ export interface VisionRequestInput {
    * log row is an orphan the Salon's LLM Inspector can never find.
    */
   chatId?: string | null
-  /** Refuse (rather than send keyless) when the profile has no API key. Ollama is exempt. */
-  requireApiKey?: boolean
 }
 
 /** Why a vision request produced no usable answer without throwing. */
@@ -392,13 +390,10 @@ export async function sendVisionRequest(input: VisionRequestInput): Promise<Visi
     return { ok: false, refusal: 'plugin-cannot-send', detail: `the ${profile.provider} plugin does not forward image attachments` }
   }
 
-  let apiKeyValue = ''
-  if (profile.apiKeyId) {
-    const apiKey = await input.repos.connections.findApiKeyById(profile.apiKeyId)
-    if (apiKey) apiKeyValue = apiKey.key_value
-  }
-  if (input.requireApiKey && !apiKeyValue && requiresApiKey(profile.provider)) {
-    return { ok: false, refusal: 'missing-api-key', detail: `API key not found for provider ${profile.provider}` }
+  const key = await resolveProfileApiKey(input.repos, profile, connectionProfileBase)
+  if (!key.ok) {
+    moduleLogger.debug('[Vision] The profile has no API key to send', { profileId: profile.id, reason: key.reason })
+    return { ok: false, refusal: 'missing-api-key', detail: describeKeyFailure(key) }
   }
 
   // What a model needs, not what the archive keeps (bug 151). Never throws:
@@ -475,7 +470,7 @@ export async function sendVisionRequest(input: VisionRequestInput): Promise<Visi
   try {
     const provider = await createLLMProvider(profile.provider as never, profile.baseUrl || undefined)
     response = await withTimeout(
-      provider.sendMessage(messageParams as never, apiKeyValue),
+      provider.sendMessage(messageParams as never, key.apiKey),
       input.timeoutMs,
       `Vision request timed out after ${input.timeoutMs}ms`,
     )

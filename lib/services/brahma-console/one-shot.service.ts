@@ -136,7 +136,7 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
 
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    return { ok: false, detail: describeProfileApiKeyFailure(keyResolution.reason) }
+    return { ok: false, detail: describeProfileApiKeyFailure(keyResolution) }
   }
   const apiKey = keyResolution.apiKey
 

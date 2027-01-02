@@ -37,6 +37,8 @@ export interface SettingsCardMetadata {
 export interface SettingsCardAction {
   /** Button label. */
   label: string;
+  /** The button's accessible name, when several cards in a list offer the same label. It begins with the label. */
+  name?: string;
   /** What a click does. */
   run: () => void;
   /** Visual variant. */
@@ -146,7 +148,7 @@ const METADATA_GRID_CLASSES: Record<1 | 2 | 3 | 4, string> = {
     <!-- The action buttons, drawn inline or in the footer. -->
     <ng-template #actionButtons>
       @for (action of actions(); track $index) {
-        <button [disabled]="action.disabled || action.loading" [class]="actionClass(action)" (click)="action.run()">
+        <button [disabled]="action.disabled || action.loading" [attr.aria-label]="action.loading ? null : action.name" [class]="actionClass(action)" (click)="action.run()">
           {{ action.loading ? action.loadingLabel || 'Loading...' : action.label }}
         </button>
       }

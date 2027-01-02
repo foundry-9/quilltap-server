@@ -31,24 +31,31 @@ import { resolveTurnEffectCeiling } from '@/lib/services/chat-message/turn-tools
 import { postProsperoContextAnnouncement, postProsperoGroupContextWhisper } from '@/lib/services/prospero-notifications/writer'
 
 describe('resolveTurnApiKey', () => {
-  it('refuses a provider that requires a key and has none', () => {
-    expect(() => resolveTurnApiKey({ provider: 'OPENAI' } as never, '')).toThrow('No API key configured')
-  })
+  const sends = (apiKey: string) => ({ apiKey, failure: null })
 
-  it('a held post is recorded without one: no provider will be called', () => {
-    expect(resolveTurnApiKey({ provider: 'OPENAI' } as never, '', { held: true })).toBe('')
+  it('says so when a provider requires a key and the profile has none', () => {
+    expect(resolveTurnApiKey({ provider: 'OPENAI' } as never, '')).toEqual({
+      apiKey: '', failure: 'No API key configured for this connection profile',
+    })
   })
 
   it('forwards a key a provider merely accepts (bug 81)', () => {
-    expect(resolveTurnApiKey({ provider: 'OPENAI_COMPATIBLE' } as never, 'sk-hosted')).toBe('sk-hosted')
+    expect(resolveTurnApiKey({ provider: 'OPENAI_COMPATIBLE' } as never, 'sk-hosted')).toEqual(sends('sk-hosted'))
+  })
+
+  it('tells why a named key cannot be sent, where a key would be sent at all', () => {
+    const failure = 'The API key "Work account" is switched off.'
+    expect(resolveTurnApiKey({ provider: 'OPENAI_COMPATIBLE' } as never, '', failure)).toEqual({ apiKey: '', failure })
+    expect(resolveTurnApiKey({ provider: 'OLLAMA' } as never, '', failure)).toEqual(sends(''))
+    expect(resolveTurnApiKey({ provider: 'OPENAI', transport: 'courier' } as never, '', failure)).toEqual(sends(''))
   })
 
   it('drops a key a provider cannot take', () => {
-    expect(resolveTurnApiKey({ provider: 'OLLAMA' } as never, 'stray')).toBe('')
+    expect(resolveTurnApiKey({ provider: 'OLLAMA' } as never, 'stray')).toEqual(sends(''))
   })
 
   it('the Courier carries no key and needs none', () => {
-    expect(resolveTurnApiKey({ provider: 'OPENAI', transport: 'courier' } as never, '')).toBe('')
+    expect(resolveTurnApiKey({ provider: 'OPENAI', transport: 'courier' } as never, '')).toEqual(sends(''))
   })
 })
 

@@ -220,7 +220,7 @@ async function resolveResearchModel(
   if (!profile) return { ok: false, reason: 'no connection profile is available for a researched consult' };
 
   const key = await resolveConnectionProfileApiKey(repos, profile);
-  if (!key.ok) return { ok: false, reason: describeProfileApiKeyFailure(key.reason) };
+  if (!key.ok) return { ok: false, reason: describeProfileApiKeyFailure(key) };
 
   // The same reroute a chat turn takes in an Unmoderated chat. A plain consult
   // already reroutes there; a researched one must not be the exception.

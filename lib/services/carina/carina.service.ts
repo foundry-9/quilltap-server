@@ -72,6 +72,7 @@ import { stampAccessed } from '@/lib/memory/recall/deliver';
 import { findCharactersByName } from '@/lib/services/character-resolver';
 import { capCarinaModelParams, assessAnswerCoherence } from './answer-guards';
 import { profileParams } from '@/lib/llm/cheap-llm';
+import { openModelRoute } from '@/lib/llm/model-route';
 import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason';
 import { learnContextWindow } from '@/lib/llm/model-context-data';
 import { currentTurnStopSignal, isCurrentTurnStopped } from '@/lib/chat/turn-control';
@@ -619,11 +620,17 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       return { ok: false, error: { kind: 'no-profile', characterName: answerer.name } };
     }
 
-    let apiKey = '';
-    if (connectionProfile.apiKeyId) {
-      const apiKeyData = await repos.connections.findApiKeyById(connectionProfile.apiKeyId);
-      if (apiKeyData) apiKey = apiKeyData.key_value;
+    const opened = await openModelRoute(repos, connectionProfile);
+    if (!opened.ok) {
+      logger.info('[Carina] The answerer\'s profile is not ready to call', {
+        context: 'carina',
+        chatId,
+        answererId: answerer.id,
+        reason: opened.reason,
+      });
+      return { ok: false, error: { kind: 'llm-failed', detail: opened.message, characterName: answerer.name } };
     }
+    const { apiKey } = opened.route;
 
     // 3. Load the chat for its tool slate + image profile.
     const chat = await repos.chats.findById(chatId);

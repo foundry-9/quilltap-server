@@ -59,6 +59,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { logger } from '@/lib/logger'
 import type { BackgroundJob } from '@/lib/schemas/types'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 /** A made-up embedding plugin, as far as the catalogue's key question reads one. */
 function embeddingPlugin(providerName: string, requiresApiKey: boolean) {
@@ -82,7 +83,7 @@ const OPEN_LINK = { id: 'link-1', relativePath: 'notes.md', allowEmbed: true }
 const OPEN_STORE = { id: 'mount-1', mountType: 'database', enabled: true, conversionStatus: 'idle' }
 const KEY_ID = 'key-1'
 let profiles: Map<string, FakeProfile>
-let keys: Map<string, { id: string; key_value: string }>
+let keys: Map<string, { id: string; key_value: string; label?: string; isActive?: boolean }>
 let jobs: FakeJob[]
 let chunks: Map<string, { id: string; linkId: string; mountPointId: string; content: string; embedding: Float32Array | null }>
 
@@ -349,6 +350,36 @@ describe('saving a key releases the held jobs', () => {
     expect(jobsFor('chunk-2')[0].status).toBe('PENDING')
     expect(jobsFor('chunk-3')[0].status).toBe('HELD')
     expect(ensureProcessorRunning).toHaveBeenCalled()
+  })
+
+  it('holds the jobs of a profile whose key is switched off, and releases them when it is switched on', async () => {
+    keys.set('key-off', { id: 'key-off', key_value: 'sk-invented', label: 'Work account', isActive: false })
+    profile('p-off', 'PAID_EMBED', 'key-off')
+    await enqueueEmbeddingGenerate(payload('chunk-1', 'p-off'))
+    expect(jobs.map((job) => job.status)).toEqual(['HELD'])
+    expect(await releaseEmbeddingJobsAwaitingKey()).toBe(0)
+
+    keys.get('key-off')!.isActive = true
+    expect(await releaseEmbeddingJobsAwaitingKey()).toBe(1)
+    expect(jobs.map((job) => job.status)).toEqual(['PENDING'])
+  })
+
+  it('passes over a profile whose key cannot be read, and releases the others', async () => {
+    const waiting = profile('p-unread', 'PAID_EMBED', 'key-from-another-instance')
+    const restored = profile('p-restored', 'PAID_EMBED', 'key-from-another-instance')
+    await enqueueEmbeddingGenerateMany([payload('chunk-1', 'p-unread'), payload('chunk-2', 'p-restored')])
+
+    waiting.apiKeyId = 'key-unread'
+    restored.apiKeyId = KEY_ID
+    const broken = fakeRepositories()
+    broken.failReads('connections', 'findApiKeyById')
+    const repos = getRepositories()
+    const read = repos.connections.findApiKeyById
+    repos.connections.findApiKeyById = (id) => (id === 'key-unread' ? broken.container.connections.findApiKeyById(id) : read(id))
+
+    expect(await releaseEmbeddingJobsAwaitingKey()).toBe(1)
+    expect(jobsFor('chunk-1')[0].status).toBe('HELD')
+    expect(jobsFor('chunk-2')[0].status).toBe('PENDING')
   })
 
   it('runs a released job to completion', async () => {

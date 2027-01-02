@@ -34,7 +34,7 @@ import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
@@ -98,7 +98,7 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
     return badRequest(NO_IMAGE_PROFILE_MESSAGE);
   }
   if (!key.ok) {
-    return badRequest('API key for image profile is missing or invalid');
+    return badRequest(key.reason === 'key-off' ? describeKeyFailure(key) : 'API key for image profile is missing or invalid');
   }
 
   // Before a provider is paid for a portrait that the vault could not keep.

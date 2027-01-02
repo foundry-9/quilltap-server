@@ -354,7 +354,7 @@ Some details:
 
 ### What triggers a fallback
 
-A fallback fires for problems another provider could fix: a rejected key, a rate limit, an account that has reached its spending limit or run out of credit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal (except in a **Locked** chat, where a refusal stands; see [The Concierge](the-concierge.md)), and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
+A fallback fires for problems another provider could fix: an API key that is missing, deleted, switched off or rejected, a rate limit, an account that has reached its spending limit or run out of credit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal (except in a **Locked** chat, where a refusal stands; see [The Concierge](the-concierge.md)), and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
 
 Sometimes a provider starts a reply and then sends part of it garbled, for example a tool call it reports as "malformed." Quilltap treats that as a one-off glitch: the chat shows "The reply arrived garbled — retrying..." and asks the same profile once more. Only if that try also fails, or brings no words and no tool call that can run, does it move on to the understudy. Without an understudy, the error is shown after the second try.
 
@@ -605,7 +605,7 @@ Chats and characters that used a deleted profile need another one chosen.
 
 ### Common limits
 
-A profile cannot be used if its API key is deleted, your account is out of credit, the provider is rate limiting you, or the provider has retired the model. Quilltap needs an internet connection to reach hosted providers.
+A profile cannot be used if its API key is deleted or switched off, your account is out of credit, the provider is rate limiting you, or the provider has retired the model. Quilltap needs an internet connection to reach hosted providers.
 
 ## In-Chat Settings Access
 

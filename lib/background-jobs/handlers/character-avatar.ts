@@ -11,7 +11,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import {
   getCharacterVaultStore,
   guardCharacterVault,
@@ -181,6 +181,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     logger.warn('[CharacterAvatar] API key not found or invalid, skipping', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,
+      profileId: imageProfile.id,
+      reason: describeKeyFailure(imageKey),
     });
     return;
   }

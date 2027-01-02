@@ -38,7 +38,7 @@ import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generat
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { generateImageWithConciergeFailover, getConciergeTrail } from '@/lib/services/dangerous-content/image-failover';
@@ -166,8 +166,8 @@ export function createItemImages<
 
   /** No usable profile (a 400). */
   class NoProfileError extends Error {
-    constructor() {
-      super(config.noProfileMessage);
+    constructor(message: string = config.noProfileMessage) {
+      super(message);
       this.name = config.errorNames.noProfile;
     }
   }
@@ -317,7 +317,7 @@ export function createItemImages<
     if (!profile) throw new NoProfileError();
     // The key the profile sends: its stored key, or '' when its provider needs none.
     const key = await resolveProfileApiKey(repos, profile);
-    if (!key.ok) throw new NoProfileError();
+    if (!key.ok) throw new NoProfileError(key.reason === 'key-off' ? describeKeyFailure(key) : undefined);
 
     const projectMount = home.location.scope === 'project' ? await getProjectOfficialMountPointId(home.location.id) : null;
     const prompt = withArtDirection(

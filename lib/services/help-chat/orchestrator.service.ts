@@ -263,7 +263,7 @@ async function processHelpResponse(
   // for one that merely accepts a key (Bug 81)
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    throw new Error(describeProfileApiKeyFailure(keyResolution.reason))
+    throw new Error(describeProfileApiKeyFailure(keyResolution))
   }
   const apiKey = keyResolution.apiKey
 

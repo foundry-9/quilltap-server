@@ -84,7 +84,7 @@ export async function handleAtlasLoreDraft(req: Request, { user, repos }: Reques
 
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    return badRequest(describeProfileApiKeyFailure(keyResolution.reason))
+    return badRequest(describeProfileApiKeyFailure(keyResolution))
   }
 
   logger.debug('Atlas lore draft request accepted', {

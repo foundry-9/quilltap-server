@@ -25,7 +25,7 @@ Keys live in **Settings**, in the **Connections** group, on the **Providers** ca
 
 Quilltap remembers the view you chose, in this browser. The link at the top of this page opens **By kind** with the API Keys list open.
 
-Each key row shows its **label**, its provider with the last four characters of the key (for example `OPENAI • ••••abcd`; a key shorter than 12 characters shows only dots), and **Last used** once it has been used. A **Test** button and a delete button sit on the row.
+Each key row shows its **label**, its provider with the last four characters of the key (for example `OPENAI • ••••abcd`; a key shorter than 12 characters shows only dots), and **Last used** once it has been used. A **Test** button and a delete button sit on the row. A key that is switched off says **Switched off** and has a **Switch on** button in place of **Test**.
 
 ## Get a key from a provider
 
@@ -68,6 +68,12 @@ If an embedding profile was waiting for a key, for example after you restored a 
 A test makes one small request to the provider. For a Google (Gemini) key it lists the models the key can use, so it does not run a paid generation and does not depend on any one model being available. For a web search provider, the test goes to the same address that web searches use.
 
 Test a new key right after adding it. An invalid result usually means a typo, an incomplete copy, a revoked key, or, for a provider whose test runs a small request, an account without credit (a Google test only lists models, so it needs no credit). **Connection failed** points to your network or a provider outage.
+
+## A key that is switched off
+
+A stored key can be switched off without being deleted. Quilltap itself has no button for this; it is done through Quilltap's programming interface. While a key is off, Quilltap sends it to no one. Anything that needs the key stops with a message that gives its label, for example: *The API key "Work account" is switched off. Switch it on under API Keys, or choose another key for this profile.* A chat reply or a background task whose profile has a [fallback](connection-profiles.md) goes on to it, and search-data (embedding) tasks wait in the Tasks Queue as **Waiting for an API key**.
+
+To use the key again, click **Switch on** in its row. Waiting search-data tasks then start. To test a key that is off, switch it on first.
 
 ## Replace a key
 
@@ -148,6 +154,10 @@ Providers come from plugins, so the list can grow. See [Plugins](plugins.md).
 **Test says Connection failed.** Quilltap could not reach the provider. Check your internet connection, any proxy or firewall, and the provider's status page.
 
 **Test runs for a while and then says the key is invalid.** The provider accepted the request but never answered, so Quilltap stopped waiting and reported the key as invalid. Quilltap waits 15 seconds for most providers (OpenAI, Anthropic, Google, Grok, OpenRouter, DeepSeek, NanoGPT, Z.AI, OpenAI-compatible and Ollama) and 10 seconds for llama.cpp, and it does not try again. A web search key (Serper or Brave) is tested with one small search, and Quilltap stops waiting for it after 15 seconds. Check the provider's status page and test the key again later.
+
+**A message says that an API key is switched off.** Find the key on the **Providers** card and click **Switch on**, or choose another key in the profile. See "A key that is switched off" above.
+
+**A message says "API key not found".** The profile names a key that has been deleted. Open the profile and choose another key.
 
 **A profile says "No API Key".** Its key was deleted or never set. Open the profile and choose a key.
 

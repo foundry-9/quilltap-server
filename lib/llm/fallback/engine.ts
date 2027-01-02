@@ -23,6 +23,7 @@ import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   ContentLimitError,
+  NoUsableKeyError,
   TokenLimitError,
   isContentLimitError,
   isRateLimitError,
@@ -33,7 +34,8 @@ import {
 import { isDatabaseUnavailableError, isSchemaError, isUnreadableError } from '@/lib/database/repository-errors'
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport'
 import { classifyRefusal } from '@/lib/services/dangerous-content/refusal'
-import { pickTierCandidate } from './tier-picker'
+import type { ProfileKeyRepos } from '@/lib/profiles/resolve-api-key'
+import { pickKeyedTierCandidate } from './tier-picker'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type {
@@ -48,7 +50,7 @@ const logger = createServiceLogger('FallbackEngine')
 /** Repository surface the engine needs. Narrow on purpose — the forked job
  * child hands over a read-through proxy, and everything here is a read. */
 export interface FallbackRepos {
-  connections: {
+  connections: ProfileKeyRepos['connections'] & {
     findById(id: string): Promise<ConnectionProfile | null>
     findAll(): Promise<ConnectionProfile[]>
   }
@@ -132,6 +134,7 @@ const TRANSIENT_STREAM_DECODE_PATTERNS = [
  * purpose: a malformed *request* (ours) or a refusal never matches.
  */
 export function isTransientStreamDecodeError(error: unknown): boolean {
+  if (error instanceof NoUsableKeyError) return false
   if (classifyRefusal({ error }).refused) return false
   const message = getErrorMessage(error, '')
   return TRANSIENT_STREAM_DECODE_PATTERNS.some((p) => p.test(message))
@@ -161,6 +164,10 @@ export function classifyFallbackTrigger(error: unknown): FallbackTrigger | null 
     logger.debug('Not a provider failure: something stored could not be read', { error: getErrorMessage(error) })
     return null
   }
+
+  // A route without a key was never asked. Before any pattern: the message
+  // names the key, and a label may hold anything.
+  if (error instanceof NoUsableKeyError) return 'auth'
 
   // A content-moderation refusal first of what a provider says. A thrown "400 … safety system"
   // used to fall through every pattern below to the generic 4xx check and
@@ -243,6 +250,14 @@ function canReceiveThisTurnsImages(profile: ConnectionProfile): boolean {
 }
 
 /**
+ * Whether a profile names an understudy or lets one be drafted. `false` means
+ * {@link buildFallbackChain} has nobody to offer; `true` only that it may.
+ */
+export function mayHaveStandIn(profile: Pick<ConnectionProfile, 'fallbackProfileId' | 'allowTierFallback'>): boolean {
+  return !!profile.fallbackProfileId || profile.allowTierFallback === true
+}
+
+/**
  * Build the ordered candidate list for a call: `[primary, understudy?, tierPick?]`.
  *
  * Candidates already tried on this call (`context.alreadyTried`) are dropped,
@@ -315,7 +330,7 @@ export async function buildFallbackChain(
   // 3. One auto-picked tier replacement — the last resort, and opt-in.
   if (primary.allowTierFallback) {
     const allProfiles = await repos.connections.findAll()
-    const pick = pickTierCandidate(primary, allProfiles, {
+    const pick = await pickKeyedTierCandidate(repos, primary, allProfiles, {
       ...context,
       alreadyTried: Array.from(claimed),
     })

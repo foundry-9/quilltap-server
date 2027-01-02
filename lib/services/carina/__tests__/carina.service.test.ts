@@ -81,7 +81,7 @@ import {
   processToolCalls,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
-import { supportsCapability } from '@/lib/plugins/provider-registry';
+import { providerRegistry, supportsCapability } from '@/lib/plugins/provider-registry';
 import { postCarinaResponse } from '../writer';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { renderRelevant } from '@/lib/memory/recall/render';
@@ -227,6 +227,14 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('runCarinaQuery', () => {
+  /** A provider that needs no key, as its plugin says. */
+  const withKeylessOllama = () => {
+    beforeEach(() => providerRegistry.initialize([
+      { metadata: { providerName: 'OLLAMA', displayName: 'Ollama' }, config: { requiresApiKey: false, requiresBaseUrl: true }, text: {} },
+    ] as never));
+    afterEach(() => providerRegistry.initialize([]));
+  };
+
   // ── 1. Happy path (public) ────────────────────────────────────────────────
 
   describe('happy path (public answer)', () => {
@@ -367,6 +375,7 @@ describe('runCarinaQuery', () => {
   });
 
   describe('the window of the answerer’s model', () => {
+    withKeylessOllama();
     const profile = { ...MOCK_CONNECTION_PROFILE, provider: 'OLLAMA', apiKeyId: null, modelName: 'example-9b', baseUrl: 'http://127.0.0.1:59998', maxContext: 8192 };
     const answered = (n: number) => ({
       type: 'message', id: `carina-${n}`, role: 'ASSISTANT', systemSender: 'carina', systemKind: 'carina-response',
@@ -1197,6 +1206,8 @@ describe('runCarinaQuery', () => {
   // ── Additional edge cases ─────────────────────────────────────────────────
 
   describe('edge cases', () => {
+    withKeylessOllama();
+
     it('returns llm-failed when chat is not found', async () => {
       const repos = makeMockRepos({
         chats: {
@@ -1249,7 +1260,7 @@ describe('runCarinaQuery', () => {
     });
 
     it('does not call findApiKeyById when connection profile has no apiKeyId', async () => {
-      const profileNoKey = { ...MOCK_CONNECTION_PROFILE, apiKeyId: null };
+      const profileNoKey = { ...MOCK_CONNECTION_PROFILE, provider: 'OLLAMA', apiKeyId: null };
       const repos = makeMockRepos({
         connections: {
           findById: jest.fn().mockResolvedValue(null),

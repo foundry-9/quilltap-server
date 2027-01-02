@@ -22,6 +22,7 @@ import { ApiKeyTestSchema, ApiKeyUpdateSchema } from '@/lib/api-keys/api-key-inp
 import { notFound, badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
 import { API } from '@/lib/api/contract';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { isKeySwitchedOff, switchedOffKeyMessage } from '@/lib/profiles/resolve-api-key';
 import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 
 /**
@@ -135,9 +136,9 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 
       logger.info('[API Keys v1] Key updated', { keyId: id });
 
-      // A key that now has a value may be the one a held embedding job
-      // waits for (#648).
-      if (apiKey !== undefined) {
+      // A key that now has a value, or is switched on, may be the one a held
+      // embedding job waits for (#648).
+      if (apiKey !== undefined || isActive === true) {
         await releaseEmbeddingJobsAwaitingKey();
       }
 
@@ -214,6 +215,18 @@ async function handleTestKey(
 
       if (!apiKey) {
         return notFound('API key');
+      }
+
+      if (isKeySwitchedOff(apiKey)) {
+        logger.debug('[API Keys v1] Not testing a key that is switched off', { keyId: id });
+        return Response.json(
+          {
+            valid: false,
+            provider: apiKey.provider,
+            error: switchedOffKeyMessage(apiKey.label, 'Switch it on to test it.'),
+          },
+          { status: 400 }
+        );
       }
 
       // Get the API key value

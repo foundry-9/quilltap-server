@@ -18,6 +18,7 @@ import { logger } from '@/lib/logger'
 import { z } from 'zod'
 import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
+import { NoUsableKeyError } from '@/lib/llm/errors'
 import { damagedVisionChoice, listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
@@ -105,7 +106,7 @@ export async function handleAnalyzeImage(req: Request, { repos, user }: RequestC
 
     // User-facing errors (no vision provider, parse failures) are not server errors
     if (message.includes('No vision-capable') ||
-        message.includes('API key not found') ||
+        error instanceof NoUsableKeyError ||
         message.includes('The AI returned')) {
       logger.warn('[Wardrobe Image Analysis API] Analysis failed with user-facing error', {
         error: message,

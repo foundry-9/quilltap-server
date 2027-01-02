@@ -19,16 +19,16 @@ import {
 import { answerAsStream } from '@/__tests__/helpers/cheap-llm-stream'
 import { extractMemorySearchKeywords } from '../../recall/query'
 import { createLLMProvider } from '@/lib/llm'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }))
-jest.mock('@/lib/services/api-key.service', () => ({ getApiKeyForCheapLLMSelection: jest.fn() }))
+jest.mock('@/lib/services/api-key.service', () => ({ resolveCheapLLMApiKey: jest.fn() }))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn().mockResolvedValue(undefined) }))
 
 const mockCreateProvider = jest.mocked(createLLMProvider)
-const mockGetApiKey = jest.mocked(getApiKeyForCheapLLMSelection)
+const mockGetApiKey = jest.mocked(resolveCheapLLMApiKey)
 
 const sendMessage = jest.fn()
 // A background attempt is read as a stream, an interactive one as a plain
@@ -39,7 +39,7 @@ const streamMessage = (...args: unknown[]) => answerAsStream(sendMessage(...args
 beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers()
-  mockGetApiKey.mockResolvedValue('key-123')
+  mockGetApiKey.mockResolvedValue({ ok: true, apiKey: 'key-123' })
   mockCreateProvider.mockResolvedValue({ sendMessage, streamMessage } as never)
 })
 

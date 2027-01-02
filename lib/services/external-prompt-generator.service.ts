@@ -7,10 +7,8 @@
  * Markdown prompt using an LLM.
  */
 
-import { createLLMProvider } from '@/lib/llm';
-import { profileParams } from '@/lib/llm/cheap-llm';
+import { openModelRoute } from '@/lib/llm/model-route';
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
-import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { getSafeInputLimit, isContextWindowKnown, learnContextWindow } from '@/lib/llm/model-context-data';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { logger } from '@/lib/logger';
@@ -101,25 +99,11 @@ export async function generateExternalPrompt(
     maxTokens: request.maxTokens,
   });
 
-  // Ensure plugins are initialized
-  if (!isPluginSystemInitialized()) {
-    await initializePlugins();
+  const opened = await openModelRoute(repos, request.connectionProfileId);
+  if (!opened.ok) {
+    return { success: false, prompt: '', tokensUsed: 0, error: opened.message };
   }
-
-  // Resolve connection profile and API key
-  const profile = await repos.connections.findById(request.connectionProfileId);
-  if (!profile) {
-    log.warn('Connection profile not found', { connectionProfileId: request.connectionProfileId });
-    return { success: false, prompt: '', tokensUsed: 0, error: 'Connection profile not found' };
-  }
-
-  let apiKey = '';
-  if (profile.apiKeyId) {
-    const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
-    if (keyRecord) {
-      apiKey = keyRecord.key_value;
-    }
-  }
+  const { profile, provider, apiKey, params } = opened.route;
 
   // Fetch character data
   const character = await repos.characters.findById(characterId);
@@ -175,9 +159,8 @@ export async function generateExternalPrompt(
     return { success: false, prompt: '', tokensUsed: 0, error: errorMsg };
   }
 
-  // Create LLM provider and generate
+  // Generate
   try {
-    const provider = await createLLMProvider(profile.provider, profile.baseUrl ?? undefined);
     const messages = [
       { role: 'system' as const, content: metaSystemPrompt },
       { role: 'user' as const, content: userMessage },
@@ -192,7 +175,7 @@ export async function generateExternalPrompt(
         maxTokens: request.maxTokens,
         temperature: 0.7,
         cacheKey: buildCharacterCacheKey(characterId),
-        profileParameters: profileParams(profile),
+        profileParameters: params,
       },
       apiKey
     );

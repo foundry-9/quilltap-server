@@ -1,8 +1,7 @@
 /**
  * The connection-profile key helpers resolve through one door (#635).
  *
- * `resolveConnectionProfileApiKey`, `getApiKeyForConnectionProfile` and
- * `getApiKeyForCheapLLMSelection` all ask `resolveProfileApiKey` under the
+ * `resolveConnectionProfileApiKey` and `resolveCheapLLMApiKey` both ask `resolveProfileApiKey` under the
  * connection kind's rule, so they agree: a key the profile names is sent
  * whatever the provider (Bug 81: an OpenAI-Compatible endpoint that merely
  * accepts a key must still get it); without one, a provider that needs none
@@ -11,8 +10,7 @@
  */
 
 import {
-  getApiKeyForCheapLLMSelection,
-  getApiKeyForConnectionProfile,
+  resolveCheapLLMApiKey,
   resolveConnectionProfileApiKey,
 } from '@/lib/services/api-key.service'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -95,7 +93,7 @@ describe('resolveConnectionProfileApiKey', () => {
   })
 })
 
-describe('getApiKeyForConnectionProfile and getApiKeyForCheapLLMSelection', () => {
+describe('resolveCheapLLMApiKey', () => {
   const hostedKeyless = { id: 'p-oac', provider: 'OPENAI_COMPATIBLE', apiKeyId: null }
   const dangling = { id: 'p-dangling', provider: 'OPENAI_COMPATIBLE', apiKeyId: 'key-deleted' }
   const keyed = { id: 'p-ant', provider: 'ANTHROPIC', apiKeyId: 'key-anthropic' }
@@ -110,26 +108,24 @@ describe('getApiKeyForConnectionProfile and getApiKeyForCheapLLMSelection', () =
   })
 
   it('a hosted provider that needs no key sends an empty key, local or not', async () => {
-    await expect(getApiKeyForConnectionProfile('p-oac')).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection(selection('p-oac', false))).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection(selection('p-oac', true))).resolves.toBe('')
+    await expect(resolveCheapLLMApiKey(selection('p-oac', false))).resolves.toEqual({ ok: true, apiKey: '' })
+    await expect(resolveCheapLLMApiKey(selection('p-oac', true))).resolves.toEqual({ ok: true, apiKey: '' })
   })
 
   it('a profile naming a deleted key fails, local or not', async () => {
-    await expect(getApiKeyForConnectionProfile('p-dangling')).resolves.toBeNull()
-    await expect(getApiKeyForCheapLLMSelection(selection('p-dangling', true))).resolves.toBeNull()
-    await expect(getApiKeyForCheapLLMSelection(selection('p-dangling', false))).resolves.toBeNull()
+    await expect(resolveCheapLLMApiKey(selection('p-dangling', true))).resolves.toMatchObject({ ok: false })
+    await expect(resolveCheapLLMApiKey(selection('p-dangling', false))).resolves.toMatchObject({ ok: false })
   })
 
-  it('a stored key is sent; a Courier profile sends none; a missing profile is null', async () => {
-    await expect(getApiKeyForConnectionProfile('p-ant')).resolves.toBe('sk-ant')
-    await expect(getApiKeyForConnectionProfile('p-courier')).resolves.toBe('')
-    await expect(getApiKeyForConnectionProfile('p-gone')).resolves.toBeNull()
+  it('a stored key is sent; a Courier profile sends none; a missing profile is refused', async () => {
+    await expect(resolveCheapLLMApiKey(selection('p-ant', false))).resolves.toEqual({ ok: true, apiKey: 'sk-ant' })
+    await expect(resolveCheapLLMApiKey(selection('p-courier', false))).resolves.toEqual({ ok: true, apiKey: '' })
+    await expect(resolveCheapLLMApiKey(selection('p-gone', false))).resolves.toEqual({ ok: false, message: 'Connection profile not found' })
   })
 
   it('a selection with no profile sends an empty key only when it is local', async () => {
-    await expect(getApiKeyForCheapLLMSelection(selection(undefined, true))).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection(selection(undefined, false))).resolves.toBeNull()
+    await expect(resolveCheapLLMApiKey(selection(undefined, true))).resolves.toEqual({ ok: true, apiKey: '' })
+    await expect(resolveCheapLLMApiKey(selection(undefined, false))).resolves.toMatchObject({ ok: false })
   })
 })
 

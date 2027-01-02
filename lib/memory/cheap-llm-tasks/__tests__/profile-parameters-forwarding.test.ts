@@ -9,22 +9,22 @@
 import { executeCheapLLMTask } from '../core-execution'
 import { createLLMProvider } from '@/lib/llm'
 import { answerAsStream } from '@/__tests__/helpers/cheap-llm-stream'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }))
-jest.mock('@/lib/services/api-key.service', () => ({ getApiKeyForCheapLLMSelection: jest.fn() }))
+jest.mock('@/lib/services/api-key.service', () => ({ resolveCheapLLMApiKey: jest.fn() }))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn().mockResolvedValue(undefined) }))
 
 const mockCreateProvider = jest.mocked(createLLMProvider)
-const mockGetApiKey = jest.mocked(getApiKeyForCheapLLMSelection)
+const mockGetApiKey = jest.mocked(resolveCheapLLMApiKey)
 
 const sendMessage = jest.fn()
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockGetApiKey.mockResolvedValue('key-123')
+  mockGetApiKey.mockResolvedValue({ ok: true, apiKey: 'key-123' })
   sendMessage.mockResolvedValue({ content: '{"ok":true}', usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } })
   mockCreateProvider.mockResolvedValue({
     sendMessage,

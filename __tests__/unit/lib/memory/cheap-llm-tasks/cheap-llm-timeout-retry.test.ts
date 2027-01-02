@@ -48,7 +48,7 @@ jest.mock('@/lib/llm', () => ({
 }));
 
 jest.mock('@/lib/services/api-key.service', () => ({
-  getApiKeyForCheapLLMSelection: jest.fn(async () => 'sk-test'),
+  resolveCheapLLMApiKey: jest.fn(async () => ({ ok: true, apiKey: 'sk-test' })),
 }));
 
 jest.mock('@/lib/services/llm-logging.service', () => ({

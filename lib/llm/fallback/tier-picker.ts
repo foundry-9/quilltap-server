@@ -24,6 +24,9 @@ import { compareProfileStrength, standInRefusal } from '@/lib/llm/model-capabili
 import { providerCanTransportImages } from '@/lib/llm/image-transport'
 import { profileAllowsTools } from '@/lib/llm/profile-tools'
 import { acceptsApiKey, requiresApiKey } from '@/lib/plugins/provider-validation'
+import { isUnreadableError } from '@/lib/database/repository-errors'
+import { connectionProfileBase } from '@/lib/profiles/kind-descriptors'
+import { resolveProfileApiKey, type ProfileKeyRepos } from '@/lib/profiles/resolve-api-key'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { FallbackContext } from './types'
 
@@ -167,4 +170,37 @@ export function pickTierCandidate(
   })
 
   return pick
+}
+
+/**
+ * {@link pickTierCandidate}, passing over a candidate whose key turns out to
+ * be gone or switched off: such a route counts as one without a key, and the
+ * chain has one automatic pick to spend. Only the candidate picked is looked
+ * up, so the usual case costs one read. A key that cannot be read passes
+ * nobody over; the call that needs it says so.
+ */
+export async function pickKeyedTierCandidate(
+  repos: ProfileKeyRepos,
+  failed: ConnectionProfile,
+  allProfiles: ConnectionProfile[],
+  context: FallbackContext
+): Promise<ConnectionProfile | null> {
+  const passedOver: string[] = []
+  for (;;) {
+    const pick = pickTierCandidate(failed, allProfiles, {
+      ...context,
+      alreadyTried: [...context.alreadyTried, ...passedOver],
+    })
+    if (!pick?.apiKeyId) return pick
+    try {
+      const key = await resolveProfileApiKey(repos, pick, connectionProfileBase)
+      if (key.ok) return pick
+      logger.debug('Tier picker passed over a candidate whose key cannot be used', { profileId: pick.id, reason: key.reason })
+      passedOver.push(pick.id)
+    } catch (error) {
+      if (!isUnreadableError(error)) throw error
+      logger.warn('Tier picker could not read its candidate\'s key', { profileId: pick.id, error: error.message })
+      return pick
+    }
+  }
 }

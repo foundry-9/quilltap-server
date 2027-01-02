@@ -24,7 +24,7 @@
  * @module memory/cheap-llm-tasks/fallback
  */
 
-import { buildFallbackChain, pickTierCandidate, type FallbackContext } from '@/lib/llm/fallback'
+import { buildFallbackChain, pickKeyedTierCandidate, type FallbackContext } from '@/lib/llm/fallback'
 import { selectionFromProfile, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
@@ -122,7 +122,7 @@ export async function buildCheapFallbackSelections(opts: {
     sortIndex: 0,
   } as ConnectionProfile
 
-  const pick = pickTierCandidate(syntheticFailed, cheapProfiles, context)
+  const pick = await pickKeyedTierCandidate(repos, syntheticFailed, cheapProfiles, context)
   if (!pick) return []
 
   logger.info('[CheapLLM] Drafted a stand-in for a profile-less cheap route', {

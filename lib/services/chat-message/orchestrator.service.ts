@@ -93,6 +93,8 @@ import { attemptEmptyResponseRecovery } from './provider-failover.service'
 import { describeStreamError, openTurnStream, newSubmissionLedger, type SubmissionLedger } from './turn-stream'
 import { recordOperatorPost } from './operator-post.service'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
+import { NoUsableKeyError } from '@/lib/llm/errors'
+import { mayHaveStandIn } from '@/lib/llm/fallback'
 import {
   finishHeldPost,
   maybePauseForUserSeatTurn,
@@ -654,6 +656,7 @@ async function buildAndRunTurn(
     character,
     connectionProfile,
     apiKey: rawApiKey,
+    apiKeyFailure,
     imageProfileId,
     userParticipant,
     userParticipantId,
@@ -696,8 +699,7 @@ async function buildAndRunTurn(
     }
   }
 
-  // A held post is recorded even when the responder's profile has lost its key.
-  const apiKey = resolveTurnApiKey(connectionProfile, rawApiKey, { held: hold !== null })
+  const { apiKey, failure: responderKeyFailure } = resolveTurnApiKey(connectionProfile, rawApiKey, apiKeyFailure)
 
   // User identity: user-controlled character in chat → sole user-controlled
   // character → user profile → "User".
@@ -756,10 +758,7 @@ async function buildAndRunTurn(
     await repos.chats.update(chatId, { agentTurnCount: 0 })
   }
 
-  const bypassCompression = await spendFullContextRequest(repos, chat, hold !== null)
-  const contextCompressionSettings = resolveContextCompressionSettings(chatSettings)
   const { cheapLLMSelection, allProfiles } = await selectTurnCheapLLM({ repos, userId, chatSettings, connectionProfile })
-  const compressionEnabled = !!(contextCompressionSettings.enabled && cheapLLMSelection && !bypassCompression)
 
   const dangerState = await resolveMessageDangerState({
     repos,
@@ -777,6 +776,23 @@ async function buildAndRunTurn(
     encoder,
   })
   const { dangerFlags, conciergePolicy } = dangerState
+
+  // The profile this turn runs on has no key to send; the Concierge's desk
+  // brings its own. Its stand-ins are asked where a call fails
+  // (`runPrimaryStream`). With none to ask, or for a bid, which asks none, the
+  // turn is refused here, before the post is recorded or anything is spent.
+  const keyFailure = dangerState.effectiveProfile.id === connectionProfile.id ? responderKeyFailure : null
+  if (keyFailure && !hold) {
+    const goesOn = !isBid && mayHaveStandIn(connectionProfile)
+    logger.info('[Orchestrator] The responder\'s profile has no API key to send', {
+      chatId, profileId: connectionProfile.id, goesOn,
+    })
+    if (!goesOn) throw new NoUsableKeyError(keyFailure)
+  }
+
+  const bypassCompression = await spendFullContextRequest(repos, chat, hold !== null)
+  const contextCompressionSettings = resolveContextCompressionSettings(chatSettings)
+  const compressionEnabled = !!(contextCompressionSettings.enabled && cheapLLMSelection && !bypassCompression)
   // Flagged by the pre-screen, or headed straight for the uncensored desk on an
   // Unmoderated chat (which writes no per-message flags): either way the
   // failover service reads an empty body as a refusal and clears stand-ins for
@@ -1345,6 +1361,7 @@ async function buildAndRunTurn(
     isDangerousRouted:
       contentTreatedAsDangerous || streamingState.effectiveProfile.id !== connectionProfile.id,
     conciergePolicy,
+    keyFailure,
     streaming: streamingState,
     controller,
     encoder,

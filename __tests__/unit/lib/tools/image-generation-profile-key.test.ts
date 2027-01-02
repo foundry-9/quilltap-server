@@ -87,7 +87,7 @@ function imagePlugin(providerName: string, requiresApiKey: boolean) {
   } as any
 }
 
-function wire(profile: Record<string, unknown>, keyRow: { key_value: string } | null) {
+function wire(profile: Record<string, unknown>, keyRow: { key_value: string; label?: string; isActive?: boolean } | null) {
   const findApiKeyById = jest.fn(async () => keyRow)
   jest.mocked(getInstanceSettings).mockResolvedValue({
     conciergeSettings: { enabled: false, preScreen: { enabled: false } },
@@ -148,6 +148,12 @@ describe('a provider that needs a key', () => {
       expect(result).toMatchObject({ success: false, error: 'No API key configured' })
       expect(painter.generateImage).not.toHaveBeenCalled()
     }
+  })
+
+  it('draws nothing with a key that is switched off, and names it', async () => {
+    const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), { key_value: 'sk-invented-1', label: 'Work account', isActive: false })
+    await expect(run()).resolves.toMatchObject({ success: false, message: expect.stringContaining('The API key "Work account" is switched off.') })
+    expect(painter.generateImage).not.toHaveBeenCalled()
   })
 
   it('draws with the stored key', async () => {

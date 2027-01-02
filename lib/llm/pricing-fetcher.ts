@@ -7,6 +7,7 @@
  */
 
 import { Provider, ConnectionProfile } from '@/lib/schemas/types'
+import { isKeySwitchedOff } from '@/lib/profiles/resolve-api-key'
 import { getRepositories } from '@/lib/repositories/factory'
 import { hasModelCatalog } from '@/lib/plugins/provider-registry'
 import { readProviderModelCatalog } from '@/lib/llm/model-catalog'
@@ -326,24 +327,29 @@ async function fetchOpenRouterPricing(apiKey: string, onFailure?: () => void): P
   }
 }
 
+/** The stored key's value, or null when the key is gone or switched off. */
+async function readUsableKey(apiKeyId: string): Promise<string | null> {
+  const row = await getRepositories().connections.findApiKeyById(apiKeyId)
+  return row && !isKeySwitchedOff(row) ? row.key_value : null
+}
+
 /**
- * Get an API key for a provider from available profiles
+ * The key and address to read a provider's prices with: the first of its
+ * profiles whose key is there and switched on. A local provider needs no key,
+ * so when none has one its first profile is asked without.
  */
 async function getApiKeyForProvider(
   provider: Provider,
   profiles: ConnectionProfile[]
 ): Promise<{ apiKey: string; baseUrl?: string } | null> {
-  // A local provider needs no key, so any profile on it will do.
   const local = isLocalProvider(provider)
-  const profile = profiles.find(p => p.provider === provider && (p.apiKeyId || local))
-  if (!profile) return null
-  if (!profile.apiKeyId) return { apiKey: '', baseUrl: profile.baseUrl || undefined }
-
-  const repos = getRepositories()
-  const apiKeyRecord = await repos.connections.findApiKeyById(profile.apiKeyId)
-  if (!apiKeyRecord) return null
-
-  return { apiKey: apiKeyRecord.key_value, baseUrl: profile.baseUrl || undefined }
+  const candidates = profiles.filter(p => p.provider === provider && (p.apiKeyId || local))
+  for (const profile of candidates) {
+    const apiKey = profile.apiKeyId ? await readUsableKey(profile.apiKeyId) : ''
+    if (apiKey !== null) return { apiKey, baseUrl: profile.baseUrl || undefined }
+    logger.debug('Passed over a profile whose API key is gone or switched off', { context: 'getApiKeyForProvider', provider, profileId: profile.id })
+  }
+  return local && candidates.length > 0 ? { apiKey: '', baseUrl: candidates[0].baseUrl || undefined } : null
 }
 
 /**

@@ -102,6 +102,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
     connections: {
       findById: async (id: string) => profiles.find((p) => p.id === id) ?? null,
       findAll: async () => profiles,
+      findApiKeyById: async () => ({ key_value: 'not-a-real-key' }),
     },
   }
 }

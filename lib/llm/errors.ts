@@ -16,6 +16,19 @@ export class LLMProviderError extends Error {
 }
 
 /**
+ * A route has no API key to send: it names none, or the one it names is gone
+ * or switched off. Nothing was sent, and another route may have its key, so a
+ * fallback chain goes on. The message holds the key's label, which the person
+ * chose, so no pattern may read it for what a provider said.
+ */
+export class NoUsableKeyError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NoUsableKeyError'
+  }
+}
+
+/**
  * Token limit exceeded error
  * Thrown when the prompt is too long for the model's context window
  */
@@ -162,7 +175,8 @@ export function isUsageLimitError(error: unknown): boolean {
 
 /** Has the error said what it is, so that its wording must not be read for a size limit? */
 function saysAnotherKind(error: unknown): boolean {
-  return isRateLimitError(error)
+  return error instanceof NoUsableKeyError
+    || isRateLimitError(error)
     || isUsageLimitError(error)
     || (!!error && typeof error === 'object' && PLUGIN_CODES.has((error as { code?: unknown }).code))
 }
@@ -331,6 +345,7 @@ const TOOL_UNSUPPORTED_ERROR_PATTERNS = [
  * @returns True if the error is about unsupported tool calling
  */
 export function isToolUnsupportedError(error: unknown): boolean {
+  if (error instanceof NoUsableKeyError) return false
   const message = getErrorMessage(error)
   return TOOL_UNSUPPORTED_ERROR_PATTERNS.some(pattern => pattern.test(message))
 }

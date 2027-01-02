@@ -103,7 +103,7 @@ Some avatar-refresh tasks are held until a chat's next turn. Those show **Waitin
 
 Deleting a chat also deletes its tasks that have not started, including held and paused ones. A task that is already running is left to end.
 
-Embedding tasks (the ones that build search data) are held when their embedding profile's provider needs an API key and the profile has none. This happens most often after restoring a backup on another computer, because backups do not include keys. Those tasks show **Waiting for an API key**. They do not run, fail or use up their attempts. Add a key for the provider on the **API Keys** page in **Settings**, or choose a key in the embedding profile, and they start on their own. See [Backup & Restore](system-backup-restore.md).
+Embedding tasks (the ones that build search data) are held when their embedding profile's provider needs an API key and the profile has none, or its key is switched off. This happens most often after restoring a backup on another computer, because backups do not include keys. Those tasks show **Waiting for an API key**. They do not run, fail or use up their attempts. Add a key for the provider on the **API Keys** page in **Settings**, choose a key in the embedding profile, or switch the key on, and they start on their own. See [Backup & Restore](system-backup-restore.md).
 
 ## Start Queue and Stop Queue
 

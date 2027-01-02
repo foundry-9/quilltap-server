@@ -41,7 +41,7 @@ jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
 }))
 jest.mock('@/lib/services/api-key.service', () => ({
   resolveConnectionProfileApiKey: jest.fn(),
-  describeProfileApiKeyFailure: jest.fn((reason: string) => `key: ${reason}`),
+  describeProfileApiKeyFailure: jest.fn((failure: { reason: string }) => `key: ${failure.reason}`),
 }))
 jest.mock('@/lib/services/brahma-console/inline-profile', () => ({
   resolveInlineBrahmaConnectionProfile: jest.fn(),

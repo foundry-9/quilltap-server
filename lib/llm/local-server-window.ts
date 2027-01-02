@@ -31,6 +31,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { rewriteLocalhostUrl } from '@/lib/host-rewrite'
 import { hasModelCatalog } from '@/lib/plugins/provider-registry'
+import { isKeySwitchedOff } from '@/lib/profiles/resolve-api-key'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createCache } from '@/lib/utils/cache'
 import { isLocalProvider } from './local-providers'
@@ -87,9 +88,8 @@ export async function ensureLocalServerWindow(target: LocalServerModel): Promise
   const known = standingWindows.peek(key) ?? null
   const where = { provider, modelName, baseUrl: target.baseUrl ?? null }
   try {
-    const apiKey = apiKeyId
-      ? (await getRepositories().connections.findApiKeyById(apiKeyId))?.key_value ?? ''
-      : ''
+    const row = apiKeyId ? await getRepositories().connections.findApiKeyById(apiKeyId) : null
+    const apiKey = row && !isKeySwitchedOff(row) ? row.key_value : ''
     const { contextWindow: window, modelListed } = await resolveLearnedWindow(provider, modelName, apiKey, serverUrl(target.baseUrl))
     if (window === null && modelListed === false) {
       standingWindows.delete(key)

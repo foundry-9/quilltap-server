@@ -8,9 +8,11 @@
  * (`__tests__/unit/architecture/client-server-only-modules.test.ts`). The
  * pure questions are in `lib/profiles/usability.ts`.
  *
- * Every image path asks here (story backgrounds, avatars, wardrobe and item
- * pictures, the `generate_image` tool, the avatar preview, the Concierge's
- * image understudy), so a plugin whose image provider needs no key works
+ * Every kind of profile asks here: the image paths (story backgrounds,
+ * avatars, wardrobe and item pictures, the `generate_image` tool, the avatar
+ * preview, the Concierge's image understudy), the embedding calls and their
+ * held jobs, the background tasks, and every call by a connection profile
+ * (`openModelRoute`, `resolveConnectionProfileApiKey`). So a plugin whose image provider needs no key works
  * without one, and receives `''` as its key (the plugin SDK's contract). For
  * a provider that needs a key, and for one no installed plugin answers to,
  * each path behaves as it did when "usable" meant "has an `apiKeyId`".
@@ -20,6 +22,7 @@
  * @module profiles/resolve-api-key
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { logger } from '@/lib/logger'
 import { providerConfigRequirements } from '@/lib/plugins/provider-catalogue'
 import {
@@ -42,17 +45,52 @@ export interface StoredKeyedProfile extends KeyedProfile {
  * Why a profile could not give the key it should send. `no-key`: its
  * provider needs a key (or is unknown) and the profile names none.
  * `key-missing`: the profile names a key whose row is gone or holds no value.
+ * `key-off`: the key is there and the person has switched it off.
+ *
+ * A key that could not be read is none of these: the read throws.
  */
-export type ProfileApiKeyFailure = 'no-key' | 'key-missing'
+export type ProfileApiKeyFailure =
+  | { ok: false; reason: 'no-key' | 'key-missing' }
+  | { ok: false; reason: 'key-off'; keyLabel: string }
 
-export type ProfileApiKeyResult =
-  | { ok: true; apiKey: string }
-  | { ok: false; reason: ProfileApiKeyFailure }
+export type ProfileApiKeyResult = { ok: true; apiKey: string } | ProfileApiKeyFailure
+
+/** A stored key, as far as key resolution reads it. */
+interface StoredKey {
+  key_value?: string | null
+  label?: string
+  isActive?: boolean
+}
 
 /** The key store, as far as key resolution reads it. */
 export interface ProfileKeyRepos {
   connections: {
-    findApiKeyById(id: string): Promise<{ key_value?: string | null } | null>
+    findApiKeyById(id: string): Promise<StoredKey | null>
+  }
+}
+
+/** Whether the person has switched this key off. Nothing sends such a key. */
+export function isKeySwitchedOff(key: Pick<StoredKey, 'isActive'>): boolean {
+  return key.isActive === false
+}
+
+/** The sentence for a key that is switched off, and what to do about it. */
+export function switchedOffKeyMessage(
+  keyLabel: string,
+  wayOn = 'Switch it on under API Keys, or choose another key for this profile.',
+): string {
+  return `The API key "${keyLabel}" is switched off. ${wayOn}`
+}
+
+/** One sentence per reason, for the person. */
+export function describeKeyFailure(failure: ProfileApiKeyFailure): string {
+  switch (failure.reason) {
+    case 'no-key':
+      return 'No API key configured for this connection profile'
+    case 'key-missing':
+      return 'API key not found. Choose another key for this profile.'
+    case 'key-off':
+      return switchedOffKeyMessage(failure.keyLabel)
   }
 }
 
@@ -99,10 +137,13 @@ export function isStoredProfileUsable<P extends StoredKeyedProfile>(
 
 /**
  * The decrypted API key a profile sends. A key the profile names is read and
- * sent (and fails as `key-missing` when its row is gone or empty), whatever
- * the provider; without one, a provider that needs no key gets `''` and any
+ * sent (and fails as `key-missing` when its row is gone or empty, as `key-off`
+ * when it is switched off), whatever the provider; without one, a provider that needs no key gets `''` and any
  * other fails as `no-key`. Never logs the key, and never puts it in a
  * failure.
+ *
+ * @throws RepositoryReadError | InvalidRowError when the key cannot be read,
+ * which is never taken for a key that is gone or off
  */
 export async function resolveProfileApiKey<P extends StoredKeyedProfile>(
   repos: ProfileKeyRepos,
@@ -110,7 +151,8 @@ export async function resolveProfileApiKey<P extends StoredKeyedProfile>(
   rule?: ProfileKeyRule<P> | null,
 ): Promise<ProfileApiKeyResult> {
   if (profile.apiKeyId) {
-    const row = await repos.connections.findApiKeyById(profile.apiKeyId)
+    const { apiKeyId } = profile
+    const row = await withStrictRepositoryFailures(() => repos.connections.findApiKeyById(apiKeyId))
     if (!row?.key_value) {
       logger.debug('[Profiles] The profile\'s API key row is gone or empty', {
         context: LOG_CONTEXT,
@@ -118,6 +160,14 @@ export async function resolveProfileApiKey<P extends StoredKeyedProfile>(
         apiKeyId: profile.apiKeyId,
       })
       return { ok: false, reason: 'key-missing' }
+    }
+    if (isKeySwitchedOff(row)) {
+      logger.debug('[Profiles] The profile\'s API key is switched off', {
+        context: LOG_CONTEXT,
+        profileId: profile.id,
+        apiKeyId,
+      })
+      return { ok: false, reason: 'key-off', keyLabel: row.label ?? 'unnamed' }
     }
     return { ok: true, apiKey: row.key_value }
   }

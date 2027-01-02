@@ -13,6 +13,8 @@ import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
+import { embeddingProfileBase } from '@/lib/profiles/kind-descriptors'
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
@@ -157,19 +159,17 @@ export async function getEmbeddingProfile(profileId: string): Promise<EmbeddingP
 }
 
 /**
- * Get the decrypted API key for an embedding profile
+ * The key an embedding profile names, from the door every kind of profile
+ * asks; `''` when it names none or the one it names is gone.
+ *
+ * @throws EmbeddingNotSetUpError when the key is switched off
  */
-async function getApiKeyForProfile(
-  profile: EmbeddingProfile
-): Promise<string | null> {
-  if (!profile.apiKeyId) return null
-
-  const repos = getRepositories()
-  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
-
-  if (!apiKey) return null
-
-  return apiKey.key_value
+async function readNamedKey(profile: EmbeddingProfile): Promise<string> {
+  if (!profile.apiKeyId) return ''
+  const key = await resolveProfileApiKey(getRepositories(), profile, embeddingProfileBase)
+  if (key.ok) return key.apiKey
+  if (key.reason === 'key-off') throw new EmbeddingNotSetUpError(describeKeyFailure(key), profile.provider)
+  return ''
 }
 
 /**
@@ -201,11 +201,8 @@ async function generateApiEmbedding(
   const keyOffered = keyNamed && !!plugin && providerAcceptsApiKey(plugin.config)
 
   if (keyRequired || keyOffered) {
-    const key = resolvedApiKey !== undefined ? resolvedApiKey : await getApiKeyForProfile(profile)
-    if (!key) {
-      throw new EmbeddingNotSetUpError(`No API key found for ${providerName} embedding profile`, providerName)
-    }
-    apiKey = key
+    apiKey = resolvedApiKey !== undefined ? resolvedApiKey : await readNamedKey(profile)
+    if (!apiKey) throw new EmbeddingNotSetUpError(`No API key found for ${providerName} embedding profile`, providerName)
     logger.debug('[Embedding] Resolved API key for embedding profile', { provider: providerName, required: keyRequired })
   }
 

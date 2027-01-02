@@ -12,6 +12,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { acceptsApiKey, requiresApiKey } from '@/lib/plugins/provider-validation'
+import { describeKeyFailure } from '@/lib/profiles/resolve-api-key'
 import { getCheapLLMProvider, DEFAULT_CHEAP_LLM_CONFIG, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { computeSkipEligibility, qualifiesForTurnSkipping } from '@/lib/chat/turn-manager'
 import {
@@ -30,24 +31,34 @@ import { getErrorMessage } from '@/lib/error-utils'
 const logger = createServiceLogger('TurnPreparation')
 
 /**
- * The key a turn's request carries. The participant resolver has already
- * decrypted whatever key the profile holds; here a provider that *requires*
- * one refuses the turn without it, and a provider that merely *accepts* one
- * still gets it — `requiresApiKey` alone used to answer both questions and so
- * dropped the key an OpenAI-Compatible profile attached for a hosted endpoint
- * (bug 81). The Courier calls no provider and carries none. A held post
- * calls no provider either, so a missing key never stops it being recorded.
+ * The key a turn's request carries, or the sentence that says why there is
+ * none to send. The participant resolver has already decrypted whatever key
+ * the profile holds; a provider that merely *accepts* one still gets it —
+ * `requiresApiKey` alone used to answer both questions and so dropped the key
+ * an OpenAI-Compatible profile attached for a hosted endpoint (bug 81). A key
+ * the profile names that is gone, switched off or unreadable (`failure`, the
+ * resolver's sentence) is a failure for either kind: going out without it is
+ * never what the operator chose. The Courier calls no provider and carries
+ * none.
+ *
+ * Told and not thrown, because the turn may not need this key: a post may be
+ * held, a first line scripted, the chat at the uncensored desk, or a stand-in
+ * ready. Whoever calls the profile throws `NoUsableKeyError` in place of
+ * the call.
  */
 export function resolveTurnApiKey(
   connectionProfile: ConnectionProfile,
   rawApiKey: string,
-  options: { held?: boolean } = {}
-): string {
-  if (connectionProfile.transport === 'courier') return ''
-  if (requiresApiKey(connectionProfile.provider) && !rawApiKey && !options.held) {
-    throw new Error('No API key configured for this connection profile')
+  failure: string | null = null
+): { apiKey: string; failure: string | null } {
+  if (connectionProfile.transport === 'courier' || !acceptsApiKey(connectionProfile.provider)) {
+    return { apiKey: '', failure: null }
   }
-  return acceptsApiKey(connectionProfile.provider) ? rawApiKey : ''
+  if (failure) return { apiKey: '', failure }
+  if (requiresApiKey(connectionProfile.provider) && !rawApiKey) {
+    return { apiKey: '', failure: describeKeyFailure({ ok: false, reason: 'no-key' }) }
+  }
+  return { apiKey: rawApiKey, failure: null }
 }
 
 /** The operator's compression settings, or the schema's defaults. */

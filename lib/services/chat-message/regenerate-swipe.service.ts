@@ -33,6 +33,8 @@ import {
   getRoleplayTemplate,
 } from './participant-resolver.service'
 import { buildMessageContext } from './context-builder.service'
+import { resolveTurnApiKey } from './turn-preparation.service'
+import { NoUsableKeyError } from '@/lib/llm/errors'
 import { streamMessage } from './streaming.service'
 import { buildPlanSection } from '@/lib/storyteller/prompts'
 import { resolveUserIdentity } from './user-identity-resolver.service'
@@ -188,7 +190,12 @@ async function regenerateLine({
     isMultiCharacter,
   } = participantResult
   const connectionProfile = profileOverride?.profile ?? participantResult.connectionProfile
-  const apiKey = profileOverride?.apiKey ?? participantResult.apiKey
+  // A swipe on another profile does not ask after the responder's own key.
+  const { apiKey, failure: keyFailure } = profileOverride
+    ? { apiKey: profileOverride.apiKey, failure: null }
+    : resolveTurnApiKey(connectionProfile, participantResult.apiKey, participantResult.apiKeyFailure)
+  // A swipe asks the one profile and no stand-in, so nothing is built for it.
+  if (keyFailure) throw new NoUsableKeyError(keyFailure)
   if (profileOverride) {
     logger.info('[RegenerateSwipe] Regenerating on an override profile', {
       chatId: chat.id,

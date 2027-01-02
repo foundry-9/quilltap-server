@@ -28,7 +28,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { resolveWardrobeImageProfile } from '@/lib/image-gen/profile-resolution';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
@@ -64,8 +64,8 @@ export const NO_WARDROBE_IMAGE_PROFILE_MESSAGE =
 
 /** No usable profile: the route answers 400 with this message. */
 export class NoWardrobeImageProfileError extends Error {
-  constructor() {
-    super(NO_WARDROBE_IMAGE_PROFILE_MESSAGE);
+  constructor(message = NO_WARDROBE_IMAGE_PROFILE_MESSAGE) {
+    super(message);
     this.name = 'NoWardrobeImageProfileError';
   }
 }
@@ -207,7 +207,7 @@ export async function generateWardrobeItemImage(
 
   // The key the profile sends: its stored key, or '' when its provider needs none.
   const key = await resolveProfileApiKey(repos, profile);
-  if (!key.ok) throw new NoWardrobeImageProfileError();
+  if (!key.ok) throw new NoWardrobeImageProfileError(key.reason === 'key-off' ? describeKeyFailure(key) : undefined);
   const imageApiKey = key.apiKey;
 
   const [owner, components, projectOfficialMountPointId] = await Promise.all([

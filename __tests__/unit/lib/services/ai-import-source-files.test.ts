@@ -6,8 +6,6 @@
 
 import { runAIImportStreaming } from '@/lib/services/ai-import.service';
 import { createLLMProvider } from '@/lib/llm';
-import { isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
@@ -15,8 +13,8 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }));
-jest.mock('@/lib/startup', () => ({ initializePlugins: jest.fn(), isPluginSystemInitialized: jest.fn() }));
-jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: { isInitialized: jest.fn() } }));
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }));
+jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: {} }));
 jest.mock('@/lib/services/file-content-extractor', () => ({ extractFileContent: jest.fn() }));
 jest.mock('@/lib/instance-settings', () => ({ getCharacterGenerationSettings: jest.fn() }));
 jest.mock('@/lib/logger', () => {
@@ -41,7 +39,8 @@ const NOTES_LINK = {
 function makeRepos() {
   return {
     connections: {
-      findById: jest.fn().mockResolvedValue({ id: 'profile-1', userId: 'user-1', provider: 'TEST', modelName: 'm' }),
+      findById: jest.fn().mockResolvedValue({ id: 'profile-1', userId: 'user-1', provider: 'TEST', modelName: 'm', apiKeyId: 'key-1' }),
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'not-a-real-key' }),
     },
     docMountFileLinks: {
       findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id === NOTES_LINK.id).map(() => NOTES_LINK)),
@@ -60,8 +59,6 @@ describe('runAIImportStreaming — source files read from their links', () => {
       return { content: prompts.length === 1 ? JSON.stringify({ name: 'Ada Marsh' }) : '{}', finishReason: 'stop' };
     });
     jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
-    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
-    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
     jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 1 });
     jest.mocked(extractFileContent).mockResolvedValue({ success: true, content: 'Ada keeps a bookshop in Bath.', contentType: 'text' });
     const repos = makeRepos();

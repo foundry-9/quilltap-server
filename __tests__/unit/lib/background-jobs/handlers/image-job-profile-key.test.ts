@@ -38,7 +38,7 @@ function imagePlugin(providerName: string, requiresApiKey: boolean) {
   } as any
 }
 
-function wire(profile: { provider: string; apiKeyId: string | null }, keyRow: { key_value: string } | null) {
+function wire(profile: { provider: string; apiKeyId: string | null }, keyRow: { key_value: string; label?: string; isActive?: boolean } | null) {
   const findApiKeyById = jest.fn(async () => keyRow)
   jest.mocked(getRepositories).mockReturnValue({
     chats: {
@@ -95,6 +95,12 @@ describe.each([
       await expect(run()).resolves.toBeUndefined()
       expect(warnings()).toContain(missingKeyWarning)
     }
+  })
+
+  it('skips a profile whose key is switched off, and the warning names it', async () => {
+    wire({ provider: 'ACME_PAINT', apiKeyId: 'key-1' }, { key_value: 'sk-invented-3', label: 'Work account', isActive: false })
+    await expect(run()).resolves.toBeUndefined()
+    expect(JSON.stringify(jest.mocked(logger.warn).mock.calls)).toContain(String.raw`The API key \"Work account\" is switched off.`)
   })
 
   it('skips a profile without a key whose provider no plugin answers to', async () => {

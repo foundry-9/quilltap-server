@@ -8,8 +8,9 @@
  *
  * "Lacks a key" is the profile door's answer, `resolveProfileApiKey` with the
  * embedding kind's rule: the profile names no key and its provider needs one
- * (or no installed plugin answers to it), or the key it names is gone or
- * empty. A provider that needs no key (Built-in TF-IDF, Ollama) never lacks
+ * (or no installed plugin answers to it), or the key it names is gone, empty
+ * or switched off. A key that could not be read is none of these: the
+ * question throws. A provider that needs no key (Built-in TF-IDF, Ollama) never lacks
  * one.
  *
  * Server only (it reads the provider catalogue and the key store).

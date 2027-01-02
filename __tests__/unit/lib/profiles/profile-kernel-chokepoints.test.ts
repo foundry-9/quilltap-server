@@ -27,10 +27,17 @@
  *    legacy-field seeding, the keyless rule) are stated in
  *    `lib/profiles/kind-descriptors.ts` alone. The loops never ask which kind
  *    they serve.
+ *
+ *  - **One door to a profile that is ready to call** (refactor 5.1, S12.P12).
+ *    Under `lib/services`, `lib/llm` and `lib/embedding` a stored key is read,
+ *    and a text provider made, by `openModelRoute` (`lib/llm/model-route.ts`)
+ *    and the key's own door, `resolveProfileApiKey`; what else does either is
+ *    listed with its reason.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { defineFence } from '../../../helpers/fence'
 import { readSourceFiles, stripComments, REPO_ROOT } from '../../../helpers/source-tree'
 
 const NAMES_MODULE = 'lib/profiles/names.ts'
@@ -176,4 +183,42 @@ describe('profile kernel chokepoints: one import, restore and association loop',
     const code = stripComments(fs.readFileSync(path.join(REPO_ROOT, TRANSFER), 'utf8'))
     expect(code.match(/\.kind\s*[!=]==|['"](connection|image|embedding)['"]|\b(connections|imageProfiles|embeddingProfiles)\b|\btransport\b/g) ?? []).toEqual([])
   })
+})
+
+/** Where a service, a model module or an embedding call may still do by hand what the door does. */
+const CALL_ROOTS = ['lib/services', 'lib/llm', 'lib/embedding'] as const
+
+defineFence({
+  name: 'a stored API key read beside its door',
+  door: '`openModelRoute` (lib/llm/model-route.ts), or a wrapper in lib/services/api-key.service.ts when only the key is needed',
+  roots: CALL_ROOTS,
+  sees: ['lib/services/carina/carina.service.ts', 'lib/llm/vision-request.ts', 'lib/embedding/embedding-service.ts'],
+  find: /\bfindApiKeyById\s*\(/g,
+  allowed: {
+    'lib/services/chat-enrichment.service.ts': 'shows the name of the key beside the profile and sends nothing',
+    'lib/llm/cheap-model-resolver.ts': 'asks the provider for its cheapest model; a key that is off counts as none',
+    'lib/llm/local-reachability.ts': 'asks a local server whether it answers; a key that is off counts as none',
+    'lib/llm/local-server-window.ts': 'asks a local server for its window; a key that is off counts as none',
+    'lib/llm/pricing-fetcher.ts': 'reads prices with the first profile whose key is there and on',
+  },
+  catches: ['const row = await repos.connections.findApiKeyById(profile.apiKeyId)'],
+  passes: ['const key = await resolveProfileApiKey(repos, profile) // never findApiKeyById(id) here'],
+})
+
+defineFence({
+  name: 'a text provider made beside the door',
+  door: '`openModelRoute` (lib/llm/model-route.ts), which gives the provider with the key it is to be sent',
+  roots: CALL_ROOTS,
+  sees: ['lib/services/character-wizard.service.ts', 'lib/llm/model-route.ts'],
+  find: /\bcreateLLMProvider\s*\(/g,
+  allowed: {
+    'lib/llm/model-route.ts': 'this is the door itself',
+    'lib/llm/plugin-factory.ts': 'defines the function over the registry',
+    'lib/services/chat-message/streaming.service.ts': 'makes the stream with the key its caller resolved',
+    'lib/services/dangerous-content/gatekeeper.service.ts': 'calls a background selection, whose model and address may differ from those of the profile, until S12.P21',
+    'lib/llm/native-web-search.ts': 'makes the provider only; the key is its caller\'s',
+    'lib/llm/vision-request.ts': 'makes the provider only, once the picture fits; the key comes from resolveProfileApiKey',
+  },
+  catches: ['const provider = await createLLMProvider(profile.provider, profile.baseUrl)'],
+  passes: ['const { provider } = await requireModelRoute(repos, profileId)'],
 })

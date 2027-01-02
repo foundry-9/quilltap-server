@@ -58,7 +58,7 @@ import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
 import { getConciergeState } from '@/lib/concierge/chat-override'
 import { summarizeFallbackAttempts } from '@/lib/llm/fallback'
-import { isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
+import { NoUsableKeyError, isRecoverableRequestError, isToolUnsupportedError } from '@/lib/llm/errors'
 import { recordNativeToolRefusal } from '@/lib/llm/model-catalog'
 import { stripCharacterNamePrefix, normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
 
@@ -283,6 +283,12 @@ export interface RunPrimaryStreamOptions {
    * fallback chain runs.
    */
   conciergePolicy?: ResolvedConciergePolicy
+  /**
+   * Why the effective profile has no key to send (`resolveTurnApiKey`). The
+   * profile is then not called, and its stand-ins are asked as after a call
+   * that failed.
+   */
+  keyFailure?: string | null
   /** Mutated in place. */
   streaming: StreamingState
   controller: ReadableStreamDefaultController<Uint8Array>
@@ -312,7 +318,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
     chatId, userId, chat, character, characterParticipant, userParticipantId, isMultiCharacter,
     formattedMessages, modelParams, actualTools, useNativeWebSearch,
     stop, resolvedToolMode, formatToolsFor, preGeneratedAssistantMessageId,
-    attachedFiles, originalMessage, isDangerousRouted, conciergePolicy,
+    attachedFiles, originalMessage, isDangerousRouted, conciergePolicy, keyFailure,
     streaming, controller, encoder, preservePartialOnError,
     repos,
   } = opts
@@ -325,6 +331,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
   }))
 
   try {
+    if (keyFailure) throw new NoUsableKeyError(keyFailure)
     for await (const chunk of streamMessage({
       messages: formattedMessages,
       connectionProfile: streaming.effectiveProfile,

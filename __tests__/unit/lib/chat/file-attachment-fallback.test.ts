@@ -428,7 +428,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   it('flags suspicious LLM responses so the UI can warn the user', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
 
     const sendMessage = jest.fn().mockResolvedValue({
@@ -451,7 +451,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   ])('keeps a description that quotes the picture, and asks nobody else: %s', async (detail) => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
     const description = `A screenshot of a desktop window with a grey title bar and a dialog in the middle. ${detail}`
     const sendMessage = jest.fn().mockResolvedValue({ content: description, finishReason: 'stop', usage: visionUsage(40) })
@@ -467,7 +467,7 @@ describe('lib/chat/file-attachment-fallback', () => {
   it('logs the length of a rejected answer, never its text', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: baseProfile.id } as never)
     mockRepos.connections.findById.mockResolvedValue(baseProfile)
-    mockRepos.connections.findApiKeyById.mockResolvedValue(null)
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
     mockProfileSupportsMimeType.mockReturnValue(true)
     const answer = 'Error: not supported. A lighthouse with a green door.'
     const sendMessage = jest.fn().mockResolvedValue({ content: answer, finishReason: 'stop', usage: visionUsage(12) })

@@ -8,7 +8,7 @@
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { readOr } from '@/lib/database/repositories/read-or';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { logger } from '@/lib/logger';
@@ -98,6 +98,8 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     logger.warn('[StoryBackground] API key not found or invalid, skipping generation', {
       context: 'background-jobs.story-background',
       jobId: job.id,
+      profileId: imageProfile.id,
+      reason: describeKeyFailure(imageKey),
     });
     return;
   }

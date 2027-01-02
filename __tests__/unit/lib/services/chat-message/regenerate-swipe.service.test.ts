@@ -314,6 +314,26 @@ describe('regenerateMessageAsSwipe', () => {
     expect((repos as any).chats.addMessage).toHaveBeenCalledTimes(1)
   })
 
+  it('asks no model when the responder\'s key is switched off, except on a profile that has its own', async () => {
+    const responder = await resolveRespondingParticipant({} as never, chat)
+    const failure = 'The API key "Work account" is switched off.'
+    jest.mocked(resolveRespondingParticipant).mockResolvedValue({ ...responder, apiKey: '', apiKeyFailure: failure })
+    try {
+      const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
+      const swipe = (own: object) => regenerateMessageAsSwipe({
+        repos: buildRepos(), userId: 'user-1', chat, targetMessage: target,
+        allMessages: [makeMessage('msg-user', 'USER', now, 'p-revenant'), target], memories: 'keep', ...own,
+      })
+      await expect(swipe({})).rejects.toThrow(failure)
+      expect(streamMessage).not.toHaveBeenCalled()
+
+      await swipe({ profileOverride: { profile: responder.connectionProfile, apiKey: 'its-own' } })
+      expect(streamMessage.mock.calls[0][0]).toMatchObject({ apiKey: 'its-own' })
+    } finally {
+      jest.mocked(resolveRespondingParticipant).mockResolvedValue(responder)
+    }
+  })
+
   it('logs the re-roll against the chat and the swipe it produced, so the Inspector can find it', async () => {
     const repos = buildRepos()
     const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')

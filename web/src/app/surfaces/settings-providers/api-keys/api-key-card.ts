@@ -2,13 +2,15 @@ import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input }
 
 import type { ApiKeyListRow } from '@/lib/api/contract/responses/api-keys';
 
-import { SettingsCard, SettingsCardHeaderExtra, type SettingsCardAction } from '../../../ui/settings-card';
+import { SettingsCard, SettingsCardHeaderExtra, type SettingsCardAction, type SettingsCardBadge } from '../../../ui/settings-card';
 import { PersonaBadge } from '../../settings/persona-badge';
 import type { ApiKeyActions } from './api-key-actions';
 
 /**
  * One API key as the settings lists show it: label, provider and preview, a
  * Test button, delete-with-confirm, last-used date and the latest test result.
+ * A key that is switched off says so, and offers the switch in place of the
+ * test: nothing is sent with it until it is on.
  * Shared by the API Keys card and the per-provider cards, so the two rows can
  * never drift apart.
  *
@@ -24,6 +26,7 @@ import type { ApiKeyActions } from './api-key-actions';
     <qt-settings-card
       [title]="apiKey().label"
       [subtitle]="apiKey().provider + ' • ' + apiKey().keyPreview"
+      [badges]="badges()"
       [actions]="cardActions()"
       [deleteConfig]="{
         confirming: actions().deleteConfirmId() === apiKey().id,
@@ -36,6 +39,9 @@ import type { ApiKeyActions } from './api-key-actions';
     >
       @if (badged()) {
         <qt-persona-badge qtSettingsCardHeaderExtra persona="saquel" />
+      }
+      @if (off()) {
+        <p class="qt-text-small">This key has been sent off duty: no errand in the house will carry it until it is switched on again.</p>
       }
       @if (lastUsed(); as date) {
         <p class="qt-text-xs">Last used: {{ date }}</p>
@@ -57,13 +63,30 @@ export class ApiKeyCard {
     const at = this.apiKey().lastUsed;
     return at ? new Date(at).toLocaleDateString() : null;
   });
-  protected readonly cardActions = computed<SettingsCardAction[]>(() => [
-    {
-      label: 'Test',
-      run: () => void this.actions().test(this.apiKey().id),
-      variant: 'secondary',
-      loading: this.actions().testingKeyId() === this.apiKey().id,
-      loadingLabel: 'Testing...',
-    },
-  ]);
+  protected readonly off = computed(() => !this.apiKey().isActive);
+  protected readonly badges = computed<SettingsCardBadge[]>(() => (this.off() ? [{ text: 'Switched off', variant: 'warning' }] : []));
+  protected readonly cardActions = computed<SettingsCardAction[]>(() => {
+    const { id, label } = this.apiKey();
+    if (this.off()) {
+      return [
+        {
+          label: 'Switch on',
+          name: `Switch on the key “${label}”`,
+          run: () => void this.actions().switchOn(id),
+          variant: 'primary',
+          loading: this.actions().switchingKeyId() === id,
+          loadingLabel: 'Switching on...',
+        },
+      ];
+    }
+    return [
+      {
+        label: 'Test',
+        run: () => void this.actions().test(id),
+        variant: 'secondary',
+        loading: this.actions().testingKeyId() === id,
+        loadingLabel: 'Testing...',
+      },
+    ];
+  });
 }

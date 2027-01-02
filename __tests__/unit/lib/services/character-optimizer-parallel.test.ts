@@ -12,8 +12,6 @@
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.service';
 import { createLLMProvider } from '@/lib/llm';
-import { isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { createMockCharacter } from '../fixtures/test-factories';
@@ -22,8 +20,8 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }));
-jest.mock('@/lib/startup', () => ({ initializePlugins: jest.fn(), isPluginSystemInitialized: jest.fn() }));
-jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: { isInitialized: jest.fn() } }));
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }));
+jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: {} }));
 jest.mock('@/lib/embedding/embedding-service', () => ({
   generateEmbeddingForUser: jest.fn(),
   isEmbeddingAvailable: jest.fn().mockResolvedValue(false),
@@ -82,7 +80,8 @@ function makeRepos() {
       searchByContentAboutCharacter: jest.fn().mockResolvedValue([]),
     },
     connections: {
-      findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm' }),
+      findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm', apiKeyId: 'key-1' }),
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'not-a-real-key' }),
     },
     wardrobe: { findByCharacterId: jest.fn().mockResolvedValue([]) },
   } as unknown as RepositoryContainer;
@@ -133,8 +132,6 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
       }
     });
     jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
-    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
-    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
 
   async function run(maxParallelCalls: number | null) {

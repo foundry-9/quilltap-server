@@ -441,6 +441,28 @@ describe('classifyContent', () => {
       expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 50, totalTokens: 150 })
     })
 
+    it('passes over a key that is switched off for the next profile of the provider', async () => {
+      const openai = {
+        metadata: { providerName: 'OPENAI' },
+        moderate: jest.fn().mockResolvedValue({ flagged: false, categories: [] }),
+      }
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockReturnValue([openai])
+      useFakeRepositories({
+        connections: {
+          findAll: async () => [
+            { id: 'c1', provider: 'OPENAI', apiKeyId: 'off' },
+            { id: 'c2', provider: 'OPENAI', apiKeyId: 'on' },
+          ] as never,
+          findApiKeyById: async (id) => ({ id, label: id, key_value: `value-${id}`, isActive: id === 'on' }) as never,
+        },
+      })
+
+      const content = 'Content for the switched-off key test'
+      await classifyContent(content, mockCheapLLMSelection, userId, mockSettings, chatId)
+
+      expect(openai.moderate.mock.calls).toEqual([[content, 'value-on']])
+    })
+
     it('prefers a free moderation provider over a billed one registered first', async () => {
       const nanogpt = { metadata: { providerName: 'NANOGPT' }, moderate: jest.fn() }
       const openai = {

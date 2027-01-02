@@ -14,9 +14,10 @@ import {
 } from '@/lib/llm/pricing-fetcher'
 import { hasModelCatalog } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
@@ -117,6 +118,23 @@ describe("an OpenRouter profile's prices", () => {
     const all = await getProviderPricing('OPENROUTER')
     expect(all.map(m => m.modelId)).toEqual(['vendor/cheap', 'openai/gpt-4o', 'vendor/dear'])
     expect(all[0]).toMatchObject({ supportsVision: false, supportsTools: false })
+  })
+
+  it('are read with the next profile\'s key when the first one\'s is switched off', async () => {
+    jest.mocked(getRepositories).mockReturnValue(fakeRepositories({
+      connections: {
+        findAll: async () => [
+          { id: 'p1', provider: 'OPENROUTER', apiKeyId: 'off', baseUrl: null },
+          { id: 'p2', provider: 'OPENROUTER', apiKeyId: 'on', baseUrl: null },
+        ] as never,
+        findApiKeyById: async (id) => ({ id, label: id, key_value: `key-${id}`, isActive: id === 'on' }) as never,
+      },
+    }).container)
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => CATALOG })
+
+    await getModelPricing('OPENROUTER', 'vendor/dear')
+
+    expect(fetchMock.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(['Bearer key-on'])
   })
 
   it('are empty on an HTTP error, so no price is found', async () => {

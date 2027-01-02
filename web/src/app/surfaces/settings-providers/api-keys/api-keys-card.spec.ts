@@ -80,6 +80,46 @@ describe('qt-api-keys-card', () => {
     await until(() => expect(words(card('Vectory key'))).toContain('Connection failed'));
   });
 
+  describe('a key that is switched off', () => {
+    const PUT = 'PUT /api/v1/api-keys/key-acme';
+    const switchName = 'Switch on the key “Acme key”';
+    function withOff(routes: Record<string, RouteAnswer> = {}) {
+      let isActive = false;
+      return open({
+        [LIST]: () => ({ apiKeys: KEYS.map((key) => (key.id === 'key-acme' ? { ...key, isActive } : key)) }),
+        [PUT]: () => {
+          isActive = true;
+          return { apiKey: { id: 'key-acme', isActive } };
+        },
+        ...routes,
+      });
+    }
+
+    it('says so on its card alone, and offers the switch in place of the test', async () => {
+      await withOff();
+      expect(words(card('Acme key'))).toContain('Switched off');
+      expect(hasButton('Test', card('Acme key'))).toBe(false);
+      expect(button(switchName, card('Acme key')).textContent?.trim()).toBe('Switch on');
+      expect(words(card('OpenAI key'))).not.toContain('Switched off');
+      expect(hasButton('Test', card('OpenAI key'))).toBe(true);
+    });
+
+    it('is switched on by its button, and the list is read again', async () => {
+      const { until, requests } = await withOff();
+      button(switchName, card('Acme key')).click();
+      await until(() => expect(words(card('Acme key'))).not.toContain('Switched off'));
+      expect(sent(requests, PUT)).toEqual([{ isActive: true }]);
+      expect(hasButton('Test', card('Acme key'))).toBe(true);
+    });
+
+    it('shows why it could not be switched on, and stays off', async () => {
+      const { until } = await withOff({ [PUT]: () => new Response('{"error":"The switch is stuck"}', { status: 500 }) });
+      button(switchName, card('Acme key')).click();
+      await until(() => expect(words(card('Acme key'))).toContain('The switch is stuck'));
+      expect(words(card('Acme key'))).toContain('Switched off');
+    });
+  });
+
   it('deletes a key only once confirmed, and reads the list again', async () => {
     const { until, requests, reads } = await open({ 'DELETE /api/v1/api-keys/key-acme': { success: true } });
     const deletes = () => requests.filter((one) => one.method === 'DELETE').map((one) => one.url);

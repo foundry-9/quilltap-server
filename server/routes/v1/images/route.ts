@@ -36,7 +36,7 @@ import { NoPicturesError, storeEachPicture } from '@/lib/image-gen/store-each';
 import { findUncensoredBadges } from '@/lib/photos/uncensored-images';
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { imageProfileBase } from '@/lib/profiles/kind-descriptors';
 import type { ConnectionProfile, ImageProfile } from '@/lib/schemas/types';
 import { appendKnownThings, loadImageAtlasView, resolveAtlasImageReferences } from '@/lib/atlas/image-reference';
@@ -248,7 +248,9 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
       profileId,
       reason: key.reason,
     });
-    return badRequest(`Image profile "${profile.name}" does not have a valid API key configured`);
+    return badRequest(key.reason === 'key-off'
+      ? describeKeyFailure(key)
+      : `Image profile "${profile.name}" does not have a valid API key configured`);
   }
   let apiKey = key.apiKey;
 

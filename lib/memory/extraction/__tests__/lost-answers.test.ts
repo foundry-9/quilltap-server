@@ -22,7 +22,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 }))
 jest.mock('@/lib/services/system-events.service', () => ({ createMemoryExtractionEvent: jest.fn() }))
 jest.mock('@/lib/services/cost-estimation.service', () => ({ estimateMessageCost: jest.fn(async () => ({ cost: 0 })) }))
-jest.mock('@/lib/services/api-key.service', () => ({ getApiKeyForCheapLLMSelection: jest.fn(async () => 'sk-test') }))
+jest.mock('@/lib/services/api-key.service', () => ({ resolveCheapLLMApiKey: jest.fn(async () => ({ ok: true, apiKey: 'sk-test' })) }))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(async () => undefined) }))
 jest.mock('@/lib/services/dangerous-content/refusal-ledger', () => ({ recordModerationRefusal: jest.fn(async () => undefined) }))
 jest.mock('@/lib/memory/cheap-llm-tasks/fallback', () => ({ buildCheapFallbackSelections: jest.fn(async () => []) }))

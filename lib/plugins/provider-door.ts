@@ -94,6 +94,7 @@ export interface ProviderDoorRefusal {
 export type ProviderDoorRefusalReason =
   | 'key-not-found'
   | 'key-for-another-provider'
+  | 'key-switched-off'
   | 'key-required'
   | 'base-url-required'
   | 'invalid-config'
@@ -153,6 +154,7 @@ function refusal(status: 400 | 404, message: string, reason: ProviderDoorRefusal
 function targetRefusal(target: Extract<ProviderTargetResult, { ok: false }>): ProviderDoorRefusal {
   if (target.status === 404) return refusal(404, target.message, 'key-not-found')
   if (target.message.startsWith('API key provider')) return refusal(400, target.message, 'key-for-another-provider')
+  if (target.keyOff) return refusal(400, target.message, 'key-switched-off')
   if (target.message.startsWith('Base URL')) return refusal(400, target.message, 'base-url-required')
   return refusal(400, target.message, 'key-required')
 }

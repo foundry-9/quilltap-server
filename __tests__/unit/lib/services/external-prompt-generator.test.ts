@@ -20,10 +20,7 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/startup', () => ({
-  initializePlugins: jest.fn().mockResolvedValue(undefined),
-  isPluginSystemInitialized: jest.fn().mockReturnValue(true),
-}));
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn().mockResolvedValue(undefined) }));
 
 const mockSendMessage = jest.fn();
 
@@ -234,30 +231,6 @@ describe('generateExternalPrompt', () => {
     expect(result.prompt).toBe('');
     expect(result.tokensUsed).toBe(0);
     expect(mockSendMessage).not.toHaveBeenCalled();
-  });
-
-  // 5. API key not found (proceeds with empty key)
-  it('uses empty API key when key record not found', async () => {
-    const repos = makeRepos({
-      connections: {
-        findById: jest.fn().mockResolvedValue({
-          id: 'conn-1',
-          provider: 'openai',
-          modelName: 'gpt-4',
-          baseUrl: null,
-          apiKeyId: 'key-missing',
-        }),
-        findApiKeyById: jest.fn().mockResolvedValue(null),
-      },
-    });
-    const request = makeRequest();
-
-    await generateExternalPrompt('char-1', request, 'user-1', repos);
-
-    // Provider sendMessage should have been called with empty string as API key
-    expect(mockSendMessage).toHaveBeenCalled();
-    const apiKeyArg = mockSendMessage.mock.calls[0][1];
-    expect(apiKeyArg).toBe('');
   });
 
   // 6. LLM provider is called with correct assembled prompt

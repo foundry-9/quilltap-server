@@ -10,8 +10,7 @@ import sharp from 'sharp';
 
 import { runCharacterWizard, type WizardRequest } from '@/lib/services/character-wizard.service';
 import { createLLMProvider } from '@/lib/llm';
-import { isPluginSystemInitialized } from '@/lib/startup';
-import { getAttachmentSupport, providerRegistry } from '@/lib/plugins/provider-registry';
+import { getAttachmentSupport } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { LLM_TRANSPORT_MAX_EDGE } from '@/lib/files/llm-image-budget';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
@@ -22,9 +21,9 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }));
-jest.mock('@/lib/startup', () => ({ initializePlugins: jest.fn(), isPluginSystemInitialized: jest.fn() }));
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }));
 jest.mock('@/lib/plugins/provider-registry', () => ({
-  providerRegistry: { isInitialized: jest.fn() },
+  providerRegistry: {},
   getAttachmentSupport: jest.fn(),
 }));
 jest.mock('@/lib/services/file-content-extractor', () => ({ extractFileContent: jest.fn() }));
@@ -76,7 +75,7 @@ const DECLARATIONS: Record<string, unknown> = {
   OLLAMA: { supportsAttachments: false, supportedMimeTypes: [] },
 };
 
-const SEEING = { id: 'profile-1', name: 'Seeing', userId: 'user-1', provider: 'TEST', modelName: 'm', supportsImageUpload: true };
+const SEEING = { id: 'profile-1', name: 'Seeing', userId: 'user-1', provider: 'TEST', modelName: 'm', apiKeyId: 'first', supportsImageUpload: true };
 
 function makeRepos(...profiles: Array<Record<string, unknown>>) {
   const known = profiles.length > 0 ? profiles : [SEEING];
@@ -126,8 +125,6 @@ describe('the AI Wizard — source files read from their links', () => {
       return { content: 'A tall woman with ink-stained fingers.', finishReason: 'stop', usage: { promptTokens: 900, completionTokens: 10, totalTokens: 910 }, ...(params.messages[0].attachments ? imageAnswer : {}) };
     });
     jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
-    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
-    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
     jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 1 });
     jest.mocked(readMountFileBytes).mockReset();
     jest.mocked(extractFileContent).mockReset();
@@ -200,14 +197,10 @@ describe('the AI Wizard — source files read from their links', () => {
       expect(calls).toHaveLength(0);
     });
 
-    it('asks the chosen vision profile, with its own key or none', async () => {
+    it('asks the chosen vision profile, with its own key, never the first one\'s', async () => {
       const blind = { ...SEEING, supportsImageUpload: false, apiKeyId: 'first' };
-      await describeImage(makeRepos(blind, { ...SEEING, id: 'profile-2', modelName: 'eyes' }), { visionProfileId: 'profile-2' });
+      await describeImage(makeRepos(blind, { ...SEEING, id: 'profile-2', modelName: 'eyes', apiKeyId: 'second' }), { visionProfileId: 'profile-2' });
       expect(calls[0]).toMatchObject({ model: 'eyes' });
-      expect(apiKeys).toEqual(['', 'secret-of-first']);
-
-      apiKeys.length = 0;
-      await describeImage(makeRepos(blind, { ...SEEING, id: 'profile-2', apiKeyId: 'second' }), { visionProfileId: 'profile-2' });
       expect(apiKeys).toEqual(['secret-of-second', 'secret-of-first']);
     });
 

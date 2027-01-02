@@ -9,18 +9,16 @@ import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream'
 import { getCharacterGenerationSettings } from '@/lib/instance-settings'
 import { createLLMProvider } from '@/lib/llm'
 import { readMountFileBytes } from '@/lib/mount-index/read-file'
-import { providerRegistry } from '@/lib/plugins/provider-registry'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 import { runAIImportStreaming, type AIImportRequest } from '@/lib/services/ai-import.service'
 import { runCharacterWizardStreaming, type WizardRequest } from '@/lib/services/character-wizard.service'
-import { isPluginSystemInitialized } from '@/lib/startup'
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }))
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }))
-jest.mock('@/lib/startup', () => ({ initializePlugins: jest.fn(), isPluginSystemInitialized: jest.fn() }))
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }))
 jest.mock('@/lib/plugins/provider-registry', () => ({
-  providerRegistry: { isInitialized: jest.fn() },
+  providerRegistry: {},
   getAttachmentSupport: jest.fn(),
 }))
 jest.mock('@/lib/instance-settings', () => ({ getCharacterGenerationSettings: jest.fn() }))
@@ -74,7 +72,8 @@ beforeEach(() => {
   prompts = []
   repos = useFakeRepositories({
     connections: {
-      findById: async () => ({ id: 'profile-1', name: 'House model', provider: 'TEST', modelName: 'm' }) as unknown as ConnectionProfile,
+      findById: async () => ({ id: 'profile-1', name: 'House model', provider: 'TEST', modelName: 'm', apiKeyId: 'key-1' }) as unknown as ConnectionProfile,
+      findApiKeyById: async () => ({ id: 'key-1', label: 'House key', key_value: 'not-a-real-key', isActive: true }) as never,
     },
     docMountFileLinks: { findByIdsWithContent: async (ids) => ids.filter((id) => id in FILES).map(link) },
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
@@ -90,8 +89,6 @@ beforeEach(() => {
     return { content: prompts.length <= 2 ? '{"name":"Ada Marsh"}' : 'I had rather not.', finishReason: 'stop' }
   }
   jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never)
-  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
-  jest.mocked(providerRegistry.isInitialized).mockReturnValue(true)
   jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls: 1 })
 })
 

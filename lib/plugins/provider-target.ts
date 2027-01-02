@@ -6,10 +6,11 @@
  * provider door (`lib/plugins/provider-door.ts`) resolves every list and
  * every probe here, and `POST /api/v1/models`'s model-management actions do
  * too. One rule for all of them: the provider name is upper-cased; a named
- * key must exist (404 otherwise) and be saved for that provider, or for a
- * legacy name of the same plugin (400 otherwise); a provider that requires a
- * base URL or an API key gets one (400 otherwise), unless the caller says it
- * has its own answer for a missing one (`baseUrlOptional`, `keyOptional`).
+ * key must exist (404 otherwise), be saved for that provider, or for a
+ * legacy name of the same plugin, and be switched on (400 otherwise); a
+ * provider that requires a base URL or an API key gets one (400 otherwise),
+ * unless the caller says it has its own answer for a missing one
+ * (`baseUrlOptional`, `keyOptional`).
  *
  * An unsaved key (`apiKey`, the setup wizard's "test before saving") is used
  * instead of a stored one and never stored. Neither kind of key is ever
@@ -20,6 +21,7 @@
 
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
+import { isKeySwitchedOff, switchedOffKeyMessage } from '@/lib/profiles/resolve-api-key'
 import { requiresApiKey, requiresBaseUrl } from './provider-validation'
 import { isSameProvider } from './provider-catalogue'
 
@@ -49,7 +51,7 @@ export interface ProviderTargetOptions {
 /** A checked target, or why it cannot be reached (with the HTTP status to answer). */
 export type ProviderTargetResult =
   | { ok: true; provider: string; apiKey: string; baseUrl: string | undefined }
-  | { ok: false; status: 400 | 404; message: string }
+  | { ok: false; status: 400 | 404; message: string; keyOff?: true }
 
 /**
  * Resolve and check a provider request's target. A stored key's value is
@@ -81,6 +83,10 @@ export async function resolveProviderTarget(
         keyProvider: keyRow.provider,
       })
       return { ok: false, status: 400, message: 'API key provider does not match the requested provider' }
+    }
+    if (isKeySwitchedOff(keyRow)) {
+      logger.debug('[ProviderTarget] Named API key is switched off', { provider })
+      return { ok: false, status: 400, message: switchedOffKeyMessage(keyRow.label), keyOff: true }
     }
     apiKey = keyRow.key_value ?? ''
   }

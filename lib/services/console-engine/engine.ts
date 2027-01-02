@@ -280,7 +280,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   // accept one — see Bug 81)
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    throw new Error(describeProfileApiKeyFailure(keyResolution.reason))
+    throw new Error(describeProfileApiKeyFailure(keyResolution))
   }
   const apiKey = keyResolution.apiKey
 

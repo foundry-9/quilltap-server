@@ -13,7 +13,8 @@ import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { collectLLMStream } from '@/lib/llm/collect-stream'
 import { LLMStreamStalledError } from '@/lib/llm/stream-watchdog'
 import { selectionFromProfile, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
+import { NoUsableKeyError } from '@/lib/llm/errors'
 import { getErrorMessage } from '@/lib/error-utils'
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
@@ -404,10 +405,9 @@ async function sendToProvider(
   latency: CheapLLMLatencyClass = 'background',
   requestedTemperature: number = DEFAULT_CHEAP_LLM_TEMPERATURE
 ): Promise<ProviderResponse> {
-  const apiKey = await getApiKeyForCheapLLMSelection(selection)
-  if (apiKey === null) {
-    throw new Error('No API key available for cheap LLM provider')
-  }
+  const key = await resolveCheapLLMApiKey(selection)
+  if (!key.ok) throw new NoUsableKeyError(key.message)
+  const { apiKey } = key
 
   const provider = await createLLMProvider(
     selection.provider,

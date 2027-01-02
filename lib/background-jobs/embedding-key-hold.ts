@@ -10,7 +10,8 @@
  * and the reindex fan-out), and a job that finds the key gone when it runs
  * puts itself back in the queue held. Saving a key releases them:
  * {@link releaseEmbeddingJobsAwaitingKey} runs after a key is stored, changed,
- * imported or attached to a profile.
+ * switched on, imported or attached to a profile. A key that is switched off
+ * is no key.
  *
  * @module background-jobs/embedding-key-hold
  */
@@ -51,13 +52,31 @@ export async function embeddingProfilesAwaitingKey(profileIds: Iterable<string>)
   return awaiting;
 }
 
+/** Whether the profile's jobs must go on waiting: it has no key, or its key could not be read. */
+async function stillLacksKey(
+  repos: ReturnType<typeof getRepositories>,
+  profile: Parameters<typeof embeddingProfileLacksKey>[1],
+): Promise<boolean> {
+  try {
+    return await embeddingProfileLacksKey(repos, profile);
+  } catch (error) {
+    logger.warn('[EmbeddingKeyHold] Could not read the embedding profile\'s key; its jobs stay held', {
+      context: LOG_CONTEXT,
+      profileId: profile.id,
+      error: getErrorMessage(error),
+    });
+    return true;
+  }
+}
+
 /**
  * Release the embedding jobs held for a key, for every embedding profile that
  * now has the key it needs (or needs none): HELD becomes PENDING, scheduled
  * now. Run in the parent after anything that can give a profile its key: an
- * API key created, changed or imported, the key association sweep, an
- * embedding profile saved with a key. Returns how many jobs were released.
- * Never throws.
+ * API key created, changed, switched on or imported, the key association
+ * sweep, an embedding profile saved with a key. A profile whose key cannot be
+ * read keeps its jobs held and does not stop the others. Returns how many jobs
+ * were released. Never throws.
  */
 export async function releaseEmbeddingJobsAwaitingKey(): Promise<number> {
   try {
@@ -66,7 +85,7 @@ export async function releaseEmbeddingJobsAwaitingKey(): Promise<number> {
     let released = 0;
     const releasedFor: string[] = [];
     for (const profile of profiles) {
-      if (await embeddingProfileLacksKey(repos, profile)) continue;
+      if (await stillLacksKey(repos, profile)) continue;
       const count = await repos.backgroundJobs.markHeldReleasedForPayload('EMBEDDING_GENERATE', 'profileId', profile.id);
       if (count > 0) {
         released += count;

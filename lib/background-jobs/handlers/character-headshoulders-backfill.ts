@@ -25,7 +25,7 @@ import {
   selectCheapLLMFromProfiles,
   type UserCheapLLMSelection,
 } from '@/lib/llm/cheap-llm-user-selection';
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service';
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service';
 import { createLLMProvider } from '@/lib/llm/plugin-factory';
 import {
   buildContextPrompt,
@@ -124,11 +124,12 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
   }
   const { selection } = resolved;
 
-  const apiKey = await getApiKeyForCheapLLMSelection(selection);
-  if (apiKey === null) {
+  const key = await resolveCheapLLMApiKey(selection);
+  if (!key.ok) {
     logger.warn('[HeadShouldersBackfill] No API key for cheap LLM selection, skipping', {
       context: CONTEXT,
       jobId: job.id,
+      reason: key.message,
     });
     return;
   }
@@ -141,7 +142,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
 
   const content = await generateField(
     provider,
-    apiKey,
+    key.apiKey,
     selection.modelName,
     contextPrompt,
     HEAD_AND_SHOULDERS_PHYSICAL_PROMPT,

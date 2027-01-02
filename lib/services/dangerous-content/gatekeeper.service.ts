@@ -23,7 +23,9 @@ import { createLLMProvider } from '@/lib/llm'
 import type { LLMMessage, LLMResponse } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getRepositories } from '@/lib/repositories/factory'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
+import { connectionProfileBase } from '@/lib/profiles/kind-descriptors'
+import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 
 import { getErrorMessage } from '@/lib/error-utils'
 import { createCache } from '@/lib/utils/cache'
@@ -272,7 +274,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
  * Auto-detect an API key for the moderation provider by scanning connection profiles.
  *
  * Looks for a connection profile whose provider matches the moderation provider's
- * providerName (e.g., 'OPENAI') and returns its decrypted API key.
+ * providerName (e.g., 'OPENAI') and returns its decrypted API key. A profile
+ * whose key is gone or switched off is passed over for the next one.
  *
  * @returns The decrypted API key, or null if no matching profile/key is found
  */
@@ -283,18 +286,13 @@ async function autoDetectModerationApiKey(
     const repos = getRepositories()
     const profiles = await repos.connections.findAll()
 
-    // Find first profile for the moderation provider that carries a key
-    const matchingProfile = profiles.find(p => p.provider === providerName && p.apiKeyId)
-    if (!matchingProfile?.apiKeyId) {
-      return null
+    for (const profile of profiles) {
+      if (profile.provider !== providerName || !profile.apiKeyId) continue
+      const key = await resolveProfileApiKey(repos, profile, connectionProfileBase)
+      if (key.ok) return key.apiKey
+      logger.debug('[Gatekeeper] Passed over a profile whose key cannot be used', { providerName, profileId: profile.id, reason: key.reason })
     }
-
-    const apiKey = await repos.connections.findApiKeyById(matchingProfile.apiKeyId)
-    if (!apiKey) {
-      return null
-    }
-
-    return apiKey.key_value
+    return null
   } catch (error) {
     logger.warn('[Gatekeeper] Failed to auto-detect moderation API key', {
       providerName,
@@ -508,14 +506,16 @@ async function runClassification(
 
     // Fall back to cheap LLM classification
     // Get API key
-    const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection)
-    if (apiKey === null) {
+    const route = await resolveCheapLLMApiKey(cheapLLMSelection)
+    if (!route.ok) {
       logger.warn('[Gatekeeper] No API key available for classification', {
         chatId,
         provider: cheapLLMSelection.provider,
+        reason: route.message,
       })
       return { verdict: 'unknown', why: 'no-route' }
     }
+    const { apiKey } = route
 
     // Build classification prompt
     let systemPrompt = CLASSIFICATION_SYSTEM_PROMPT

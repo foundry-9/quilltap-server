@@ -40,6 +40,7 @@ import type { WebSearchToolOutput } from '@/lib/tools/web-search-tool'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
+    child: jest.fn().mockReturnThis(),
     debug: jest.fn(),
     info: jest.fn(),
     warn: jest.fn(),
@@ -53,6 +54,8 @@ jest.mock('@/lib/tools/handlers/web-search-handler', () => ({
   isWebSearchConfigured: jest.fn(),
   WebSearchError: class extends Error {},
 }))
+
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }))
 
 jest.mock('@/lib/llm', () => ({
   createLLMProvider: jest.fn(),

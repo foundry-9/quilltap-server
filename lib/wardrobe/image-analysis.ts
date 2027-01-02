@@ -14,6 +14,7 @@
  */
 
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
+import { NoUsableKeyError } from '@/lib/llm/errors'
 import { resolveChosenVisionProfile, resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -202,7 +203,6 @@ async function runAnalyzeImageForWardrobeItems(
       sampling: { temperature: ANALYSIS_TEMPERATURE, maxTokens: ANALYSIS_MAX_TOKENS },
       timeoutMs: ANALYSIS_TIMEOUT_MS,
       logType: 'WARDROBE_IMAGE_ANALYSIS',
-      requireApiKey: true,
     })
   } catch (error) {
     moduleLogger.error('[Wardrobe Image Analysis] LLM call failed', {
@@ -224,9 +224,7 @@ async function runAnalyzeImageForWardrobeItems(
     })
     switch (sent.refusal) {
       case 'missing-api-key':
-        throw new Error(
-          `API key not found for provider ${profile.provider}. Check your connection profile settings.`
-        )
+        throw new NoUsableKeyError(sent.detail)
       case 'image-not-received':
         throw new Error(
           `The AI returned an answer without seeing the image (${sent.detail}). ` +

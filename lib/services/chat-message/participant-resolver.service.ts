@@ -29,6 +29,7 @@ import type {
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
 import { readOr } from '@/lib/database/repositories/read-or'
+import { resolveTurnProfileKey } from '@/lib/services/api-key.service'
 
 const logger = createServiceLogger('ParticipantResolverService')
 
@@ -42,8 +43,15 @@ export interface ParticipantResolutionResult {
   character: Character
   /** The connection profile to use */
   connectionProfile: ConnectionProfile
-  /** Decrypted API key (or empty string for keyless providers) */
+  /** Decrypted API key; empty for a keyless provider, and when {@link apiKeyFailure} says why there is none */
   apiKey: string
+  /**
+   * Why the profile has no key to send, for the person, or null. Told and not
+   * thrown: a held post is recorded, a stand-in may answer, and a swipe on
+   * another profile is written, whatever became of this one's key
+   * (`resolveTurnApiKey`).
+   */
+  apiKeyFailure: string | null
   /** Image profile ID if configured */
   imageProfileId: string | null
   /** The user participant (user-controlled character) */
@@ -287,14 +295,9 @@ export async function resolveRespondingParticipant(
     throw new Error('Connection profile not found')
   }
 
-  // Get API key if needed
-  let apiKey = ''
-  if (connectionProfile.apiKeyId) {
-    const apiKeyData = await repos.connections.findApiKeyById(connectionProfile.apiKeyId)
-    if (apiKeyData) {
-      apiKey = apiKeyData.key_value
-    }
-  }
+  const key = await resolveTurnProfileKey(repos, connectionProfile)
+  const apiKey = key.ok ? key.apiKey : ''
+  const apiKeyFailure = key.ok ? null : key.message
 
   // Get image profile from the chat level (shared by all participants)
   const imageProfileId = chat.imageProfileId || null
@@ -307,6 +310,7 @@ export async function resolveRespondingParticipant(
     character,
     connectionProfile,
     apiKey,
+    apiKeyFailure,
     imageProfileId,
     userParticipant,
     userParticipantId,

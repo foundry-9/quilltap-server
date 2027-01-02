@@ -119,7 +119,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L243 | medium | Recovery from a too-long request files an empty reply and reports success | `lib/services/chat-message/recovery.service.ts` `attemptRequestLimitRecovery` | traced | P6 (#1514) |
 | L244 | medium | A running summary or history compression cut off at the output limit is stored as whole | `lib/memory/cheap-llm-tasks/core-execution.ts` `runCheapLLMTask` | traced | P17 |
 | L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
-| L246 | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
+| L246 (#1648) | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
 | L247 (#1553) | low | The danger classification cache ignores the threshold and custom instructions, and keeps failures | `lib/services/dangerous-content/gatekeeper.service.ts` `classificationCache` | traced | P7 |
 | L248 (#1202) | low | A final answer sent as an object instead of text breaks the Salon and help replies | `lib/services/chat-message/native-tool-loop.service.ts` `runNativeToolLoop` | traced | P2 |
 | L249 | low | A custom tool whose announcement fails is reported failed after its effects landed | `lib/tools/handlers/run-custom-handler.ts` `executeRunCustomTool` | traced | P31 |
@@ -1318,3 +1318,28 @@ Left:
 - The route's answer always carries `keptSettings`, and the card's message names them: "Left exactly as found: …". A Text-block tool format that was kept is listed, and the message no longer says that tools use Simple JSON then.
 - Left: #1638. For S12.P21 to test: an answer that has limits and no temperature writes no temperature to a saved profile.
 
+**S12.P12, 2027-01-01. One door for a profile that is ready to call.** L246 was reproduced in all six services and is fixed, and so is the same fault in a Salon turn. The fault of the switched-off key was reproduced for an embedding, a background task, a picture drawn and a picture shown to a model, a model list, a stand-in, moderation and the look-ups in `lib/llm`; its test failed before the fix, and its issue is #1649.
+
+- `openModelRoute` (`lib/llm/model-route.ts`) landed as §5.4 has it, with `requireModelRoute` beside it for the callers that report by throwing. Carina and the five other services use it, and their copies of the plugin start-up check are gone. `key-off` is a reason of `resolveProfileApiKey` and carries the key's label.
+- **A key that cannot be read is neither missing nor off.** `resolveProfileApiKey` now reads strictly and throws. The release of held embedding jobs, the chain's walk and the responder's key catch that and go on, so one damaged key row stops nobody else.
+- The gate is two fences (`defineFence`) at the end of `profile-kernel-chokepoints.test.ts`.
+
+Departures and choices:
+
+- `participant-resolver.service.ts` asks for the key alone and not for a route, because a Courier profile answers in the Salon. It reports a missing key as `apiKeyFailure` and does not throw: a held post must still be recorded, and a swipe on another profile does not need the responder's key. `resolveTurnApiKey` passes the sentence on, also for a profile that names no key where its provider needs one. A swipe now goes through it too, and is refused: it asks one profile and no stand-in, as before.
+- **A turn without its key goes on to its stand-ins.** The sentence travels to `runPrimaryStream`, which throws `NoUsableKeyError` in place of the call, so the chain is walked as after any failed call and the trail names the profile that had no key. `mayHaveStandIn` (`lib/llm/fallback`) says whether a profile names an understudy or allows an automatic pick. With neither, the turn is refused before the post is recorded, the request for full context is spent or a tool is built. That is asked after the Concierge has chosen the profile, so an Unmoderated chat uses the desk's own key, and after a scripted first line, which needs none. A storyteller's bid is one call and is refused.
+- A key of the turn's profile that cannot be read goes on to the stand-ins too, with its own sentence.
+- The gatekeeper's moderation key goes through the resolver, so the gatekeeper is on the gate's list for its provider only.
+- The automatic stand-in is asked for its key before the chain's one pick is spent on it. The price look-up and the moderation key go on to the provider's next profile.
+- A route without a key throws `NoUsableKeyError`, which the fallback engine knows by its class. The message holds the key's label, and a label such as "Account 404" would have ended the chain. The questions that read an error's wording (a token or content limit, tools not supported, a garbled stream) answer no for that class.
+- `getApiKeyForCheapLLMSelection` became `resolveCheapLLMApiKey`, which says why there is no key. `requireApiKey` of `sendVisionRequest` is gone: a picture is never sent without the key its profile needs.
+- A model list or a probe refuses a key that is off, and so does the key's own Test. The card offers **Switch on** in place of **Test**.
+- `architecture/layers.json` names `lib/llm/model-route.ts` as domain, because the pattern for HTTP routes matches its file name.
+
+Left:
+
+- The attention strip of Settings (`lib/settings/attention.ts`) and the badges on the three profile cards say nothing about a profile whose key is switched off.
+- The four look-ups in `lib/llm` still read the key with the ordinary finder, which answers null when the read fails, until S1.P28.
+- A profile of a provider that takes no key, with an old key still named on it, answers in the Salon when that key is gone or off, and is refused by Carina, the consoles and the five services.
+- Auto-Configure asks one profile of each other provider, and does not try a second one of the same provider when the first one's key is off.
+- Items struck: none.

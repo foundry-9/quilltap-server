@@ -12,11 +12,9 @@
  */
 
 import { isHumanoid } from '@/lib/characters/physical-description';
-import { createLLMProvider } from '@/lib/llm';
-import { profileParams } from '@/lib/llm/cheap-llm';
+import type { TextProvider } from '@/lib/llm';
+import { requireModelRoute } from '@/lib/llm/model-route';
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key';
-import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -820,7 +818,7 @@ function fitProposedValue(suggestion: OptimizerSuggestion, characterId: string):
   return fitted;
 }
 
-type LLMProvider = Awaited<ReturnType<typeof createLLMProvider>>;
+type LLMProvider = TextProvider;
 
 /** Who an optimizer call is recorded against in the LLM log. */
 interface OptimizerCallLog {
@@ -1103,30 +1101,7 @@ export async function runCharacterOptimizer(
     // Step 2: Perform analysis
     onProgress({ type: 'step_start', step: 'analyzing' });
 
-    const profile = await repos.connections.findById(connectionProfileId);
-    if (!profile) {
-      throw new Error('Connection profile not found');
-    }
-
-    // Get API key
-    let apiKey = '';
-    if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
-      if (keyRecord) {
-        apiKey = keyRecord.key_value;
-      }
-    }
-
-    // Ensure plugin system is initialized
-    if (!isPluginSystemInitialized() || !providerRegistry.isInitialized()) {
-      const initResult = await initializePlugins();
-      if (initResult.kind === 'failed' || (initResult.kind === 'themesOnly' && initResult.errors.length > 0)) {
-        throw new Error('Plugin system initialization failed');
-      }
-    }
-
-    // Create LLM provider
-    const provider = await createLLMProvider(profile.provider, profile.baseUrl || undefined);
+    const { profile, provider, apiKey, params } = await requireModelRoute(repos, connectionProfileId);
 
     // Build context strings (wardrobe rides along so every pass can see what
     // the character already owns and wears)
@@ -1148,7 +1123,7 @@ export async function runCharacterOptimizer(
       { temperature: 0.5, answerTokens: ANALYSIS_ANSWER_TOKENS },
       { userId, profile, instructionLabel: 'analysis' },
       characterId,
-      profileParams(profile)
+      params
     );
 
     let analysis: OptimizerAnalysis;
@@ -1266,7 +1241,7 @@ export async function runCharacterOptimizer(
         { temperature: 0.7, answerTokens: optimizerAnswerTokens(reviewedText) },
         { userId, profile, instructionLabel: label },
         characterId,
-        profileParams(profile),
+        params,
       );
 
       const unreadable = (cause?: unknown) =>

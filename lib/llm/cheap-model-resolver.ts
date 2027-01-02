@@ -17,6 +17,7 @@
 import { isUnreadableError } from '@/lib/database/repository-errors'
 import { logger } from '@/lib/logger'
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
+import { isKeySwitchedOff } from '@/lib/profiles/resolve-api-key'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
@@ -71,7 +72,7 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
       let apiKey = ''
       if (profile.apiKeyId) {
         const row = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
-        apiKey = row?.key_value ?? ''
+        apiKey = row && !isKeySwitchedOff(row) ? row.key_value : ''
       }
       if (!apiKey) {
         logger.debug('[CheapModel] No API key to look the cheap model up with', {

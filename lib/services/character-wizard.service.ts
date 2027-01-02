@@ -9,12 +9,10 @@ import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref'
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { sourceNoteFor, type SourceNote } from '@/lib/files/source-note';
 import { truncateText } from '@/lib/utils/truncate-text'
-import { createLLMProvider } from '@/lib/llm';
+import type { TextProvider } from '@/lib/llm';
+import { requireModelRoute, type ModelRoute } from '@/lib/llm/model-route';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
-import { profileParams } from '@/lib/llm/cheap-llm';
 
-import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { shrinkImageForLlmTransport } from '@/lib/files/llm-image-budget';
 import { isVisionImageType, VISION_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
 import { profileCanReceiveAttachment } from '@/lib/llm/image-transport';
@@ -428,7 +426,7 @@ ${existingFields.join('\n')}
   return context;
 }
 
-type LLMProvider = ReturnType<typeof createLLMProvider> extends Promise<infer T> ? T : never;
+type LLMProvider = TextProvider;
 
 /**
  * The `max_tokens` to send for a Wizard call whose answer needs `answerTokens`:
@@ -558,20 +556,18 @@ const IMAGE_DESCRIPTION_INSTRUCTION =
  */
 export async function generateImageDescription(
   imageFile: StoredFileRecord,
-  visionProfile: ConnectionProfile,
-  apiKey: string,
+  vision: ModelRoute,
   userId?: string,
   characterId?: string
 ): Promise<string> {
   return trackActivity('image', () =>
-    runGenerateImageDescription(imageFile, visionProfile, apiKey, userId, characterId)
+    runGenerateImageDescription(imageFile, vision, userId, characterId)
   );
 }
 
 async function runGenerateImageDescription(
   imageFile: StoredFileRecord,
-  visionProfile: ConnectionProfile,
-  apiKey: string,
+  { profile: visionProfile, provider, apiKey, params }: ModelRoute,
   userId?: string,
   characterId?: string
 ): Promise<string> {
@@ -604,8 +600,6 @@ async function runGenerateImageDescription(
     data: sent.buffer.toString('base64'),
   };
 
-  const provider = await createLLMProvider(visionProfile.provider, visionProfile.baseUrl || undefined);
-
   const messages = [
     {
       role: 'user' as const,
@@ -624,7 +618,7 @@ async function runGenerateImageDescription(
       messages,
       maxTokens: wizardCompletionBudget(1000),
       temperature: 0.7,
-      profileParameters: profileParams(visionProfile),
+      profileParameters: params,
     },
     apiKey,
     userId
@@ -995,31 +989,8 @@ export async function runCharacterWizardStreaming(
   onProgress({ type: 'start' });
 
   try {
-    // Get primary profile
-    const primaryProfile = await repos.connections.findById(request.primaryProfileId);
-    if (!primaryProfile) {
-      throw new Error('Primary profile not found');
-    }
-
-    // Get primary profile API key
-    let primaryApiKey = '';
-    if (primaryProfile.apiKeyId) {
-      const apiKey = await repos.connections.findApiKeyById(primaryProfile.apiKeyId);
-      if (apiKey) {
-        primaryApiKey = apiKey.key_value;
-      }
-    }
-
-    // Ensure plugin system is initialized
-    if (!isPluginSystemInitialized() || !providerRegistry.isInitialized()) {
-      const initResult = await initializePlugins();
-      if (initResult.kind === 'failed' || (initResult.kind === 'themesOnly' && initResult.errors.length > 0)) {
-        throw new Error('Plugin system initialization failed');
-      }
-    }
-
-    // Create primary provider
-    const primaryProvider = await createLLMProvider(primaryProfile.provider, primaryProfile.baseUrl || undefined);
+    const primary = await requireModelRoute(repos, request.primaryProfileId);
+    const { profile: primaryProfile, provider: primaryProvider, apiKey: primaryApiKey, params } = primary;
 
     // Handle image description if needed
     let imageDescription: string | undefined;
@@ -1044,8 +1015,7 @@ export async function runCharacterWizardStreaming(
         );
       }
 
-      let visionProfile = primaryProfile;
-      let visionApiKey = primaryApiKey;
+      let vision = primary;
 
       if (!profileCanReceiveAttachment(primaryProfile, imageType)) {
         logger.debug('[CharacterWizard] Primary profile cannot receive the image; using the vision profile', {
@@ -1073,22 +1043,13 @@ export async function runCharacterWizardStreaming(
           );
         }
 
-        // Its own key or none: never the first profile's, which may belong to another provider.
-        visionApiKey = '';
-        if (secondaryProfile.apiKeyId) {
-          const apiKey = await repos.connections.findApiKeyById(secondaryProfile.apiKeyId);
-          if (apiKey) {
-            visionApiKey = apiKey.key_value;
-          }
-        }
-
-        visionProfile = secondaryProfile;
+        // Its own key: never the first profile's, which may belong to another provider.
+        vision = await requireModelRoute(repos, secondaryProfile);
       }
 
       imageDescription = await generateImageDescription(
         imageFile,
-        visionProfile,
-        visionApiKey,
+        vision,
         userId,
         request.characterId
       );
@@ -1153,7 +1114,7 @@ export async function runCharacterWizardStreaming(
           userId,
           request.characterId,
           primaryProfile.provider,
-          profileParams(primaryProfile),
+          params,
           primaryProfile.id
         );
         generated.name = generatedName;
@@ -1191,7 +1152,7 @@ export async function runCharacterWizardStreaming(
         userId,
         request.characterId,
         primaryProfile.provider,
-        profileParams(primaryProfile),
+        params,
         primaryProfile.id
       );
     const { maxParallelCalls } = await readOr(

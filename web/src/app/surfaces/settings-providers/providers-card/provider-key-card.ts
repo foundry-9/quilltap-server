@@ -7,7 +7,8 @@ import { ApiKeyCard } from '../api-keys/api-key-card';
 import { ProviderEditorsPart } from './provider-editors';
 
 /**
- * One key under its provider, with its Test and Delete and Saquel's badge: the
+ * One key under its provider, with its Test and Delete (or, when it is off,
+ * its switch) and Saquel's badge: the
  * Providers card's `apiKeyCard` part. The actions belong to the editors, so
  * one test result and one delete question are open at a time in the view.
  */

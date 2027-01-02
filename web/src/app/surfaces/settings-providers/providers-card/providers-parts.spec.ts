@@ -106,4 +106,19 @@ describe('the Providers card’s editors, key cards and Add menu', () => {
     button('Delete key', key('OpenAI key')).click();
     await until(() => expect(card('OPENAI').querySelectorAll('qt-api-key-card')).toHaveLength(1));
   });
+
+  it('shows a key that is switched off under its provider, with the switch', async () => {
+    let isActive = false;
+    const { card, until, requests } = await open({
+      'GET /api/v1/api-keys': () => ({ apiKeys: KEYS.map((key) => (key.id === 'key-openai' ? { ...key, isActive } : key)) }),
+      'PUT /api/v1/api-keys/key-openai': () => {
+        isActive = true;
+        return { apiKey: { id: 'key-openai', isActive } };
+      },
+    });
+    expect(words(card('OPENAI'))).toContain('Switched off');
+    button('Switch on the key “OpenAI key”', card('OPENAI')).click();
+    await until(() => expect(words(card('OPENAI'))).not.toContain('Switched off'));
+    expect(requests.filter((one) => one.method === 'PUT')).toHaveLength(1);
+  });
 });

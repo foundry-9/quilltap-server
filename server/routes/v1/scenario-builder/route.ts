@@ -64,7 +64,7 @@ async function handleBuild(req: Request, context: RequestContext): Promise<ApiRe
 
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    return badRequest(describeProfileApiKeyFailure(keyResolution.reason))
+    return badRequest(describeProfileApiKeyFailure(keyResolution))
   }
 
   // Cast: keep only ids that name an existing character.

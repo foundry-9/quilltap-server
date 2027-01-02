@@ -99,7 +99,7 @@ export async function handleWardrobeDesign(req: Request, { user, repos }: Reques
 
   const keyResolution = await resolveConnectionProfileApiKey(repos, connectionProfile)
   if (!keyResolution.ok) {
-    return badRequest(describeProfileApiKeyFailure(keyResolution.reason))
+    return badRequest(describeProfileApiKeyFailure(keyResolution))
   }
 
   logger.debug('Wardrobe design request accepted', {

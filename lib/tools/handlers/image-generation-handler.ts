@@ -8,7 +8,7 @@ import { guardLanternStore, writeLanternBackgroundToMountStore } from '@/lib/fil
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
-import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
+import { describeKeyFailure, resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
@@ -401,9 +401,11 @@ async function loadAndValidateProfile(
         success: false,
         output: {
           success: false,
-          error: 'No API key configured',
+          error: key.reason === 'key-off' ? 'API key switched off' : 'No API key configured',
           code: 'NO_API_KEY',
-          message: `Image profile "${imageProfile.name}" does not have a valid API key configured`,
+          message: key.reason === 'key-off'
+            ? describeKeyFailure(key)
+            : `Image profile "${imageProfile.name}" does not have a valid API key configured`,
         },
       };
     }

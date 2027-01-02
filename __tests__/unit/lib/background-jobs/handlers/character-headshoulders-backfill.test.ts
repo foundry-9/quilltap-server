@@ -1,7 +1,7 @@
 import { handleCharacterHeadShouldersBackfill } from '@/lib/background-jobs/handlers/character-headshoulders-backfill'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
 import { createLLMProvider } from '@/lib/llm/plugin-factory'
 import { generateField } from '@/lib/services/character-wizard.service'
 
@@ -18,7 +18,7 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
 }))
 
 jest.mock('@/lib/services/api-key.service', () => ({
-  getApiKeyForCheapLLMSelection: jest.fn(),
+  resolveCheapLLMApiKey: jest.fn(),
 }))
 
 jest.mock('@/lib/llm/plugin-factory', () => ({
@@ -33,7 +33,7 @@ jest.mock('@/lib/services/character-wizard.service', () => ({
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockGetCheapLLMProvider = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>
-const mockGetApiKey = getApiKeyForCheapLLMSelection as jest.MockedFunction<typeof getApiKeyForCheapLLMSelection>
+const mockGetApiKey = resolveCheapLLMApiKey as jest.MockedFunction<typeof resolveCheapLLMApiKey>
 const mockCreateLLMProvider = createLLMProvider as jest.MockedFunction<typeof createLLMProvider>
 const mockGenerateField = generateField as jest.MockedFunction<typeof generateField>
 
@@ -93,7 +93,7 @@ describe('handleCharacterHeadShouldersBackfill', () => {
       isLocal: false,
       connectionProfileId: 'profile-1',
     } as unknown as CheapLLMSelection)
-    mockGetApiKey.mockResolvedValue('api-key')
+    mockGetApiKey.mockResolvedValue({ ok: true, apiKey: 'api-key' })
     mockCreateLLMProvider.mockResolvedValue({} as never)
     mockGenerateField.mockResolvedValue(
       'A tight head-and-shoulders portrait: warm smile, dark wavy hair, open collar.',
@@ -164,7 +164,7 @@ describe('handleCharacterHeadShouldersBackfill', () => {
   it('skips when no API key is available', async () => {
     const { repos, update } = makeRepos()
     mockGetRepositories.mockReturnValue(repos as never)
-    mockGetApiKey.mockResolvedValue(null)
+    mockGetApiKey.mockResolvedValue({ ok: false, message: 'No key' })
 
     await handleCharacterHeadShouldersBackfill(buildJob() as never)
 

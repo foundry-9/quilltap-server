@@ -770,7 +770,7 @@ describe('Cheap LLM Tasks Service', () => {
       )
 
       expect(result.success).toBe(false)
-      expect(result.error).toContain('No API key')
+      expect(result.error).toContain('Connection profile not found')
     })
   })
 })

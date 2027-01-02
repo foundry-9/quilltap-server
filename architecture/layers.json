@@ -21,6 +21,7 @@
     { "glob": "lib/realtime/client.ts", "layer": "ui", "reason": "The browser's one realtime socket; the rest of the directory is the server's half and the shared topics." },
     { "glob": "lib/query/refresh-unless-realtime.ts", "layer": "ui", "reason": "Asks the browser's realtime socket (ui) whether it is connected." },
     { "glob": "lib/**/routes/**", "layer": "api" },
+    { "glob": "lib/llm/model-route.ts", "layer": "domain", "reason": "A route to a model (the profile, its key and its provider), not an HTTP route." },
     { "glob": "lib/**/*-route.ts", "layer": "api" },
     { "glob": "lib/**/*-routes.ts", "layer": "api" },
     { "glob": "lib/**/*-route-factory.ts", "layer": "api" }

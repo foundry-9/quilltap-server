@@ -7,7 +7,7 @@
 
 import { isLocalProvider } from '@/lib/llm/local-providers'
 import { getCheapLLMProvider, selectionFromProfile, type CheapLLMConfig } from '@/lib/llm/cheap-llm'
-import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
+import { resolveCheapLLMApiKey } from '@/lib/services/api-key.service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import type { ConnectionProfile } from '@/lib/schemas/types'
@@ -115,7 +115,7 @@ describe('cheap-LLM selection on llama.cpp', () => {
   })
 })
 
-describe('getApiKeyForCheapLLMSelection', () => {
+describe('resolveCheapLLMApiKey', () => {
   const findById = jest.fn()
   const findApiKeyById = jest.fn()
 
@@ -130,18 +130,18 @@ describe('getApiKeyForCheapLLMSelection', () => {
   it('sends the key a local profile holds — local is not keyless', async () => {
     findById.mockResolvedValue({ id: 'lc', apiKeyId: 'k9' })
     findApiKeyById.mockResolvedValue({ key_value: 'sekrit' })
-    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('sekrit')
+    await expect(resolveCheapLLMApiKey(local as never)).resolves.toEqual({ ok: true, apiKey: 'sekrit' })
   })
 
   it('resolves to an empty key for a local profile that holds none', async () => {
     findById.mockResolvedValue({ id: 'lc', provider: 'LLAMA_CPP', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(local as never)).resolves.toBe('')
-    await expect(getApiKeyForCheapLLMSelection({ ...local, connectionProfileId: undefined } as never)).resolves.toBe('')
+    await expect(resolveCheapLLMApiKey(local as never)).resolves.toEqual({ ok: true, apiKey: '' })
+    await expect(resolveCheapLLMApiKey({ ...local, connectionProfileId: undefined } as never)).resolves.toEqual({ ok: true, apiKey: '' })
   })
 
   it('still resolves to null for a hosted profile with no key', async () => {
     findById.mockResolvedValue({ id: 'oa', provider: 'OPENAI', apiKeyId: null })
-    await expect(getApiKeyForCheapLLMSelection(hosted as never)).resolves.toBeNull()
-    await expect(getApiKeyForCheapLLMSelection({ ...hosted, connectionProfileId: undefined } as never)).resolves.toBeNull()
+    await expect(resolveCheapLLMApiKey(hosted as never)).resolves.toMatchObject({ ok: false })
+    await expect(resolveCheapLLMApiKey({ ...hosted, connectionProfileId: undefined } as never)).resolves.toMatchObject({ ok: false })
   })
 })

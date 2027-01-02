@@ -25,9 +25,9 @@
 import { executeWebSearchTool, formatWebSearchResults } from '@/lib/tools/handlers/web-search-handler'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler'
-import { createLLMProvider } from '@/lib/llm'
+import { requireModelRoute } from '@/lib/llm/model-route'
 import { parseLLMJson } from '@/lib/llm/llm-json'
-import { getCheapLLMProvider, profileParams } from '@/lib/llm/cheap-llm'
+import { getCheapLLMProvider } from '@/lib/llm/cheap-llm'
 import { deriveModelClass } from '@/lib/llm/model-classes'
 import { MODEL_CAPABILITIES, compareProfileStrength, parseModelCapability } from '@/lib/llm/model-capability'
 import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/llm/model-catalog'
@@ -247,24 +247,6 @@ function validateResult(raw: Record<string, unknown>): EstimatedSettings {
 }
 
 /**
- * Get the decrypted API key for a connection profile.
- * Returns '' for a profile with no key on a provider that does not require
- * one (Ollama, a llama-server without `--api-key`).
- */
-async function getApiKey(profile: ConnectionProfile): Promise<string> {
-  if (!profile.apiKeyId) {
-    if (!requiresApiKey(profile.provider)) return ''
-    throw new Error(`Profile "${profile.name}" has no API key configured`)
-  }
-  const repos = getRepositories()
-  const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
-  if (!apiKey) {
-    throw new Error(`Could not retrieve API key for profile "${profile.name}"`)
-  }
-  return apiKey.key_value
-}
-
-/**
  * Pick candidate profiles for auto-configure analysis, ordered by preference.
  *
  * Order:
@@ -308,17 +290,12 @@ async function cleanupWithCheapLLM(
   })
 
   const cheapSelection = getCheapLLMProvider(currentProfile, undefined, allProfiles)
-  const cheapProvider = await createLLMProvider(cheapSelection.provider, cheapSelection.baseUrl)
-
-  let cheapApiKey = ''
-  if (cheapSelection.connectionProfileId) {
-    const repos = getRepositories()
-    const cheapProfile = await repos.connections.findById(cheapSelection.connectionProfileId)
-    if (cheapProfile?.apiKeyId) {
-      const key = await repos.connections.findApiKeyById(cheapProfile.apiKeyId)
-      if (key) cheapApiKey = key.key_value
-    }
-  }
+  const cheapProfile = allProfiles.find(p => p.id === cheapSelection.connectionProfileId) ?? currentProfile
+  // The selection may know the address of a local server whose profile names none.
+  const { provider: cheapProvider, apiKey: cheapApiKey } = await requireModelRoute(
+    getRepositories(),
+    { ...cheapProfile, baseUrl: cheapSelection.baseUrl ?? cheapProfile.baseUrl },
+  )
 
   const cleanupMessages: LLMMessage[] = [
     {
@@ -373,12 +350,11 @@ async function analyzeWithProfile(
   userId: string,
   allProfiles: ConnectionProfile[]
 ): Promise<EstimatedSettings> {
-  const apiKey = await getApiKey(profile)
-  const llmProvider = await createLLMProvider(profile.provider, profile.baseUrl ?? undefined)
+  const { provider: llmProvider, apiKey, params } = await requireModelRoute(getRepositories(), profile)
 
   const startedAt = Date.now()
   const response = await llmProvider.sendMessage(
-    { messages, model: profile.modelName, temperature: 0.2, maxTokens: 1000, profileParameters: profileParams(profile) },
+    { messages, model: profile.modelName, temperature: 0.2, maxTokens: 1000, profileParameters: params },
     apiKey
   )
   const durationMs = Date.now() - startedAt

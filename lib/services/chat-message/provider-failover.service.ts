@@ -46,7 +46,7 @@ import {
 } from '@/lib/concierge/chat-override'
 import { readCurrentConciergeOnDuty, readCurrentConciergeState } from '@/lib/services/dangerous-content/current-state'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
-import { resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
+import { resolveTurnProfileKey } from '@/lib/services/api-key.service'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import {
   applyImageTransportBudget,
@@ -66,13 +66,8 @@ import { reanchorMultiCharacterTurn } from '@/lib/chat/multi-character-anchor'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 
-/**
- * Reads only. `findApiKeyById` is needed on top of the engine's own surface
- * because an understudy's key has to be decrypted before its call goes out.
- */
-export type FailoverRepos = FallbackRepos & {
-  connections: { findApiKeyById(id: string): Promise<{ key_value: string } | null> }
-}
+/** Reads only: the engine's own surface, which reads an understudy's key too. */
+export type FailoverRepos = FallbackRepos
 
 import {
   streamMessage,
@@ -1145,10 +1140,6 @@ function resetStreamingBuffersForSwap(state: StreamingState): void {
 
 interface WalkFallbackChainOptions {
   turn: FailoverTurn
-  /**
-   * Reads only. `findApiKeyById` is needed on top of the engine's own surface
-   * because an understudy's key has to be decrypted before its call goes out.
-   */
   repos: FailoverRepos
   /**
    * Everything a stand-in needs from this call.
@@ -1215,16 +1206,16 @@ async function walkFallbackChain(
     const understudy = candidate.profile
     const via = viaOf(candidate.kind)
 
-    const keyResolution = await resolveConnectionProfileApiKey(repos, understudy)
-    if (!keyResolution.ok) {
+    const key = await resolveTurnProfileKey(repos, understudy)
+    if (!key.ok) {
       logger.warn('[Failover] Understudy has no usable API key; moving on', {
         chatId,
         understudyId: understudy.id,
         understudyName: understudy.name,
-        reason: keyResolution.reason,
+        reason: key.message,
       })
-      attempts.push(recordAttempt(understudy, 'auth', new Error(keyResolution.reason)))
-      recordRouteFailure(state, understudy, via, 'failed', 'auth', keyResolution.reason)
+      attempts.push(recordAttempt(understudy, 'auth', new Error(key.message)))
+      recordRouteFailure(state, understudy, via, 'failed', 'auth', key.message)
       continue
     }
 
@@ -1236,7 +1227,7 @@ async function walkFallbackChain(
     }))
 
     const result = await callSubstitute(
-      { profile: understudy, apiKey: keyResolution.apiKey, replace: true, kind: candidate.kind },
+      { profile: understudy, apiKey: key.apiKey, replace: true, kind: candidate.kind },
       turn,
     )
 

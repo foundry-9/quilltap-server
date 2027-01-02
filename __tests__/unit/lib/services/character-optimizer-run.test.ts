@@ -11,8 +11,6 @@ import type { OptimizerProgressEvent } from '@/lib/services/character-optimizer.
 import { PHYSICAL_PROMPT_LIMITS } from '@/lib/characters/physical-description-limits';
 import { createLLMProvider } from '@/lib/llm';
 import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom';
-import { isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { createMockCharacter, createMockMemory } from '../fixtures/test-factories';
 import { answerAsStream, streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
@@ -21,8 +19,8 @@ import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
 jest.mock('@/lib/services/llm-logging.service', () => ({ logLLMCall: jest.fn(() => Promise.resolve(null)) }));
-jest.mock('@/lib/startup', () => ({ initializePlugins: jest.fn(), isPluginSystemInitialized: jest.fn() }));
-jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: { isInitialized: jest.fn() } }));
+jest.mock('@/lib/plugins/ensure-loaded', () => ({ ensurePluginsLoaded: jest.fn(async () => undefined) }));
+jest.mock('@/lib/plugins/provider-registry', () => ({ providerRegistry: {} }));
 jest.mock('@/lib/embedding/embedding-service', () => ({
   generateEmbeddingForUser: jest.fn(),
   isEmbeddingAvailable: jest.fn().mockResolvedValue(false),
@@ -58,7 +56,8 @@ function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[], field
       searchByContentAboutCharacter: jest.fn().mockResolvedValue(memories),
     },
     connections: {
-      findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm' }),
+      findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm', apiKeyId: 'key-1' }),
+      findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'not-a-real-key' }),
     },
     wardrobe: { findByCharacterId: jest.fn().mockResolvedValue([]) },
   } as unknown as RepositoryContainer;
@@ -85,8 +84,6 @@ describe('runCharacterOptimizer — memories and instructions', () => {
       };
     });
     jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
-    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
-    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
 
   async function run(repos: RepositoryContainer, options: Parameters<typeof runCharacterOptimizer>[5]) {
@@ -365,8 +362,6 @@ describe('runCharacterOptimizer — a pass on a slow model (#1065)', () => {
   const isSlowPass = (instruction: string) => instruction.includes("Focus solely on the character's ALIASES");
 
   beforeEach(() => {
-    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
-    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
     jest.useFakeTimers();
   });
   afterEach(() => jest.useRealTimers());

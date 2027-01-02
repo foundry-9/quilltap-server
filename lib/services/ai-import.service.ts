@@ -13,17 +13,15 @@ import { findStoredFilesByLinkIds, storedFileNameOf } from '@/lib/files/stored-f
 import { sourceNoteFor, type SourceNote } from '@/lib/files/source-note';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { truncateText } from '@/lib/utils/truncate-text'
-import { createLLMProvider } from '@/lib/llm';
+import type { TextProvider } from '@/lib/llm';
+import { requireModelRoute } from '@/lib/llm/model-route';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
-import { profileParams } from '@/lib/llm/cheap-llm';
 import { parseLLMJson } from '@/lib/llm/llm-json';
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason';
 import { fitPhysicalPrompt } from '@/lib/characters/physical-description-limits';
 import { DEFAULT_CHARACTER_KIND } from '@/lib/characters/kind';
 import { describeGeneratedProperties, parseGeneratedProperties } from '@/lib/characters/generated-properties';
 
-import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
-import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { readOr } from '@/lib/database/repositories/read-or';
@@ -315,7 +313,7 @@ Create 5-8 messages showing natural conversation flow with the character's uniqu
 // Helper Functions
 // ============================================================================
 
-type LLMProvider = Awaited<ReturnType<typeof createLLMProvider>>;
+type LLMProvider = TextProvider;
 
 /**
  * Make an LLM call with structured JSON response expected.
@@ -1078,36 +1076,12 @@ export async function runAIImportStreaming(
   const errors: Record<string, string> = {};
 
   try {
-    // Get connection profile
-    const profile = await repos.connections.findById(request.profileId);
-    if (!profile) {
-      throw new Error('Connection profile not found');
-    }
-
-    // Get API key
-    let apiKey = '';
-    if (profile.apiKeyId) {
-      const keyRecord = await repos.connections.findApiKeyById(profile.apiKeyId);
-      if (keyRecord) {
-        apiKey = keyRecord.key_value;
-      }
-    }
-
-    // Ensure plugin system is initialized
-    if (!isPluginSystemInitialized() || !providerRegistry.isInitialized()) {
-      const initResult = await initializePlugins();
-      if (initResult.kind === 'failed' || (initResult.kind === 'themesOnly' && initResult.errors.length > 0)) {
-        throw new Error('Plugin system initialization failed');
-      }
-    }
-
-    // Create LLM provider
-    const provider = await createLLMProvider(profile.provider, profile.baseUrl || undefined);
+    const { profile, provider, apiKey, params } = await requireModelRoute(repos, request.profileId);
     const llmOpts = {
       userId,
       profileProvider: profile.provider,
       profileId: profile.id,
-      profileParameters: profileParams(profile),
+      profileParameters: params,
     };
 
     /**

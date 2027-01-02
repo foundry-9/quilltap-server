@@ -24,6 +24,7 @@ import { logger } from '@/lib/logger'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
+import { isKeySwitchedOff } from '@/lib/profiles/resolve-api-key'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createSingleFlight } from '@/lib/utils/single-flight'
@@ -81,7 +82,7 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
       let apiKey = ''
       if (profile.apiKeyId) {
         const row = await getRepositories().connections.findApiKeyById(profile.apiKeyId)
-        apiKey = row?.key_value ?? ''
+        apiKey = row && !isKeySwitchedOff(row) ? row.key_value : ''
       }
       const baseUrl = profile.baseUrl || getDefaultBaseUrl(profile.provider)
       reachable = await providerRegistry.validateApiKey(profile.provider, apiKey, baseUrl)
