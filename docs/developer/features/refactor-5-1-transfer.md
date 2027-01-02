@@ -97,7 +97,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L274 (#1695) | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
 | L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
 | L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
-| L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
+| L277 (#1710) | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 (#1681) |
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 (#1530) |
 | L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
@@ -1148,3 +1148,10 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - Left: a start-up pass or a restore that makes a store for an owner who is here, and then cannot scaffold it or point the owner at it, leaves that store. The next start makes another.
 - Left: an import of a character card makes the card's tags before the character, so a refused card can leave unused tags. A retry finds them by name.
 - Left: #1704.
+
+**S14.P6, 2027-01-02. Skip leaves a group and its links alone.** Closes L277 (#1710). Built by a coding tool outside the run from a written brief, and read by one reviewer. Before the change 5 of the 12 cases of `import-order-group-stores.test.ts` and 2 of the 10 of `project-links-skip.integration.test.ts` failed. Nothing was struck.
+
+- Step 7d of `executeImportStrict` and the project-link loop of `import-document-stores.ts` ask `idMaps.writtenRows`, never the conflict strategy. A group that the import did not write gets no member lookups, no store links and no warnings, even when the file brings a member that is new. A project link is made when at least one of its ends was written.
+- The fallback to the file's id for a group with no mapping is gone: a group whose own import failed gets nothing.
+- No Quilltap export holds both projects and stores, so the project-link half acts only on a combined file.
+- Left: #1701 (under Skip the file's documents are still written into a store that is already here; row P32) and #1702.

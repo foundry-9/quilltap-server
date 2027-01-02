@@ -758,17 +758,23 @@ async function importStoresAndContents(
   // Project ↔ mount-point links — remap both IDs through the respective
   // maps. Projects are imported earlier in the pipeline so idMaps.projects
   // is already populated by the time we get here. Skip any link whose
-  // project or mount point didn't survive the import.
+  // project or mount point didn't survive the import. A link whose two ends
+  // were both here already is left as it is here.
   const existingLinks = projectLinks.length > 0
     ? await globalRepos.projectDocMountLinks.findAll()
     : [];
   const existingLinkKeys = new Set(
     existingLinks.map(l => `${l.projectId}::${l.mountPointId}`)
   );
+  let leftAloneLinks = 0;
   for (const link of projectLinks) {
     const targetMountId = idMap.get(link.mountPointId);
     const targetProjectId = idMaps.projects.get(link.projectId);
     if (!targetMountId || !targetProjectId) {
+      continue;
+    }
+    if (!idMaps.writtenRows.has(targetMountId) && !idMaps.writtenRows.has(targetProjectId)) {
+      leftAloneLinks++;
       continue;
     }
     const key = `${targetProjectId}::${targetMountId}`;
@@ -789,6 +795,13 @@ async function importStoresAndContents(
         `Failed to link project ${targetProjectId} to mount point ${targetMountId}: ${publicErrorMessage(error)}`
       );
     }
+  }
+  if (projectLinks.length > 0) {
+    moduleLogger.debug('Project mount-point links processed', {
+      total: projectLinks.length,
+      linked: counts.projectLinks,
+      leftAlone: leftAloneLinks,
+    });
   }
 }
 

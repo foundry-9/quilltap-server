@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 244 of 557 rows have landed; the last is S15.P3 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 245 of 557 rows have landed; the last is S14.P6 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -302,7 +302,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 |---|---|---|---|---|---|---|
 | S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 (#1703) | 2027-01-02 |
 | S14.P5 | An imported room waits to be started |  | B W |  | L271 (#1635) | 2027-01-01 |
-| S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
+| S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 (#1710) | 2027-01-02 |
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
 | S14.P10 | A copied inform can be withdrawn |  | B |  | L278 (#1681) | 2027-01-01 |
 | S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
@@ -1189,3 +1189,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — S14.P4 landed after one rework round. Its reader showed that a new character whose document store could not be filled left that store behind at every try, unnamed, because the create step removed its own row and left the store; the rework mended that in the create step of every store-backed owner (a character, a project, a group), which now removes the store it made and never one it found or adopted. A re-reader failed each kind of create at each step beside an older owner of the same name, and that owner's store and document were untouched. One case of the phase was struck: S1.P23 had already fixed a second mapping whose character is gone. Left: #1704.
 - 2027-01-02 — S11.P11 landed after two rework rounds, with two readers and a re-reader. The readers showed that the first version could still delete a picture made with the image tool (one moved by hand into a folder named for backdrops), and scanned every message for each quiet chat every day though nothing was deleted (21 seconds a run for 50 chats over 100,000 messages); the re-reader then showed two wrong deletes in the check made just before each delete (a message that took the row number of a deleted one, and a file uploaded over the old backdrop). Decided during the run: a picture made, stored or filed less than a day ago is never a candidate, which closes a gap older than the row (a backdrop stored a moment before its job binds it). A sweep now costs at most one pass over the messages. The first sweep after this row clears the backlog of superseded portraits, and they cannot be brought back: a backup first is wise. Left: #1707.
 - 2027-01-02 — S15.P3 landed after one rework round. The registry holds 21 state keys, not the 15 of the spec: the mark of an unfinished restore (S15.P22) and a list of characters owed the head-and-shoulders pass are among them. Its reader showed that the first version, after an Import as New Data and at the first start after Delete All Data, would have run that pass over the instance's own characters, one model call each; decision 7 of the spec asks for it only for characters that arrive without the text, so a restore now lists the characters it writes and the next start asks only about those. A backup whose own pass had run owes only those still owed in it. Left: #1709.
+- 2027-01-02 — S14.P6 landed, built outside the run from a brief and read by one reviewer, who failed to find a group that is written and not recorded as written (the way this fix could have taken members away). What the writing of the brief found beside it is #1701, which has row S14.P32, and #1702.

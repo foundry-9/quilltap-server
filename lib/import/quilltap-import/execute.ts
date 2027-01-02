@@ -817,10 +817,12 @@ async function executeImportStrict(
     // 7c-ii. Open documents. After the document stores: a row names its store.
     await attach(['chatDocuments']);
 
-    // 7d. Group character membership and linked document stores. A member or
-    // store resolves to the row this import gave it, else to the instance's
-    // own row of that id — a groups-only bundle carries neither characters nor
-    // stores (#200). Anything still unresolved is named, never dropped quietly.
+    // 7d. Group character membership and linked document stores. Only for a
+    // group this import wrote: one that was skipped keeps the members and
+    // stores it has, and one that failed gets none. A member or store resolves
+    // to the row this import gave it, else to the instance's own row of that
+    // id — a groups-only bundle carries neither characters nor stores (#200).
+    // Anything still unresolved is named, never dropped quietly.
     if (data.groups && data.groups.length > 0) {
       const groupsData = data.groups as Array<{
         id: string;
@@ -832,9 +834,14 @@ async function executeImportStrict(
       // The raw row: a character whose vault cannot be read is here all the same.
       const localCharacter = async (id: string) => ((await repos.characters.findByIdRaw(id)) ? id : undefined);
       const localStore = async (id: string) => ((await globalRepos.docMountPoints.findById(id)) ? id : undefined);
+      let leftAlone = 0;
 
       for (const groupExport of groupsData) {
-        const remappedGroupId = idMaps.groups.get(groupExport.id) ?? groupExport.id;
+        const remappedGroupId = idMaps.groups.get(groupExport.id);
+        if (!remappedGroupId || !idMaps.writtenRows.has(remappedGroupId)) {
+          leftAlone++;
+          continue;
+        }
         let unresolvedMembers = 0;
         let unresolvedStores = 0;
 
@@ -891,6 +898,11 @@ async function executeImportStrict(
           warnings.push(`Group "${label}": ${unresolvedStores} linked store${unresolvedStores === 1 ? '' : 's'} could not be found and ${unresolvedStores === 1 ? 'was' : 'were'} left out.`);
         }
       }
+
+      moduleLogger.debug('Group memberships and linked stores processed', {
+        groups: groupsData.length,
+        leftAlone,
+      });
     }
 
     // 7e. Wardrobe wear ledger. Last of the wardrobe-bearing phases: every
