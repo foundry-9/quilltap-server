@@ -59,6 +59,11 @@ A **compact** backup leaves that search data out. Everything you wrote still tra
 
 When you restore a compact backup, Quilltap queues a re-indexing job straight away. You can read everything immediately. Searching by meaning works fully again once the Tasks Queue (the background job list) finishes. Each chat is queued to be indexed again too, so you do not need to open it. The files in your document stores are indexed again in the background too. In a store on a drive that is not connected, the files are indexed the next time that store is scanned. A frozen store is not indexed. When you unfreeze it, the files you uploaded to it and the pictures kept in it are indexed. Its other files are indexed the next time that store is scanned: click **Scan** on its card, or restart Quilltap. If you use a paid embedding provider, re-indexing costs money.
 
+If your default is the Built-in embedding profile, what happens first depends on its vocabulary (the list of words it matches by, learned from your memories and the help pages):
+
+- **It has no vocabulary yet.** This is always so after **Replace Existing Data** with a compact backup. Quilltap learns one from your memories, then indexes everything. If there are no memories at all, nothing is indexed until there are some, and the restore says so.
+- **It already has a vocabulary.** This can be so after **Import as New Data**, which keeps your own profile. Everything is indexed with the vocabulary you had, so words found only in the imported memories are not matched. To include them, click **Refit Vocabulary** on the profile's card. See [Embedding Profiles](embedding-profiles.md).
+
 Choose full in almost every case. A restore is usually for recovering this same instance, where the search data is still valid and would be costly to rebuild. Choose compact when the file size is the problem, such as a full disk, a slow connection or an email attachment limit.
 
 ## Restore from a backup

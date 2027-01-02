@@ -190,6 +190,7 @@
     "lib/background-jobs/handlers/memory-regenerate-chat.ts": 1,
     "lib/background-jobs/maintenance/collapse-stale-chat-assets.ts": 2,
     "lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts": 2,
+    "lib/background-jobs/reembed-all.ts": 1,
     "lib/backup/restore/repoint-item-pictures.ts": 1,
     "lib/characters/archive-service.ts": 4,
     "lib/characters/outward/cast.ts": 1,
@@ -333,7 +334,8 @@
     "server/routes/v1/mount-points/[id]/files/[...path]/route.ts": 2,
     "server/routes/v1/mount-points/[id]/folders/route.ts": 1,
     "server/routes/v1/projects/[id]/actions/chats.ts": 2,
-    "server/routes/v1/projects/[id]/actions/state.ts": 1
+    "server/routes/v1/projects/[id]/actions/state.ts": 1,
+    "server/routes/v1/system/jobs/route.ts": 1
   },
   "literalCatches": {},
   "swept": [

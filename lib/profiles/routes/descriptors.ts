@@ -77,8 +77,8 @@ import {
   type EmbeddingProfileUpdateInput,
 } from '@/lib/embedding/embedding-profile-input';
 import { isDefaultEmbeddingProfile, NOT_DEFAULT_PROFILE_MESSAGE } from '@/lib/embedding/default-profile';
-import { invalidateAllEmbeddings } from '@/lib/embedding/embedding-service';
-import { enqueueEmbeddingRefit, enqueueEmbeddingReindexAll, enqueueEmbeddingReapplyProfile } from '@/lib/background-jobs/queue-service';
+import { enqueueEmbeddingRefit, enqueueEmbeddingReapplyProfile } from '@/lib/background-jobs/queue-service';
+import { queueFullReembed, queueMismatchedReembed, type FullReembed } from '@/lib/background-jobs/reembed-all';
 import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 import { embeddingProviderRefusal, getEmbeddingProviders } from '@/lib/plugins/provider-validation';
 import { listProviderFacts, listProviderNames, providerAttachmentMimeTypes } from '@/lib/plugins/provider-catalogue';
@@ -1078,6 +1078,13 @@ async function handleRefit(_req: Request, { repos }: RequestContext, id: string)
   }
 }
 
+/** What the full-scope `reindex` action says, by what it queued. */
+const REEMBED_MESSAGE: Record<FullReembed['queued'], string> = {
+  reindex: 'Re-embedding job enqueued',
+  refit: 'Vocabulary refit job enqueued, because this built-in profile has no vocabulary yet. Everything is re-embedded when it ends.',
+  nothing: 'Nothing was enqueued: this built-in profile has no vocabulary yet, and there are no memories to make one from.',
+};
+
 /**
  * Queue re-embedding. Optional body `{ scope: 'all' | 'mismatched-dim' }`
  * (default `'all'`); `'mismatched-dim'` re-embeds only rows whose stored
@@ -1112,28 +1119,18 @@ async function handleReindex(req: Request, { repos }: RequestContext, id: string
 
     logger.info(`${EMBEDDING_LOG} Manual reindex triggered`, { profileId: id, scope });
 
-    // Full scope: invalidate every embedding status row up front so the UI's
-    // pending counter reflects the work in flight. Partial scope leaves status
-    // alone — the jobs mark the affected rows themselves.
-    let invalidatedCount = 0;
-    if (scope === 'all') {
-      invalidatedCount = await invalidateAllEmbeddings(id);
+    if (scope === 'mismatched-dim') {
+      const jobId = await queueMismatchedReembed(id);
+      return successResponse({
+        message: 'Partial re-embedding job enqueued — only rows whose stored vector dim differs from the profile target will be re-embedded.',
+        jobId,
+        scope,
+        invalidatedCount: 0,
+      });
     }
 
-    const jobId = await enqueueEmbeddingReindexAll({
-      profileId: id,
-      scope,
-    });
-
-    return successResponse({
-      message:
-        scope === 'mismatched-dim'
-          ? 'Partial re-embedding job enqueued — only rows whose stored vector dim differs from the profile target will be re-embedded.'
-          : 'Re-embedding job enqueued',
-      jobId,
-      scope,
-      invalidatedCount,
-    });
+    const { queued, jobId, invalidatedCount } = await queueFullReembed(profile);
+    return successResponse({ message: REEMBED_MESSAGE[queued], jobId, scope, invalidatedCount });
   } catch (error) {
     logger.error(`${EMBEDDING_LOG} Error triggering reindex`, { profileId: id }, toError(error));
     return serverError('Failed to trigger reindex');
@@ -1183,12 +1180,12 @@ async function handleReapply(_req: Request, { repos }: RequestContext, id: strin
   }
 }
 
-/** A new default: embed the help docs and everything else with it straight away. */
+/** A new default: embed everything with it straight away, if it can embed yet. */
 async function reembedForNewDefault(profile: EmbeddingProfile): Promise<void> {
   if (!profile.isDefault) return;
   try {
-    await enqueueEmbeddingReindexAll({ profileId: profile.id });
-    logger.info(`${EMBEDDING_LOG} Triggered initial embedding for new default profile`, { profileId: profile.id });
+    const { queued } = await queueFullReembed(profile);
+    logger.info(`${EMBEDDING_LOG} Asked for the initial embedding of a new default profile`, { profileId: profile.id, queued });
   } catch (embeddingError) {
     logger.warn(`${EMBEDDING_LOG} Failed to trigger initial embedding`, {
       profileId: profile.id,
@@ -1233,20 +1230,10 @@ async function reembedAfterUpdate(updatedProfile: EmbeddingProfile, existingProf
       newModel: updatedProfile.modelName,
     });
 
-    await invalidateAllEmbeddings(id);
-
-    if (updatedProfile.provider === 'BUILTIN') {
-      // For BUILTIN, refit the vocabulary first (which triggers the reindex).
-      await enqueueEmbeddingRefit({
-        profileId: id,
-        triggerReindex: true,
-      });
-    } else {
-      await enqueueEmbeddingReindexAll({
-        profileId: id,
-      });
-    }
-  } else if (truncateChanged && updatedProfile.isDefault) {
+    // A Built-in vocabulary is fitted again whether or not there is one.
+    return (await queueFullReembed(updatedProfile, { refitBuiltin: true })).queued !== 'nothing';
+  }
+  if (truncateChanged && updatedProfile.isDefault) {
     const oldEffective =
       existingProfile.truncateToDimensions ?? existingProfile.dimensions ?? null;
     const newTarget = updatedProfile.truncateToDimensions ?? null;
@@ -1255,14 +1242,13 @@ async function reembedAfterUpdate(updatedProfile: EmbeddingProfile, existingProf
       await enqueueEmbeddingReapplyProfile({ profileId: id });
     } else {
       logger.info(`${EMBEDDING_LOG} Truncation widened, triggering full re-embedding`, { profileId: id, oldEffective, newTarget });
-      await invalidateAllEmbeddings(id);
-      await enqueueEmbeddingReindexAll({ profileId: id });
+      return (await queueFullReembed(updatedProfile)).queued !== 'nothing';
     }
-  } else {
-    logger.debug(`${EMBEDDING_LOG} Update leaves the default's output as it was; nothing queued`, { profileId: id });
+    return true;
   }
 
-  return needsFullReindex || (truncateChanged && updatedProfile.isDefault);
+  logger.debug(`${EMBEDDING_LOG} Update leaves the default's output as it was; nothing queued`, { profileId: id });
+  return false;
 }
 
 type EmbeddingCollection = Api['/api/v1/embedding-profiles'];

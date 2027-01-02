@@ -45,7 +45,9 @@
  * "embedding item PUT unparseable body" answer 400 where they had answered
  * 500, and "embedding item POST reindex, bad scope" is refused by its schema.
  * The 5.1 row S12.P10 added `keptSettings` to "connection item POST
- * auto-configure".
+ * auto-configure". The two "embedding POST create" cases of a new default
+ * mark its status rows pending before they queue the re-embedding, as an update
+ * does, since the 5.1 row S6.P2 (L102).
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with
@@ -626,6 +628,7 @@ beforeAll(async () => {
   mockRepos.tfidfVocabularies = {
     findByProfileId: async () => ({ vocabularySize: 1200, avgDocLength: 42.5, includeBigrams: true, fittedAt: '2026-02-03T04:05:06.000Z', extra: 'not served' }),
   }
+  mockRepos.memories.countCorpusSince = async () => ({ total: 3, createdSince: 0 })
   mockRepos.embeddingStatus = {
     getStatsByProfileId: async (id: string) => {
       const profile = await embeddings.findById(id)

@@ -21,7 +21,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering'
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions'
-import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service'
+import { enqueueEmbeddingRefit, enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service'
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service'
 import { deleteUserData } from '@/lib/backup/restore/delete-service'
 import type { RestoreOptions } from '@/lib/backup/types'
@@ -94,10 +94,12 @@ jest.mock('@/lib/startup/reconcile-conversation-rendering', () => ({
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueEmbeddingReindexAll: jest.fn(),
+  enqueueEmbeddingRefit: jest.fn(),
 }))
 
 jest.mock('@/lib/embedding/embedding-service', () => ({
   getDefaultEmbeddingProfile: jest.fn(),
+  invalidateAllEmbeddings: jest.fn(async () => 0),
 }))
 
 const mockedParseBackupZip = parseBackupZip as jest.MockedFunction<typeof parseBackupZip>
@@ -146,6 +148,9 @@ const CLEAN_RECONCILE = {
   reindexEnqueued: false,
 }
 
+/** Repositories a case answers for itself; the rest are `repoStub`s. */
+let answering: Record<string, unknown> = {}
+
 function primeArchive(manifest: Record<string, unknown>) {
   mockedParseBackupZip.mockResolvedValue({
     data: makeBackupData(manifest) as never,
@@ -157,9 +162,10 @@ function primeArchive(manifest: Record<string, unknown>) {
 describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) => {
   beforeEach(() => {
     jest.clearAllMocks()
+    answering = {}
     ;(getRepositories as jest.Mock).mockReturnValue(
       plainRepositoryMocks(
-        new Proxy({} as Record<string, unknown>, { get: () => repoStub() }),
+        new Proxy({} as Record<string, unknown>, { get: (_t, key: string) => answering[key] ?? repoStub() }),
         new Proxy({} as Record<string, unknown>, { get: () => repoStub() }),
       ) as never
     )
@@ -245,10 +251,7 @@ describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) =>
     const summary = await restore('/tmp/backup.zip', { mode })
 
     expect(enqueueEmbeddingReindexAll).toHaveBeenCalledTimes(1)
-    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({
-      profileId: 'profile-1',
-      scope: 'all',
-    })
+    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({ profileId: 'profile-1' })
     // Ordering matters: the reconcile dedupes against pending reindex jobs, so
     // enqueueing first is what stops it stacking a second one.
     const enqueueOrder = (enqueueEmbeddingReindexAll as jest.Mock).mock.invocationCallOrder[0]
@@ -256,6 +259,51 @@ describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) =>
     expect(enqueueOrder).toBeLessThan(reconcileOrder)
 
     expect(summary.warnings.some((w) => w.includes('compact backup'))).toBe(true)
+  })
+
+  // A compact archive leaves the vocabulary out, so a Built-in default arrives unfitted (L102).
+  describe('with the Built-in profile as the default', () => {
+    const withMemories = (total: number, vocabulary: object | null = null) => {
+      answering = {
+        tfidfVocabularies: { findByProfileId: async () => vocabulary },
+        memories: { countCorpusSince: async () => ({ total, createdSince: 0 }) },
+      }
+      ;(getDefaultEmbeddingProfile as jest.Mock).mockResolvedValue({ id: 'profile-1', provider: 'BUILTIN' })
+      primeArchive({ backupFormat: 4, compact: true })
+    }
+
+    it('queues the fit of its vocabulary, before the reconcile, and no re-index of its own', async () => {
+      withMemories(3)
+
+      const { warnings } = await restore('/tmp/backup.zip', { mode })
+
+      expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
+      expect((enqueueEmbeddingRefit as jest.Mock).mock.calls).toEqual([[{ profileId: 'profile-1', triggerReindex: true }]])
+      expect((enqueueEmbeddingRefit as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(mockedReconcile.mock.invocationCallOrder[0])
+      expect(warnings.some((w) => w.includes('rebuilt rather than restored'))).toBe(true)
+    })
+
+    // Import as New Data keeps the instance's own default profile and its vocabulary.
+    it('that has a vocabulary already, queues the re-index with it and no fit', async () => {
+      withMemories(5000, { fittedAt: '2026-06-01T12:00:00.000Z' })
+
+      const { warnings } = await restore('/tmp/backup.zip', { mode })
+
+      expect(enqueueEmbeddingRefit).not.toHaveBeenCalled()
+      expect((enqueueEmbeddingReindexAll as jest.Mock).mock.calls).toEqual([[{ profileId: 'profile-1' }]])
+      expect(warnings.some((w) => w.includes('rebuilt rather than restored'))).toBe(true)
+    })
+
+    it('with no memories, queues nothing and does not say that search is being rebuilt', async () => {
+      withMemories(0)
+
+      const { warnings } = await restore('/tmp/backup.zip', { mode })
+
+      expect(enqueueEmbeddingReindexAll).not.toHaveBeenCalled()
+      expect(enqueueEmbeddingRefit).not.toHaveBeenCalled()
+      expect(warnings.some((w) => w.includes('rebuilt rather than restored'))).toBe(false)
+      expect(warnings.some((w) => w.includes('compact backup without memories'))).toBe(true)
+    })
   })
 
   it('looks for chats with no search data once, after the embedding check', async () => {

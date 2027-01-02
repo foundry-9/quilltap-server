@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 218 of 552 rows have landed; the last is S7.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 219 of 552 rows have landed; the last is S6.P2 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -253,7 +253,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 (#1628) | 2027-01-01 |
 | S12.P12 | One door for a profile that is ready to call |  | B W |  | L246 | |
 | S6.P1 | A memory vector says which text it was made from |  | B |  | L100 (#1626) | 2027-01-01 |
-| S6.P2 | One way to queue a full re-embed |  | B |  | L102 | |
+| S6.P2 | One way to queue a full re-embed |  | B |  | L102 (#1646) | 2027-01-01 |
 | S6.P4 | The stored compression is checked against the lines it covers |  | B |  | L097 (a hand-off on 2026-12-30 placed the window by what the summary covers and made a wipe drop the summaries in memory; the check itself is not built) | |
 | S6.P5 | The turn builds the identity stack |  | B | deferrable | L098, L101 | |
 | S6.P6 | The job child drops its frozen archive |  | B |  | L099 | |
@@ -1143,3 +1143,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S10.P7 landed with no rework; its pass in a browser is deferred. Decided during the run: the refusal is in `storeMountFile`, asked again just before a file on disk changes, with a code of its own (`NOT_UTF8`, 400) so that a client does not take it for a conflict and offer to write over the file; `stores read --rendered` of such a file in a folder gives text with a flag and a warning; an upload a folder store keeps in the database counts as the file there. What it left is #1640.
 - 2027-01-01 — S7.P10 landed after one rework round (two sentences of the API reference still gave the old rule; it now has one section that every by-hand action points to, and a test that the section names them). One resolver, `resolveChatBackgroundModel`, answers which profile by-hand work runs on: the first present model seat with a live profile, then the default profile, then the first. Decided during the run: there is no `NO_CHEAP_MODEL` answer, since a model is always found for an anchor; the title job keeps the profile of the turn that asked while it exists; beyond the entry's list, the fold catch-ups, the episode job after a scene close is removed and the history drafting profile ask it too; `reclassify-danger` with no profile answers 400 and keeps the verdict. What it left is #1644.
 - 2027-01-01 — The owner's ruling for S13.P9, before the row is built: on the Conversations tab a search that holds any letter of a script written without spaces keeps the scan that finds any part of the text, and every other search asks the index by whole words. The search bar has no such check; that is #1645. The row is out with a coding tool outside the run.
+- 2027-01-01 — S6.P2 landed after one rework round (a sentence of the restore help page was false for Import as New Data). Every full re-embed is asked for through `queueFullReembed`, which also marks the embedding status rows itself, so that nothing is marked when nothing is queued. Decided during the run: the door answers what it queued, and the callers' answers say so; a failed read of the vocabulary or of the memory count throws; `POST /api/v1/system/jobs` refuses the re-embed for a Built-in default with no vocabulary; the scope of mismatched sizes has a door of its own beside it. What it left is #1647.

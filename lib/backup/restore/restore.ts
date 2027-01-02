@@ -59,7 +59,7 @@ import {
 } from '@/lib/startup/rewrite-commonplace-mirrors';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { writingThrough } from '@/lib/mount-index/write-through';
-import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
+import { queueFullReembed } from '@/lib/background-jobs/reembed-all';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
 import type { BackupData, RestoreOptions, RestoreSummary } from '../types';
@@ -1991,13 +1991,17 @@ async function restoreArchive(
     try {
       const profile = await getDefaultEmbeddingProfile();
       if (profile) {
-        await enqueueEmbeddingReindexAll({ profileId: profile.id, scope: 'all' });
-        moduleLogger.debug('Queued full re-index for compact backup restore', {
+        const { queued } = await queueFullReembed(profile);
+        moduleLogger.debug('Asked for a full re-index after a compact backup restore', {
           profileId: profile.id,
+          queued,
         });
         warnings.push(
-          'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
-            'search will warm back up as re-indexing completes.'
+          queued === 'nothing'
+            ? 'This was a compact backup without memories, and the built-in embedding profile learns its ' +
+                'vocabulary from memories, so search cannot be rebuilt yet. It will be once there are some.'
+            : 'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
+                'search will warm back up as re-indexing completes.'
         );
       } else {
         warnings.push(

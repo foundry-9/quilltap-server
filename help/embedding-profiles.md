@@ -176,10 +176,10 @@ The Built-in profile needs no key, no network and no model. It builds a vocabula
 
 - It ignores each memory's date-and-place line when comparing, because those words would drown out the memory itself.
 - It uses its own, lower similarity cut-offs when deciding whether a new memory repeats an existing one, so a restatement reinforces the original instead of creating a near-duplicate. The memory consolidation setting **Cluster threshold (Built-in)** is covered in [Memory Maintenance](memory-maintenance.md).
-- It refits its vocabulary only when needed: when at least 25 memories (or a tenth of the collection, whichever is larger) have arrived since the last fit, after a large import, or when you click **Refit Vocabulary**.
+- It refits its vocabulary only when needed: when at least 25 memories (or a tenth of the collection, whichever is larger) have arrived since the last fit, after a large import, or when you click **Refit Vocabulary**. Restoring a backup with **Import as New Data** does not count as a large import: a vocabulary you already have is kept, and restored memories count as new only if they were written after the last fit. Click **Refit Vocabulary** afterward to include their words.
 - If your memories or the help pages cannot be read during a refit, the refit fails and is tried again. The vocabulary you had stays in use until one succeeds.
 
-A new Built-in profile shows "Vocabulary not yet fitted. Add some memories to get started." until the first fit. Its card shows the vocabulary size and the time of the last fit.
+A new Built-in profile shows "Vocabulary not yet fitted. Add some memories to get started." until the first fit. When you make such a profile the default and you already have memories, Quilltap fits the vocabulary first and then re-embeds everything. You do not need to click anything. If you have no memories yet, there is nothing to learn from, so nothing is queued, even if a notice says that re-embedding has begun. Quilltap fits the vocabulary after the first memories arrive, at the latest during the daily maintenance or at the next start. Its card shows the vocabulary size and the time of the last fit.
 
 ## Delete an embedding profile
 

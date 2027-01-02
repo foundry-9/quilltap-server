@@ -90,7 +90,7 @@ Also left out:
 | L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 |
 | L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
 | L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | traced | S6.P5 |
-| L102 | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
+| L102 (#1646) | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
 | L103 | medium | A replace restore can leave another open window with an empty character list | `lib/backup/restore/restore.ts` `restore` | traced | S6.P7 |
 | L104 | low | A retitled chat keeps its old title in the characters' vault summaries, which recall quotes, until a restart or the next summary | `lib/startup/sync-conversation-summary-titles.ts` `syncConversationSummaryTitles` | traced | S6.P21 |
 | L105 | low | Per-chat settings, pause and participant changes made in one window do not reach another | `lib/database/repositories/chats.repository.ts` `update` | traced | S6.P11 |
@@ -809,3 +809,26 @@ Left:
 
 - Admission decides on the neighbours as it first read them. An edit made while they are scored does not make it decide again, so a memory can still be folded into one whose text has just changed. Nothing of the edit is lost, and the vector fits the combined text.
 - For a digest that took a memory in, admission sends the job child the new vector after the Commonplace file is written. An edit in that time is overwritten in the child's copy only, until that copy is next dropped.
+
+### S6.P2 — 2027-01-01
+
+L102 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `queueFullReembed(profile)` in `lib/background-jobs/reembed-all.ts`, called by `reembedForNewDefault`, both full branches of `reembedAfterUpdate`, the `reindex` action at full scope, and step 24a of `restore`, which keeps its place. `reembed-door.test.ts` is the gate.
+
+Departures:
+
+- **The door marks the status rows pending.** Two of the callers did it before they queued the job. When nothing is queued nothing may be marked, or the count of pending items would never fall. A new default and a compact restore now mark them too, as the job itself does when it runs.
+- **The door answers what it queued.** With no memories and no vocabulary, `reembeddingTriggered` is false, the `reindex` action says that nothing was queued (`jobId` is null), and the restore no longer says that search is being rebuilt.
+- **A changed Built-in profile with a vocabulary and no memories is re-embedded with the vocabulary it has.** The refit queued before ended without doing anything, and the help pages kept the vectors of the earlier default.
+- **A failed read of the vocabulary or the memories fails the request** and is not taken for none. Creating a profile logs it, as it does a queue that fails.
+- **`queueMismatchedReembed` stands beside the door.** The `reindex` action at the scope `mismatched-dim` also calls `enqueueEmbeddingReindexAll`, which the gate's list did not allow for.
+- **`POST /api/v1/system/jobs` refuses `EMBEDDING_REINDEX_ALL` for a Built-in profile with no vocabulary**, and names the refit. It was the one other way to start the same job. It was not in the plan.
+
+What the door does to an ordinary request: a profile from a provider, and a Built-in one that is fitted, queue the same job as before.
+
+Left:
+
+- A compact backup restored with Import as New Data keeps a Built-in default's vocabulary, as before, and no refit follows by itself: the restored memories keep their dates, so the drift rule does not count the older ones. The help pages say to click Refit Vocabulary. Passing `refitBuiltin` at step 24a would do it without the click.
+- The embedding profile editor shows its notice that re-embedding has begun for every new default, and not by the server's answer. With a Built-in profile and no memories it is wrong, as it was before. A create does not answer `reembeddingTriggered`; the notice needs that and a change under `web/` (D2). The help page says so.
+- S5.P27 moves the callers in the profile routes into `saveProfile`.

@@ -958,6 +958,7 @@
     "status": 201,
     "body": "{\"id\":\"<id:23>\",\"name\":\"Built-in\",\"provider\":\"BUILTIN\",\"apiKeyId\":null,\"baseUrl\":null,\"modelName\":\"tfidf\",\"dimensions\":null,\"truncateToDimensions\":null,\"normalizeL2\":true,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:40.000Z\",\"updatedAt\":\"2026-06-01T12:02:40.000Z\",\"apiKey\":null}",
     "effects": [
+      "invalidateAllEmbeddings([\"<id:23>\"])",
       "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:23>\"}])"
     ]
   },
@@ -966,6 +967,7 @@
     "status": 201,
     "body": "{\"id\":\"<id:24>\",\"name\":\"Local Vectors\",\"provider\":\"OLLAMA\",\"apiKeyId\":\"<OLLAMA_KEY>\",\"baseUrl\":\"http://localhost:11434\",\"modelName\":\"nomic\",\"dimensions\":768,\"truncateToDimensions\":512,\"normalizeL2\":false,\"isDefault\":true,\"tags\":[],\"createdAt\":\"2026-06-01T12:02:41.000Z\",\"updatedAt\":\"2026-06-01T12:02:41.000Z\",\"apiKey\":{\"id\":\"<OLLAMA_KEY>\",\"label\":\"Invented Ollama key\",\"provider\":\"OLLAMA\",\"isActive\":true}}",
     "effects": [
+      "invalidateAllEmbeddings([\"<id:24>\"])",
       "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:24>\"}])"
     ]
   },

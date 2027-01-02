@@ -269,7 +269,7 @@ describe('an embedding profile’s reindex', () => {
 
   it('with no body still means all of it', async () => {
     expect((await reindex('')).status).toBe(200)
-    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({ profileId: ID, scope: 'all' })
+    expect(enqueueEmbeddingReindexAll).toHaveBeenCalledWith({ profileId: ID })
   })
 })
 

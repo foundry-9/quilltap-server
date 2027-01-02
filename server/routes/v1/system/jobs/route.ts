@@ -9,7 +9,9 @@ import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
 import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
-import { isDefaultEmbeddingProfile, NOT_DEFAULT_PROFILE_MESSAGE } from '@/lib/embedding/default-profile';
+import { readDefaultEmbeddingProfile, NOT_DEFAULT_PROFILE_MESSAGE } from '@/lib/embedding/default-profile';
+import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicJob } from '@/lib/background-jobs/public-job';
@@ -118,7 +120,7 @@ const CreateJobSchema = z
  * body cannot name one, so a job started here never jumps ahead of a chat
  * turn's work (#612). The strict body makes a `lane` key a 400.
  */
-export const POST = createContextHandler(async (req: Request) => {
+export const POST = createContextHandler(async (req: Request, { repos }: RequestContext) => {
   // A malformed body is the middleware's 400.
   const { type, payload, maxAttempts } = CreateJobSchema.parse(await req.json());
 
@@ -140,10 +142,20 @@ export const POST = createContextHandler(async (req: Request) => {
   if (
     (type === 'EMBEDDING_REINDEX_ALL' || type === 'EMBEDDING_REAPPLY_PROFILE')
     && 'profileId' in parsed
-    && !(await isDefaultEmbeddingProfile(parsed.profileId))
   ) {
-    logger.debug('[System Jobs v1] Refused: not the default embedding profile', { type, profileId: parsed.profileId });
-    return badRequest(NOT_DEFAULT_PROFILE_MESSAGE);
+    const profile = await readDefaultEmbeddingProfile();
+    if (profile?.id !== parsed.profileId) {
+      logger.debug('[System Jobs v1] Refused: not the default embedding profile', { type, profileId: parsed.profileId });
+      return badRequest(NOT_DEFAULT_PROFILE_MESSAGE);
+    }
+    // A re-embed for a profile with no vocabulary clears the help pages' vectors and makes none (L102).
+    // At scope `mismatched-dim` it clears nothing, but it could embed nothing either.
+    if (type === 'EMBEDDING_REINDEX_ALL' && !(await withStrictRepositoryFailures(() => isEmbeddingProfileReady(profile, repos)))) {
+      logger.debug('[System Jobs v1] Refused: the built-in profile has no vocabulary', { type, profileId: profile.id });
+      return badRequest(
+        'This built-in embedding profile has no vocabulary yet, so nothing can be embedded with it. Start EMBEDDING_REFIT, which re-embeds everything when it ends.',
+      );
+    }
   }
 
   logger.info('[System Jobs v1] Creating job', { type, lane: 'by job type' });
