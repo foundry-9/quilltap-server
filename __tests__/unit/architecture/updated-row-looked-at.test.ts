@@ -80,7 +80,7 @@ const ALLOWED: Readonly<Record<string, Allowance>> = {
   ...because('takes away or clears what a record that has gone no longer has', {
     'lib/chat/context-summary.ts#withdrawUnderLock': 1,
     'lib/chat-documents/document-mode.ts#refreshDocumentMode': 2,
-    'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip': 1,
+    'lib/services/dangerous-content/manual-flip.ts#startAfresh': 1,
     'server/routes/v1/characters/[id]/scenarios/route.ts': 1,
     'server/routes/v1/tags/[id]/route.ts': 4,
   }),

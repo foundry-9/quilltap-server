@@ -1495,6 +1495,33 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
+   * Hard-delete a chat's unfinished jobs of one type, a running one included,
+   * for a decision that makes what they would say worthless. A running job goes
+   * on to its end in the child, and then applies nothing, because its row is
+   * gone: its completion is the first statement of the transaction its writes
+   * land in. Returns how many went. A failed write throws, because "none" would
+   * let the caller go on while they can still land.
+   *
+   * The caller holds the main connection's turn until its own writes are made:
+   * a job whose transaction is open is completed already, and is not found here.
+   */
+  async deleteUnfinishedOfChat(chatId: string, type: BackgroundJobType): Promise<number> {
+    return this.safeWrite(
+      async () => {
+        const ended = unitOfWork('main', 'End the unfinished jobs of a chat', ({ db }) => db.prepare(
+          `DELETE FROM "background_jobs"
+            WHERE "type" = ? AND "status" IN (${UNFINISHED.map(() => '?').join(', ')}) AND ${JOBS_OF_CHAT}
+            RETURNING "id", "status"`,
+        ).all(type, ...UNFINISHED, chatId) as Array<{ id: string; status: string }>);
+        logger.debug('Deleted the unfinished jobs of one type of a chat', { chatId, type, ended });
+        return ended.length;
+      },
+      'Error deleting the unfinished jobs of a chat',
+      { chatId, type }
+    );
+  }
+
+  /**
    * Pause a pending or failed job
    */
   async pause(id: string): Promise<BackgroundJob | null> {

@@ -4,17 +4,17 @@
  * Covers all six ordered transitions of the three-state control (stored
  * columns + announcement kind), the no-op when state and provenance already
  * match, the provenance-only update when the operator adopts the Concierge's
- * switch, the telemetry and ledger reset on a return to Moderated, and the
+ * switch, the checks ended and the telemetry and ledger reset on a return to Moderated, and the
  * Concierge's own switches (refusals and classifier) through the chokepoint.
  */
 
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
-import { getRepositories } from '@/lib/repositories/factory'
 import {
   postConciergeDangerAnnouncement,
   postConciergeManualAnnouncement,
 } from '@/lib/services/concierge-notifications/writer'
 import type { ChatMetadata } from '@/lib/schemas/types'
+import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -25,29 +25,31 @@ jest.mock('@/lib/logging/create-logger', () => ({
   }),
 }))
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(),
-}))
-
 jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeManualAnnouncement: jest.fn().mockResolvedValue(null),
   postConciergeDangerAnnouncement: jest.fn().mockResolvedValue(null),
 }))
 
-const chatsUpdate = jest.fn().mockResolvedValue(null)
-const setMode = jest.fn().mockResolvedValue(true)
-const resetLedger = jest.fn().mockResolvedValue(undefined)
-;(getRepositories as jest.Mock).mockReturnValue({
-  chats: { update: chatsUpdate, setConciergeMode: setMode, resetModerationRefusalLedger: resetLedger },
-})
+let chatsUpdate: FakeRepositories['mocks']['chats']['update']
+let setMode: FakeRepositories['mocks']['chats']['setConciergeMode']
+let resetLedger: FakeRepositories['mocks']['chats']['resetModerationRefusalLedger']
+let endChecks: FakeRepositories['mocks']['backgroundJobs']['deleteUnfinishedOfChat']
 
 beforeEach(() => {
-  chatsUpdate.mockClear()
-  setMode.mockClear()
-  setMode.mockResolvedValue(true)
-  resetLedger.mockClear()
-  ;(postConciergeManualAnnouncement as jest.Mock).mockClear()
-  ;(postConciergeDangerAnnouncement as jest.Mock).mockClear()
+  const { chats, backgroundJobs } = useFakeRepositories({
+    chats: {
+      update: async () => null,
+      setConciergeMode: async () => true,
+      resetModerationRefusalLedger: async () => undefined,
+    },
+    backgroundJobs: { deleteUnfinishedOfChat: async () => 0 },
+  }).mocks
+  chatsUpdate = chats.update
+  setMode = chats.setConciergeMode
+  resetLedger = chats.resetModerationRefusalLedger
+  endChecks = backgroundJobs.deleteUnfinishedOfChat
+  jest.mocked(postConciergeManualAnnouncement).mockClear()
+  jest.mocked(postConciergeDangerAnnouncement).mockClear()
 })
 
 function makeChat(overrides: Partial<ChatMetadata> = {}): ChatMetadata {
@@ -137,7 +139,7 @@ describe('applyConciergeFlip', () => {
     expect(result).toEqual({ newState: to, changed: true })
     // The operator's choice is unconditional: no expected state.
     expect(setMode).toHaveBeenCalledTimes(1)
-    expect(setMode).toHaveBeenCalledWith('chat-1', update, undefined)
+    expect(setMode.mock.calls[0].filter(arg => arg !== undefined)).toEqual(['chat-1', update])
     expect(postConciergeManualAnnouncement).toHaveBeenCalledWith({ chatId: 'chat-1', kind })
     // The state never rides a whole-row update, and the legacy column is never written.
     for (const [, patch] of chatsUpdate.mock.calls) {
@@ -158,6 +160,19 @@ describe('applyConciergeFlip', () => {
     await applyConciergeFlip('chat-1', 'locked', makeChat(FROM.moderated))
     await applyConciergeFlip('chat-1', 'unmoderated', makeChat(FROM.moderated))
     expect(resetLedger).not.toHaveBeenCalled()
+  })
+
+  it('ends the unfinished danger checks on a return to Moderated alone, before anything else is written', async () => {
+    await applyConciergeFlip('chat-1', 'moderated', makeChat(FROM.unmoderated))
+    expect(endChecks.mock.calls).toEqual([['chat-1', 'CHAT_DANGER_CLASSIFICATION']])
+    const order = [endChecks, chatsUpdate, resetLedger, setMode].map(mock => mock.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+
+    endChecks.mockClear()
+    await applyConciergeFlip('chat-1', 'locked', makeChat(FROM.moderated))
+    await applyConciergeFlip('chat-1', 'unmoderated', makeChat(FROM.locked))
+    await applyConciergeFlip('chat-1', 'moderated', makeChat(FROM.moderated))
+    expect(endChecks).not.toHaveBeenCalled()
   })
 
   describe('provenance', () => {

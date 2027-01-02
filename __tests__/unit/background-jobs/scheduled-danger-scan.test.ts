@@ -82,7 +82,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   fake = useFakeRepositories({
-    backgroundJobs: { findDangerClassificationRecords: async () => [] },
+    backgroundJobs: { findDangerClassificationRecords: async () => [], deleteUnfinishedOfChat: async () => 0 },
     chats: { findAll: async () => [] },
     connections: {
       findAllOrThrow: async () => [{ id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' }] as never,

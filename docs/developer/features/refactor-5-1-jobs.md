@@ -764,6 +764,34 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 
 ## 9. Outcome
 
+### S4.P36 — 2027-01-01
+
+Item 1 of #1665 was reproduced, with the check running while the chat was returned to Moderated, on a real database and through the real dispatcher, and is fixed. Nothing was struck. It has no ledger item.
+
+Landed as `BackgroundJobsRepository.deleteUnfinishedOfChat` and `startAfresh` in `manual-flip.ts`. Every unfinished status counts, paused and held jobs included. The tests are in `return-to-moderated-ends-danger-checks.integration.test.ts` and `manual-flip.test.ts`.
+
+**What makes a late result apply nothing** is that the job's row is gone. Its completion is the first statement of the transaction its writes land in; it changes no row, and the whole batch is dropped: the verdict, the system event, and the commit hook that would move the chat. What the call cost is recorded all the same. Nothing new is stored on the chat.
+
+Departures:
+
+- **The jobs are deleted and not marked as cancelled.** `cancel` refuses a running job. A running job marked DEAD on its last attempt would also count as a failed check of the chat (`findDangerClassificationRecords`), and hold back the scan.
+- **The whole return takes one turn on the main connection.** Ending the jobs is not enough for a check whose batch is being applied: its row says COMPLETED, its verdict is not written yet, and the return's own writes would land in that transaction before it. The other transitions take no turn of their own, as before.
+- **Jobs that cannot be deleted stop the return.** The request fails and the chat stays as it was.
+
+**When the scan takes the chat again.** Not by itself. The return stores "not dangerous" with no message count, and the scan chooses a chat that has no verdict, or a safe one with a count that the chat has passed since. So a returned chat is due only after another check has judged it. That check comes from a reply, if the chat has a summary or a scenario, from a new summary, or from `reclassify-danger`. It reads the chat afresh, and it may move the chat.
+
+The ways in: of the callers of `applyConciergeFlip`, only `PUT /api/v1/chats/[id]` (the sidebar and the API) asks for Moderated. A new chat skips the call for Moderated, the refusal ledger and the classifier's switch ask for Unmoderated, and no tool calls it.
+
+Of the rest of #1665:
+
+- **Item 2 is left.** `setConciergeMode` still answers false on a failed statement as on a miss. When it fails on a return, the chat stays Unmoderated or Locked with its checks ended and its verdict cleared, and the request answers as if nothing were wrong.
+- **Item 4 is left.** A request for Moderated on a chat that is Moderated already is still a no-op: it clears no waiting verdict and ends no check.
+
+Left, and not part of #1665:
+
+- **A summary job that is queued or running at the return chains a check of its own** when it ends. That check did not exist at the return, so it is not ended, and it may move the chat with no new message in it.
+- **A returned chat with neither a summary nor a scenario is not read again until it has a summary**, since a reply queues no check for such a chat and the scan passes it over.
+
 ### S4.P6 — 2027-01-01
 
 L077 was reproduced, with the statement that moves the chat made to fail on a real database, and is fixed. Nothing was struck.
@@ -1190,3 +1218,4 @@ The other writes a turn sends to the parent were looked at and left. `keep_image
 
 **High items, and whether each could be split.** L058 and L059 close early as they are (P2, P3). L056 and L057 were split: P27 is the early refusal, and P17 the lasting change.
 - Left: #1665.
+- Left: #1694, and items 2 to 4 of #1665.

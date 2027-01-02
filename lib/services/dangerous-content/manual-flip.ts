@@ -9,6 +9,7 @@
  *
  * State mapping (requested → storage):
  *   - 'moderated'   → conciergeMode 'moderated', setBy/reason NULL; the
+ *                     chat's unfinished danger checks ended, and the
  *                     classifier's telemetry and the refusal ledger cleared,
  *                     before the state is written
  *   - 'unmoderated' → conciergeMode 'unmoderated', setBy = by, reason = reason
@@ -33,6 +34,8 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 import type { ConciergeModeReason, ConciergeModeSetBy } from '@/lib/schemas/chat.types';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withConnectionTurn } from '@/lib/database/connection-turn';
+import { publishRealtime } from '@/lib/realtime/bus';
 import {
   postConciergeDangerAnnouncement,
   postConciergeManualAnnouncement,
@@ -73,6 +76,37 @@ export interface ApplyConciergeFlipResult {
   newState: ConciergeState;
   /** Whether anything was written (false on no-op requests). */
   changed: boolean;
+}
+
+/**
+ * Take away what could move a chat that the operator returns to Moderated: its
+ * unfinished danger checks, the classifier's verdict and the refusal ledger.
+ *
+ * Before the state, never after it: a Moderated chat that still has a dangerous
+ * verdict is moved by the next danger scan, and one with a full ledger by its
+ * next refusal, so a failure in between would undo the operator's choice.
+ * Without them the classifier reads the chat afresh after the next message.
+ *
+ * The checks go first, and the caller holds the main connection's turn until
+ * the state is written. A check that is still running then finds its row gone
+ * and applies nothing; one that is being applied has finished before the turn
+ * came, and the verdict it stored is cleared here with any other.
+ */
+async function startAfresh(chatId: string, from: ConciergeState): Promise<void> {
+  const repos = getRepositories();
+  const endedChecks = await repos.backgroundJobs.deleteUnfinishedOfChat(chatId, 'CHAT_DANGER_CLASSIFICATION');
+  if (endedChecks > 0) publishRealtime('jobs');
+  await repos.chats.update(chatId, {
+    isDangerousChat: false,
+    dangerScore: null,
+    dangerCategories: [],
+    dangerClassifiedAt: null,
+    dangerClassifiedAtMessageCount: null,
+  });
+  await repos.chats.resetModerationRefusalLedger(chatId);
+  logger.debug('Danger checks ended, and classifier verdict and refusal ledger cleared, for a return to Moderated', {
+    chatId, from, endedChecks,
+  });
 }
 
 /**
@@ -159,30 +193,21 @@ export async function applyConciergeFlip(
 
   const repos = getRepositories();
 
-  // Before the state, never after it: a Moderated chat that still has a
-  // dangerous verdict is moved by the next danger scan, and one with a full
-  // ledger by its next refusal, so a failure in between would undo the
-  // operator's choice. Without them the classifier reads the chat afresh after
-  // the next message.
-  if (requested === 'moderated') {
-    await repos.chats.update(chatId, {
-      isDangerousChat: false,
-      dangerScore: null,
-      dangerCategories: [],
-      dangerClassifiedAt: null,
-      dangerClassifiedAtMessageCount: null,
-    });
-    await repos.chats.resetModerationRefusalLedger(chatId);
-    logger.debug('Classifier verdict and refusal ledger cleared for a return to Moderated', { chatId, from: current });
-  }
+  // Only the operator returns a chat to Moderated, and that is several writes.
+  const returned = requested === 'moderated';
+  const together = <R>(work: () => Promise<R>): Promise<R> =>
+    (returned ? withConnectionTurn('main', 'return a chat to Moderated', work) : work());
 
-  // The operator's choice is authoritative and lands unconditionally; the
-  // Concierge's lands only if the chat is still in the state he read.
-  const written = await repos.chats.setConciergeMode(
-    chatId,
-    { conciergeMode: requested, conciergeModeSetBy: nextBy, conciergeModeReason: nextReason },
-    by === 'concierge' ? current : undefined,
-  );
+  const written = await together(async () => {
+    if (returned) await startAfresh(chatId, current);
+    // The operator's choice is authoritative and lands unconditionally; the
+    // Concierge's lands only if the chat is still in the state he read.
+    return repos.chats.setConciergeMode(
+      chatId,
+      { conciergeMode: requested, conciergeModeSetBy: nextBy, conciergeModeReason: nextReason },
+      by === 'concierge' ? current : undefined,
+    );
+  });
   if (!written) {
     logger.info('Concierge flip abandoned: the chat changed state since it was read', {
       chatId,

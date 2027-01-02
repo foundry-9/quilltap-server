@@ -43,7 +43,7 @@ Every chat is in one of three modes. The mode says how the Concierge treats that
 
 ### Moderated
 
-This is the normal mode. The chat uses its own provider. If that provider refuses on content grounds, the Concierge retries once on the uncensored desk and leaves a note. If the refusals keep coming, it moves the whole chat to Unmoderated and says so. If you put the chat back to Moderated yourself, the refusal count and any classifier verdict are cleared and the chat is considered afresh.
+This is the normal mode. The chat uses its own provider. If that provider refuses on content grounds, the Concierge retries once on the uncensored desk and leaves a note. If the refusals keep coming, it moves the whole chat to Unmoderated and says so. If you put the chat back to Moderated yourself, the refusal count and any classifier verdict are cleared, any check of the chat that is waiting or still running is ended, and the chat is considered afresh.
 
 ### Unmoderated
 
@@ -202,7 +202,7 @@ If the check fails, the chat is not marked as safe. An earlier verdict stays as 
 
 The announcement names what drew attention: the categories and their scores, the overall score, the threshold, and which classifier gave the verdict. A notice can show a score below your threshold when the moderation provider flagged the content itself. When a chat is moved by a later sweep, the notice gives only the categories and the overall score, because the rest is not kept.
 
-To undo it, set the chat back to **Moderated** in the sidebar. That clears the verdict and the refusal count, and the chat is read afresh.
+To undo it, set the chat back to **Moderated** in the sidebar. That clears the verdict and the refusal count. It also ends any check of that chat that is waiting or still running, so a late answer cannot move the chat again. (A check that has already called the classifier still costs that call.) The ten-minute sweep does not read the chat again by itself, but a new reply or a new summary can lead to a new check, and that one may move the chat. To prevent that, turn the summary classifier off or set the chat to **Locked**.
 
 ## How image prompts are handled
 

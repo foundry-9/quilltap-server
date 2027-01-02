@@ -277,6 +277,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'server only: called by the Stop route, and by the lock for an open turn stream',
   'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip':
     "server only: the Concierge's own flip is refused on isJobChild(), and the operator's comes from a route",
+  'lib/services/dangerous-content/manual-flip.ts#startAfresh':
+    "server only: called by applyConciergeFlip alone, for an operator's return to Moderated, which comes from a route",
   'lib/storyteller/round.service.ts#recordCard':
     "server only: a round opens on the operator's post, and an autonomous turn is sent with continueMode, which opens none",
   'lib/storyteller/round.service.ts#runStorytellerRound':

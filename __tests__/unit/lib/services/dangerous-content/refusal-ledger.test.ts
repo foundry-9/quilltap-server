@@ -7,7 +7,6 @@
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
@@ -23,7 +22,6 @@ jest.mock('@/lib/services/dangerous-content/manual-flip', () => {
   return { ...actual, applyConciergeFlip: jest.fn(actual.applyConciergeFlip) }
 })
 
-import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { postConciergeManualAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
@@ -34,6 +32,7 @@ import {
   type RefusalRecord,
 } from '@/lib/services/dangerous-content/refusal-ledger'
 import type { ConciergeSettings } from '@/lib/schemas/settings.types'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 const mockAnnounce = jest.mocked(postConciergeManualAnnouncement)
 const mockFlip = jest.mocked(applyConciergeFlip)
@@ -72,16 +71,17 @@ const increment = jest.fn(async () => ++ledgerCount)
 const reset = jest.fn(async () => { ledgerCount = 0 })
 
 function installRepos() {
-  jest.mocked(getRepositories).mockReturnValue({
+  useFakeRepositories({
+    backgroundJobs: { deleteUnfinishedOfChat: async () => 0 },
     chats: {
-      findById: jest.fn(async () => ({ ...chat })),
-      update: chatsUpdate,
+      findById: async () => ({ ...chat }) as never,
+      update: chatsUpdate as never,
       setConciergeMode: setMode,
       incrementModerationRefusalCount: increment,
-      getModerationRefusalLedger: jest.fn(async () => ({ count: ledgerCount, lastAt: null })),
+      getModerationRefusalLedger: async () => ({ count: ledgerCount, lastAt: null }),
       resetModerationRefusalLedger: reset,
     },
-  } as never)
+  })
   jest.mocked(getInstanceSettings).mockImplementation((async () => ({
     conciergeSettings: { enabled: true, autoSwitchAfterRefusals: 2, ...conciergeSettings },
   })) as never)
