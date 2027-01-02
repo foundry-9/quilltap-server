@@ -174,7 +174,19 @@ A new version of Quilltap brings your databases up to date the first time it sta
 
 ### When startup stops
 
-When startup stops for good (the version floor above, another copy holding the lock, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
+When startup stops for good (the version floor above, another copy holding the lock, a missing document database, or an error during startup), Quilltap keeps running so it can show you why, but it answers no requests for your data. The startup screen stays up with the reason. Anything else that asks Quilltap for data, such as a script or the `quilltap` command, gets an immediate "Start-up stopped" answer that names the reason. Fix the cause and restart Quilltap.
+
+### A missing document database
+
+`quilltap-mount-index.db` holds your characters' profiles and wardrobes, your uploaded files, and the documents that are kept inside Quilltap. At startup, Quilltap checks that this file is there before it opens it. If the main database refers to characters or document stores and the file is missing, Quilltap stops and shows a page titled "The Archive Has Gone Missing". The page names the file and the folder it belongs in. Quilltap does not create a new file and does not change your settings.
+
+The same page appears when the file is there but has nothing in it. It also appears when the file has document stores but none of your characters' profiles, and every store in it is one that Quilltap makes by itself: the three built-in stores, and the stores of your projects and groups. Versions before 5.1 created such a file when the real one was missing, and then showed an empty Quilltap.
+
+There is one exception. If a restore was interrupted, for example because Quilltap was closed while it ran, the characters can be there without their profiles. Quilltap then starts anyway, so that you can run the restore again. This applies to restores run with version 5.1 or later. If the file is missing or has nothing in it, Quilltap stops in this case too.
+
+What to do is under "I see 'The Archive Has Gone Missing'" below. A new instance has no such file yet, and starts normally.
+
+If only the LLM logs database is missing, Quilltap starts, creates a new one, and writes a warning to its log. You lose the earlier logs and nothing else.
 
 ### New instances are filled only when empty
 
@@ -335,13 +347,13 @@ Use this if the main database is corrupted and you do not want to restore a full
 2. Open the `backups` folder (see the table above).
 3. Pick the newest `quilltap-*.db` file that predates the damage. `npx quilltap db backups` shows which version of Quilltap opened each one and which files come from the same start.
 4. Copy it over `quilltap.db` in the `data/` folder.
-5. Delete any `quilltap.db-wal` and `quilltap.db-shm` files beside it.
+5. Delete any `quilltap.db-journal`, `quilltap.db-wal` and `quilltap.db-shm` files beside it.
 6. Start Quilltap.
 
 For the other two databases:
 
 - LLM logs: restore a `quilltap-llm-logs-*.db` file the same way. Or delete `quilltap-llm-logs.db` and let Quilltap create a new one. You lose old logs, but nothing else.
-- Mount index: restore a `quilltap-mount-index-*.db` file the same way, deleting its `-wal` and `-shm` files. Deleting it instead is a last resort. You would lose every document-store index and, for database-backed stores, the documents themselves. Stores that live in folders on disk would be rescanned.
+- Mount index: restore a `quilltap-mount-index-*.db` file the same way, deleting its `-journal`, `-wal` and `-shm` files. Do not delete it without putting another in its place: it holds your characters' profiles and your documents, and Quilltap will not start without it.
 
 To restore from a snapshot made with `npx quilltap db backup`:
 
@@ -374,6 +386,16 @@ Another Quilltap process may be creating the lock right now. Start again in a fe
 
 **I see "A Most Regrettable Anachronism".**
 You are running an older Quilltap than the one that last opened this data. Install the newer version. If you went back to this version because the newer one failed during an upgrade, restore your most recent backup from before the upgrade (see "Version floor" above); the database may be partly upgraded.
+
+**I see "The Archive Has Gone Missing".**
+Quilltap cannot find `quilltap-mount-index.db`, or the file holds none of your characters. Stop Quilltap first. Then:
+
+1. If there is a file with that name in the `data/` folder, move it to another folder. If there are files beside it named `quilltap-mount-index.db-journal`, `quilltap-mount-index.db-wal` or `quilltap-mount-index.db-shm`, move them with it. Keep them all, in case something you did since is stored in them. A `-journal`, `-wal` or `-shm` file left behind can damage the file you put in next.
+2. Look for the original file. It may have been moved, or left behind when the data folder was copied. Put it back in the `data/` folder. If it has its own `-journal`, `-wal` or `-shm` files beside it, bring them back with it.
+3. If you cannot find it, restore a backup of it (see "Restoring from a physical backup" above). Before you copy a backup in, delete any `-journal`, `-wal` and `-shm` files beside the database it replaces. If you can, restore the three database files from the same date, because they refer to each other. Anything you did after that date is lost.
+4. Start Quilltap. The page goes away by itself once it has started.
+
+If you created a character while Quilltap was showing an empty list (versions before 5.1 allowed that), its profile is in the files you moved in step 1. The character does not appear while the original file is in place.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.

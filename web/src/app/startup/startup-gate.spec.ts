@@ -397,6 +397,22 @@ describe('StartupGate', () => {
       expect(element.querySelector('qt-version-guard-gate .fixed.inset-0')).not.toBeNull();
     });
 
+    it('covers everything when a file of the instance is missing', async () => {
+      const { fixture, element } = render('/', {
+        ...OPEN_ROUTES,
+        'GET /api/health': jsonResponse(
+          {
+            status: 'file-unavailable',
+            fileProblem: { file: 'mount-index', cause: 'missing', fileName: 'quilltap-mount-index.db', folder: '/srv/quilltap/data' },
+          },
+          409,
+        ),
+      });
+
+      await shows(fixture, () => expect(element.textContent).toContain('The Archive Has Gone Missing'));
+      expect(element.querySelector('qt-file-problem-gate .fixed.inset-0')).not.toBeNull();
+    });
+
     it('bows out when the server answers again', async () => {
       const { fixture, element } = render('/', OPEN_ROUTES);
 

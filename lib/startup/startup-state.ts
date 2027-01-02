@@ -43,17 +43,19 @@ export type StartupPhase =
   | 'failed';
 
 // What stopped start-up, as a screen shows it (the version guard's block, the
-// instance lock's conflict), lives in `startup-stops.types.ts`, a module with
-// no server import, so the browser's health check can name the shapes.
-import type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock } from './startup-stops.types';
-export type { InstanceLockConflict, InstanceLockConflictKind, VersionGuardBlock };
+// instance lock's conflict, a file that cannot be used), lives in
+// `startup-stops.types.ts`, a module with no server import, so the browser's
+// health check can name the shapes.
+import type { InstanceLockConflict, InstanceLockConflictKind, StartupFileProblem, VersionGuardBlock } from './startup-stops.types';
+export type { InstanceLockConflict, InstanceLockConflictKind, StartupFileProblem, VersionGuardBlock };
 
 /** Why start-up stopped for good: the names `/api/health` reports. */
-export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'failed';
+export type StartupStopReason = 'lock-conflict' | 'version-blocked' | 'file-unavailable' | 'failed';
 
 /**
  * A start-up that stopped and will not finish in this process: an instance
- * lock conflict, a version guard block, or the `failed` phase. The details are
+ * lock conflict, a version guard block, a file that cannot be used, or the
+ * `failed` phase. The details are
  * the ones the start-up screen already reads from the start-up status route.
  */
 export interface StartupStop {
@@ -62,6 +64,7 @@ export interface StartupStop {
   errorMessage: string | null;
   instanceLockConflict?: InstanceLockConflict;
   versionGuardBlock?: VersionGuardBlock;
+  fileProblem?: StartupFileProblem;
 }
 
 interface StartupStateData {
@@ -111,6 +114,8 @@ interface StartupStateData {
   instanceLockConflict: InstanceLockConflict | null;
   /** Version guard block info when running an older version against a newer database */
   versionGuardBlock: VersionGuardBlock | null;
+  /** A file the instance cannot start without, when it is missing or empty */
+  fileProblem: StartupFileProblem | null;
   /**
    * Damaged tables found by the boot-time structural check
    * (`verify-structural-tables.ts`, bug 176). Reported by `/api/health`.
@@ -153,6 +158,7 @@ function getGlobalState(): StartupStateData {
       migrationWarningsNotified: false,
       instanceLockConflict: null,
       versionGuardBlock: null,
+      fileProblem: null,
       structuralProblems: [],
     };
   }
@@ -192,6 +198,13 @@ function getReadyPromise(): Promise<void> | undefined {
  */
 function setReadyPromise(promise: Promise<void> | undefined): void {
   global.__quilltapStartupReadyPromise = promise;
+}
+
+/** Names the file, its folder and the way out: the desktop shell shows this text alone. */
+function fileProblemText({ fileName, folder, cause }: StartupFileProblem): string {
+  return cause === 'missing'
+    ? `The database file ${fileName} is missing from ${folder}. Stop Quilltap, put the file back there or restore a backup of it, and start Quilltap again.`
+    : `The database file ${fileName} in ${folder} holds none of your characters. Stop Quilltap, move that file aside, put the original there or restore a backup of it, and start Quilltap again.`;
 }
 
 /**
@@ -505,6 +518,23 @@ export const startupState = {
   },
 
   /**
+   * Record a file the instance cannot start without, and stop start-up there.
+   */
+  setFileProblem(problem: StartupFileProblem): void {
+    const state = getGlobalState();
+    state.fileProblem = problem;
+    state.phase = 'failed';
+    state.error = fileProblemText(problem);
+  },
+
+  /**
+   * Get the file that stopped start-up, if any.
+   */
+  getFileProblem(): StartupFileProblem | null {
+    return getGlobalState().fileProblem;
+  },
+
+  /**
    * Set instance lock conflict details.
    * Called when InstanceLockError is caught during database initialization.
    */
@@ -527,8 +557,8 @@ export const startupState = {
 
   /**
    * Whether start-up has stopped for good, and why: the server is not ready
-   * and an instance lock conflict, a version guard block or the `failed`
-   * phase is recorded. Null while start-up is still running (or locked, or
+   * and an instance lock conflict, a version guard block, a file that cannot
+   * be used or the `failed` phase is recorded. Null while start-up is still running (or locked, or
    * waiting for setup) and once it is ready. The readiness gate refuses API
    * requests at once while this answers.
    */
@@ -540,6 +570,9 @@ export const startupState = {
     }
     if (state.versionGuardBlock) {
       return { reason: 'version-blocked', errorMessage: state.error, versionGuardBlock: state.versionGuardBlock };
+    }
+    if (state.fileProblem) {
+      return { reason: 'file-unavailable', errorMessage: state.error, fileProblem: state.fileProblem };
     }
     if (state.phase === 'failed') {
       return { reason: 'failed', errorMessage: state.error };
@@ -641,6 +674,7 @@ export const startupState = {
       migrationWarningsNotified: false,
       instanceLockConflict: null,
       versionGuardBlock: null,
+      fileProblem: null,
       structuralProblems: [],
     };
     global.__quilltapMigrationWarnings = [];

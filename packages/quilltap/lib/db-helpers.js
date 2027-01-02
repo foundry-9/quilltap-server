@@ -283,7 +283,7 @@ function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'data
   } catch {
     Database = require('better-sqlite3');
   }
-  const db = new Database(dbPath, { readonly });
+  const db = new Database(dbPath, { readonly, fileMustExist: true });
 
   try {
     core.prepareConnection(db, spec, pepper || null);

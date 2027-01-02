@@ -484,6 +484,30 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // The mount index file, before anything could make a new one. Missing or
+  // empty where the main database names stores it held, it stops start-up with
+  // the server left up, and the page names the file. Before the optimize,
+  // which would back up an empty one.
+  {
+    id: 'mount-index-gate',
+    roles: SERVER,
+    needs: ['version-guard'],
+    onError: 'fail-startup',
+    async run(ctx) {
+      const { logger, startupState } = booted(ctx);
+      const { findMountIndexProblem } = await import('@/lib/startup/mount-index-gate');
+      const problem = await findMountIndexProblem();
+      if (problem) {
+        logger.error('The mount index database is missing or empty, and the main database names stores that it holds; start-up stops and makes nothing', {
+          context: SERVER_STARTUP_LOG_CONTEXT,
+          ...problem,
+        });
+        startupState.setFileProblem(problem);
+        return 'halt';
+      }
+    },
+  },
+
   // Daily backup + optimize, before the migrations. First launch of each
   // local day: back up (24 h gated, as ever), then VACUUM / ANALYZE /
   // PRAGMA optimize all three databases, exactly as `quilltap db optimize`
@@ -491,7 +515,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'daily-db-optimize',
     roles: SERVER,
-    needs: ['version-guard'],
+    needs: ['version-guard', 'mount-index-gate'],
     onError: { level: 'error', message: 'Daily database optimize failed — continuing startup' },
     async run() {
       const { runDailyDbOptimize } = await import('@/lib/startup/daily-db-optimize');
@@ -508,7 +532,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'run-migrations',
     roles: SERVER,
-    needs: ['version-guard', 'daily-db-optimize'],
+    needs: ['version-guard', 'mount-index-gate', 'daily-db-optimize'],
     onError: 'fail-startup',
     progress: { rawLabel: 'subsystem:migrations:start', statePhase: 'migrations' },
     async run(ctx) {

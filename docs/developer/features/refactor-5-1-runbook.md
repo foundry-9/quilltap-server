@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 240 of 555 rows have landed; the last is S14.P8 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 241 of 556 rows have landed; the last is S15.P22 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -855,7 +855,8 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P33 | Switching a store off freezes it *(parts)* | S9.P32 | B W C ! | may not be deferred | #1512, #1527, #1529 | 2026-12-31 |
 | S9.P34 | A private fix | S9.P30 | B |  | private | 2027-01-02 |
 | S4.P36 | A chat returned to Moderated ends its unfinished danger checks | S4.P6 | B |  | #1665 (item 1) | 2027-01-01 |
-| S15.P22 | A missing mount index stops the start |  | B W ! |  | #1690 |  |
+| S15.P22 | A missing mount index stops the start |  | B W ! |  | #1690 | 2027-01-02 |
+| S15.P23 | A deliberate way to start without the mount index | S15.P22 | B C |  |  |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
@@ -1181,3 +1182,5 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — The run is paused at the owner's word after S4.P36. S15.P22 (#1690), which the owner put ahead of the queue, is the first row of the next session and has not been started.
 - 2027-01-02 — The run is taken up again, one builder at a time at the owner's word. S9.P34 landed (a private fix; private findings: see `.claude/plans/`). A reader found that five of its tests could not fail, because each read the file before the edit under test; the read is taken out, and each now fails without the change.
 - 2027-01-02 — S14.P8 landed, built outside the run from a brief. Its reviewer found a case the brief had missed: an older file imported into an archived character took the ids of the archived memories, and the wake then kept those rows and left out the archive's own, so an edit could be lost. The owner ruled that memories aimed at an archived character are skipped with a warning, and a second commit from the same tool did that. Left: #1696, #1697.
+- 2027-01-02 — S15.P22 landed after one rework round, with two readers, a re-reader and a look in a browser on a copy of the scratch instance. The readers showed that the first version locked an instance after a restore that was cut short (the first start made the built-in stores, the second took them for the old fault), stopped an instance that had lost one character's vault, and left the desktop shell waiting two minutes with no reason; the rework added the mark of an unfinished restore, a narrower test of a file made by an earlier start, and the two fields the shell reads. The look found that the step which encrypts a plain database rewrote an empty file before the check saw it; an empty file is now left as it is. Left: #1698, #1699, #1700.
+- 2027-01-02 — Row S15.P23 added, which makes 556: the owner ruled that a person who has lost the mount index and has no backup of it gets a deliberate way to start without it (for example a CLI command that makes a new one after saying what is lost), as a row of its own after S15.P22. Until then such an instance does not start.

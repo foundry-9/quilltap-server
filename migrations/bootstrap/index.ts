@@ -39,6 +39,7 @@ import {
   ensureSQLiteDataDir,
   isMainDatabaseEmpty,
   openEncryptedSqlite,
+  openOrCreateMountIndexDb,
 } from '../lib/database-utils';
 import { logger } from '../lib/logger';
 import { recordCreatedAtCurrentSchema } from '../state';
@@ -66,6 +67,7 @@ export type BootstrapOutcome =
 interface Sibling {
   label: string;
   path: string;
+  open: () => DatabaseType;
   schema: DatabaseSchema;
 }
 
@@ -99,9 +101,10 @@ export function createInstanceAtCurrentSchema(
   }
 
   ensureSQLiteDataDir();
+  const llmLogsPath = getLLMLogsDatabasePath();
   const siblings: Sibling[] = [
-    { label: 'mount-index', path: getMountIndexDatabasePath(), schema: CURRENT_SCHEMA.databases.mountIndex },
-    { label: 'llm-logs', path: getLLMLogsDatabasePath(), schema: CURRENT_SCHEMA.databases.llmLogs },
+    { label: 'mount-index', path: getMountIndexDatabasePath(), open: () => openOrCreateMountIndexDb(), schema: CURRENT_SCHEMA.databases.mountIndex },
+    { label: 'llm-logs', path: llmLogsPath, open: () => openEncryptedSqlite(llmLogsPath), schema: CURRENT_SCHEMA.databases.llmLogs },
   ];
 
   const opened: Array<{ sibling: Sibling; db: DatabaseType }> = [];
@@ -110,7 +113,7 @@ export function createInstanceAtCurrentSchema(
     // one of them is not new, and its databases are left to the migrations.
     for (const sibling of siblings) {
       const existed = fs.existsSync(sibling.path);
-      const db = openEncryptedSqlite(sibling.path);
+      const db = sibling.open();
       opened.push({ sibling, db });
       if (existed && !hasNoTables(db)) {
         return { created: false, reason: `the ${sibling.label} database already has tables` };

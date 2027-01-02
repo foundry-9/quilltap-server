@@ -163,6 +163,8 @@ interface ClientCase {
   databaseKey: string;
   degradedKey: string;
   loadConfig: () => SQLiteConfig;
+  /** What the driver is given beside the path, in the parent. */
+  openOptions: unknown[];
   open: (config: SQLiteConfig) => unknown;
   close: () => boolean;
   getRaw: () => unknown;
@@ -192,6 +194,7 @@ const CASES: ClientCase[] = [
     databaseKey: '__quilltapMountIndexDatabase',
     degradedKey: '__quilltapMountIndexDegraded',
     loadConfig: loadMountIndexConfig,
+    openOptions: [{ fileMustExist: true }],
     open: getMountIndexSQLiteClient,
     close: closeMountIndexSQLiteClient,
     getRaw: getRawMountIndexDatabase,
@@ -217,6 +220,7 @@ const CASES: ClientCase[] = [
     databaseKey: '__quilltapLLMLogsDatabase',
     degradedKey: '__quilltapLLMLogsDegraded',
     loadConfig: loadLLMLogsConfig,
+    openOptions: [],
     open: getLLMLogsSQLiteClient,
     close: closeLLMLogsSQLiteClient,
     getRaw: getRawLLMLogsDatabase,
@@ -300,12 +304,12 @@ describe.each(CASES)('sibling database client — $name', (c) => {
       ]);
     });
 
-    it('opens the file read-write, by path alone', () => {
+    it('opens the file read-write, and makes a missing one for the LLM logs alone', () => {
       mockDatabaseCtor.mockReturnValue(fakeDb());
 
       c.open(config);
 
-      expect(mockDatabaseCtor.mock.calls).toEqual([[config.path]]);
+      expect(mockDatabaseCtor.mock.calls).toEqual([[config.path, ...c.openOptions]]);
     });
 
     it('opens read-only in the job child, and leaves the journal mode to the parent', () => {

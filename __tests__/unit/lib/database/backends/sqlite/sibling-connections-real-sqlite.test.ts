@@ -126,6 +126,8 @@ describe.each(CASES)('sibling connection on the real driver — $name', (c) => {
     // The instance's base directory; the database lives in its data/.
     process.env.QUILLTAP_DATA_DIR = tmpDir;
     fs.mkdirSync(path.join(tmpDir, 'data'));
+    // The mount index is not made by opening it (S15.P22).
+    fs.writeFileSync(getMountIndexDatabasePath(), '');
     process.env.ENCRYPTION_MASTER_PEPPER = Buffer.alloc(32, 9).toString('base64');
     for (const key of GLOBAL_KEYS) globals[key] = undefined;
   });

@@ -210,7 +210,7 @@ function openMountIndexDb(): DatabaseType | null {
   const dir = path.dirname(dbPath);
   if (!fs.existsSync(dir)) return null;
   if (!fs.existsSync(dbPath)) return null;
-  const db = new Database(dbPath);
+  const db = new Database(dbPath, { fileMustExist: true });
   try {
     const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
     if (pepper) {

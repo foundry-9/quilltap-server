@@ -13,6 +13,7 @@ import {
 import { ThemeFallbackNotifier } from '../theme/theme-fallback-notifier';
 import { ThemeService } from '../theme/theme.service';
 import { AutoLockService } from './auto-lock.service';
+import { FileProblemGate } from './file-problem-gate';
 import { ProfileSetupPage } from './first-run/profile-setup-page';
 import { ProviderSetupPage } from './first-run/provider-setup-page';
 import { QuickSetupPage } from './first-run/quick-setup-page';
@@ -64,9 +65,10 @@ export function gatePageFor(path: string): GatePage | null {
  *
  * In order:
  *
- * 1. **Stopped.** Another Quilltap holds the database (`qt-instance-lock-gate`)
- *    or this one is older than the database (`qt-version-guard-gate`): a
- *    full-screen notice over everything.
+ * 1. **Stopped.** Another Quilltap holds the database (`qt-instance-lock-gate`),
+ *    this one is older than the database (`qt-version-guard-gate`), or a file
+ *    the instance needs is missing (`qt-file-problem-gate`): a full-screen
+ *    notice over everything.
  * 2. **The key.** `qt-key-gate` sends the page to `/setup`, `/unlock` or
  *    `/setup/profile` when the key or the user's own character is missing.
  * 3. **Set-up and unlock pages** (`/setup`, `/setup/profile`, `/setup/quick`,
@@ -86,6 +88,7 @@ export function gatePageFor(path: string): GatePage | null {
   selector: 'qt-startup-gate',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    FileProblemGate,
     InstanceLockGate,
     KeyGate,
     NgTemplateOutlet,
@@ -101,6 +104,7 @@ export function gatePageFor(path: string): GatePage | null {
     <qt-key-gate />
     <qt-instance-lock-gate />
     <qt-version-guard-gate />
+    <qt-file-problem-gate />
     @if (page) {
       <div class="flex flex-col h-screen qt-bg-default qt-text">
         <main class="qt-app-content flex-1 min-h-0 overflow-auto">

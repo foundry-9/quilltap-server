@@ -140,7 +140,10 @@ describe('GET /api/health', () => {
 
   it('keeps 409 for an instance-lock conflict and a version block, which also set `failed`', async () => {
     startupState.setVersionGuardBlock({ currentVersion: '5.0.0', highestVersion: '5.1.0' });
-    expect(await health()).toMatchObject({ status: 409, body: { status: 'version-blocked' } });
+    expect(await health()).toMatchObject({ status: 409, body: {
+      status: 'version-blocked', startupPhase: 'failed',
+      errorMessage: 'Database was last used by Quilltap v5.1.0, but this is v5.0.0',
+    } });
 
     startupState.reset();
     startupState.setPepperState('resolved');
@@ -153,6 +156,25 @@ describe('GET /api/health', () => {
       startedAt: '2026-01-01T00:00:00.000Z',
       lockPath: 'quilltap.lock',
     });
-    expect(await health()).toMatchObject({ status: 409, body: { status: 'lock-conflict' } });
+    expect(await health()).toMatchObject({ status: 409, body: {
+      status: 'lock-conflict', startupPhase: 'failed', errorMessage: 'Database locked by another instance (PID 4321, local)',
+    } });
+  });
+
+  it('answers 409 with the file when one the instance cannot start without is missing', async () => {
+    const fileProblem = { file: 'mount-index', cause: 'missing', fileName: 'quilltap-mount-index.db', folder: '/srv/quilltap/data' } as const;
+    startupState.setFileProblem(fileProblem);
+    const { status, body } = await health();
+    expect({ status, body }).toMatchObject({ status: 409, body: { status: 'file-unavailable', fileProblem, startupPhase: 'failed' } });
+    // The desktop shell shows this text and nothing else.
+    expect(body.errorMessage).toBe(
+      'The database file quilltap-mount-index.db is missing from /srv/quilltap/data. Stop Quilltap, put the file back there or restore a backup of it, and start Quilltap again.',
+    );
+
+    startupState.setFileProblem({ ...fileProblem, cause: 'empty' });
+    expect((await health()).body.errorMessage).toBe(
+      'The database file quilltap-mount-index.db in /srv/quilltap/data holds none of your characters. Stop Quilltap, move that file aside, put the original there or restore a backup of it, and start Quilltap again.',
+    );
+    expect(mockCountDocuments).not.toHaveBeenCalled();
   });
 });

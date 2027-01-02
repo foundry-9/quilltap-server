@@ -109,3 +109,12 @@ describe('sweepPreEncryptionBackup', () => {
     expect(fs.existsSync(preEncryptionBackupPath(dbPath))).toBe(true)
   })
 })
+
+describe('convertDatabaseToEncrypted and a file with nothing in it', () => {
+  it('leaves a zero-byte file as it is and keeps no copy of it', () => {
+    fs.writeFileSync(dbPath, '')
+    convertDatabaseToEncrypted(dbPath, PEPPER)
+    expect(fs.statSync(dbPath).size).toBe(0)
+    expect(fs.readdirSync(dir)).toEqual(['quilltap.db'])
+  })
+})

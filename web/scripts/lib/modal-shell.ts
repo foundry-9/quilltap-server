@@ -38,6 +38,10 @@ export const OVERLAY_ALLOWLIST = new Map<string, string>([
     'a blocked state of the whole window, not a dialog: another Quilltap holds the database, there is nothing to dismiss and nothing behind it to return to',
   ],
   [
+    'web/src/app/startup/file-problem-gate.ts',
+    'a blocked state of the whole window, not a dialog: a file the instance cannot start without is missing, there is nothing to dismiss and nothing behind it to return to',
+  ],
+  [
     'web/src/app/startup/version-guard-gate.ts',
     'a blocked state of the whole window, not a dialog: this Quilltap is older than the database, there is nothing to dismiss and nothing behind it to return to',
   ],

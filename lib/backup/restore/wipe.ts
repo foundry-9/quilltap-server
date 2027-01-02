@@ -28,6 +28,7 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { unitOfWork } from '@/lib/database/unit-of-work';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { clearRestoreUnfinished, markRestoreUnfinished } from '@/lib/instance-settings/unfinished-restore';
 import { logger } from '@/lib/logger';
 import { clearLegacyFileRows } from '@/migrations/lib/legacy-file-rows';
 import { RETIRED_MAIN_TABLES, WIPE_PLAN, type WipeDatabase, type WipeKind, type WipeRule } from './wipe-plan';
@@ -157,7 +158,12 @@ export function runWipe(kind: WipeKind): WipeCounts {
         // Named there and nowhere else; it keeps the rows of archive bundles.
         clearLegacyFileRows(db);
         // The table is the settings module's own, and only it knows which keys are preferences.
-        if (tablesIn(db).has('instance_settings')) preferences = deleteInstancePreferences(db);
+        if (tablesIn(db).has('instance_settings')) {
+          preferences = deleteInstancePreferences(db);
+          // In this transaction: from its commit to the restore's end there are characters without a vault.
+          if (kind === 'replace') markRestoreUnfinished();
+          else clearRestoreUnfinished();
+        }
       }
       for (const { table, condition, index } of steps(database, kind)) {
         if (index) db.prepare(`INSERT INTO "${table}"("${table}") VALUES ('delete-all')`).run();

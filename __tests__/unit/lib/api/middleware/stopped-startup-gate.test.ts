@@ -92,6 +92,24 @@ describe('a start-up that has stopped for good', () => {
     expect(waitSpy).not.toHaveBeenCalled();
   });
 
+  it('answers 503 at once when a file of the instance is missing', async () => {
+    const fileProblem = { file: 'mount-index', cause: 'missing', fileName: 'quilltap-mount-index.db', folder: '/srv/quilltap/data' } as const;
+    startupState.setFileProblem(fileProblem);
+    const handler = jest.fn(async () => Response.json({ ran: true }));
+
+    const response = await createContextHandler(handler)(request());
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: 'Start-up stopped',
+      reason: 'file-unavailable',
+      errorMessage: expect.stringMatching(/^The database file quilltap-mount-index\.db is missing from .* restore a backup of it/),
+      fileProblem: { file: 'mount-index', cause: 'missing', fileName: 'quilltap-mount-index.db' },
+    });
+    expect(handler).not.toHaveBeenCalled();
+    expect(waitSpy).not.toHaveBeenCalled();
+  });
+
   it('answers 503 at once in the failed phase', async () => {
     startupState.setError('Migrations could not be read');
     startupState.setPhase('failed');

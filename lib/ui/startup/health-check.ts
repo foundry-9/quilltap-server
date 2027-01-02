@@ -1,17 +1,19 @@
 /**
  * The shared health check: one poller for every reader. Fetches `/api/health`
- * once when the first reader subscribes; only a 409 (an instance-lock
- * conflict or a version block) starts 5-second polling, which stops once the
- * problem resolves.
+ * once when the first reader subscribes. A 409 (an instance-lock conflict, a
+ * version block, or a missing or empty file of the instance) starts 5-second
+ * polling, and so does a 503 from a server still starting; it stops once the
+ * server is up or its start-up has failed.
  *
  * @module lib/ui/startup/health-check
  */
 
-import type { InstanceLockConflict } from '@/lib/startup/startup-stops.types'
+import type { InstanceLockConflict, StartupFileProblem } from '@/lib/startup/startup-stops.types'
 
 export interface HealthState {
   lockConflict: InstanceLockConflict | null;
   versionBlock: VersionBlock | null;
+  fileProblem: StartupFileProblem | null;
 }
 
 export interface VersionBlock {
@@ -20,7 +22,8 @@ export interface VersionBlock {
 }
 
 // Module-level singleton so every component shares one poller
-let state: HealthState = { lockConflict: null, versionBlock: null };
+const NO_PROBLEM: HealthState = { lockConflict: null, versionBlock: null, fileProblem: null };
+let state: HealthState = NO_PROBLEM;
 const listeners = new Set<() => void>();
 let pollingInterval: ReturnType<typeof setInterval> | null = null;
 let initialCheckDone = false;
@@ -57,6 +60,20 @@ export function subscribeHealth(listener: () => void): () => void {
   };
 }
 
+/**
+ * Whether a 503 is from a server that is on its way up: its own answer with a
+ * start-up phase that may still change, or one that is not its own (a proxy's).
+ * A running server that reports something degraded names no phase.
+ */
+async function isStillStarting(res: Response): Promise<boolean> {
+  try {
+    const { startupPhase } = (await res.json()) as { startupPhase?: string };
+    return startupPhase !== undefined && startupPhase !== 'failed';
+  } catch {
+    return true;
+  }
+}
+
 async function checkHealth() {
   try {
     const res = await fetch('/api/health');
@@ -66,12 +83,18 @@ async function checkHealth() {
       setState({
         lockConflict: data.lockConflict ?? null,
         versionBlock: data.versionBlock ?? null,
+        fileProblem: data.fileProblem ?? null,
       });
       // Problem detected — ensure we're polling to detect resolution
       ensurePolling();
+    } else if (res.status === 503 && (await isStillStarting(res))) {
+      // After an unlock the page is there before start-up has run, and it may
+      // still stop for good: ask on until it is settled.
+      setState(NO_PROBLEM);
+      ensurePolling();
     } else {
-      const hadProblem = state.lockConflict || state.versionBlock;
-      setState({ lockConflict: null, versionBlock: null });
+      const hadProblem = state.lockConflict || state.versionBlock || state.fileProblem;
+      setState(NO_PROBLEM);
       // No problem — stop polling (the initial check is enough)
       if (!hadProblem) {
         stopPolling();

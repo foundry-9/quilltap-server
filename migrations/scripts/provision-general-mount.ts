@@ -16,9 +16,8 @@
  * Migration ID: provision-general-mount-v1
  */
 
-import Database, { Database as DatabaseType } from 'better-sqlite3';
+import type { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
-import path from 'path';
 import { randomUUID } from 'crypto';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
@@ -26,10 +25,10 @@ import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
+  openOrCreateMountIndexDb,
 } from '../lib/database-utils';
 import { alignDocMountPointsSchema, alignDocMountFileLinksSchema } from '../lib/mount-index-schema';
 import { getMountIndexDatabasePath } from '../../lib/paths';
-import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'provision-general-mount-v1';
 const MOUNT_NAME = 'Quilltap General';
@@ -70,26 +69,7 @@ const TABLE_DDL: string[] = [
 ];
 
 function openMountIndexDb(): DatabaseType {
-  const dbPath = getMountIndexDatabasePath();
-  const dir = path.dirname(dbPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  const db = new Database(dbPath);
-  try {
-    const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
-    if (pepper) {
-      const keyHex = Buffer.from(pepper, 'base64').toString('hex');
-      db.pragma(`key = "x'${keyHex}'"`);
-    }
-    applyJournalMode(db);
-    db.pragma('busy_timeout = 5000');
-    db.pragma('foreign_keys = ON');
-    return db;
-  } catch (error) {
-    try { db.close(); } catch { /* ignore */ }
-    throw error;
-  }
+  return openOrCreateMountIndexDb({ foreignKeys: true });
 }
 
 function ensureMountIndexTables(db: DatabaseType): void {

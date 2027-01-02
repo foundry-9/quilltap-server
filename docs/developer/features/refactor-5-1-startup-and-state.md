@@ -659,6 +659,16 @@ Each phase leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and in
 - **Docs.** `rules/platform.md` (start-up phases), `rules/document-stores.md`, `DDL.md` if it names how the file is made, `help/` (the page a person sees, and the backup and restore page), CHANGELOG.
 - **Flags.** B W !. Size medium, risk high: a mistake here keeps a sound instance from starting.
 
+### S15.P23 — A deliberate way to start without the mount index
+
+- **Why.** Since S15.P22 an instance whose mount index is missing, and whose main database names stores, does not start. A person who has neither the file nor a backup of it has no way in. Before, deleting the file was the documented last resort. The owner ruled on 2027-01-02 that the way in is a deliberate act and a row of its own.
+- **Changes.** One act that a person takes on purpose, with the server stopped: for example a CLI command that says what is lost (every character's profile and wardrobe, the documents kept inside Quilltap, the uploads), asks for the word, and then makes a new mount index through `openOrCreateMountIndexFile` and marks the instance so that the check lets the next start go on. Nothing makes the file without that act. What becomes of the characters whose vaults are gone is settled in this row: they are listed and named as without a profile, not dropped (#1700, item 1).
+- **Needs.** S15.P22.
+- **Closes.** Nothing filed.
+- **Failing test first.** On a real instance with the file gone: the start stops; the act is refused while a server holds the lock; after the act the start goes on, the characters are listed, and a second act is refused.
+- **Docs.** `help/database-protection.md` ("I see 'The Archive Has Gone Missing'"), the CLI's README, `rules/platform.md`, CHANGELOG.
+- **Flags.** B C. Size small, risk medium.
+
 ## 8. Decisions
 
 **Owner decisions that bind this spec** (2026-12-28): D1 (P12 stops for the owner), D2 (the CLI is in scope), D3 (an issue for each item), D4 (change the defaults), D6 (a failed read is not an answer), D12 (phases run in order, and only a row that needs the owner stops).
@@ -852,3 +862,50 @@ Left open:
 - A restore that is still running at shutdown can start the watchers again after the shutdown has stopped them, since the reconcile counts the stops from its own start. The process is ending by then.
 - The stop before a wipe does not cancel the embedding work that waits for its timer, as a detach does. For a store that is gone it finds nothing to do, and a wipe that fails keeps its stores, which still need it.
 - Left: #1684.
+
+### S15.P22 — 2027-01-02
+
+#1690 was reproduced on a real instance and is fixed. Nothing was struck.
+
+Landed as planned:
+
+- **The door.** `openOrCreateMountIndexFile` (`lib/database/backends/sqlite/mount-index-file.ts`) is the one place that makes the file. It makes a missing one only when the main database names no store (`mountIndexClaims`), and otherwise throws `MountIndexMissingError`. The server's connection, the bootstrap and the five migrations that could make the file go through it. The thirteen other migrations that open it, and the CLI, pass `fileMustExist`. The job child, the read-only query connection and the snapshot could not make it before either.
+- **The question at start-up.** The phase `mount-index-gate`, between the version guard and the daily optimize, which would have backed up an empty file.
+- **The stop.** `StartupFileProblem` (`file`, `cause`, `fileName`, `folder`), the reason `file-unavailable`, a 409 from `/api/health` with `fileProblem`, and one page, `qt-file-problem-gate`, with an entry of words for each file.
+- **The LLM logs.** A missing file is made again, with a warning in the log.
+- **The gate.** `__tests__/unit/architecture/mount-index-file.test.ts`.
+
+**What becomes of work saved in the empty state.** Tested: a character made there has its row in the main database and its vault in the new file. With the old file back, every earlier character is there and the new one is dropped from the lists; its row stays. The pointers of the built-in stores and of the project go back to the old stores by themselves. By reading, not tested: what was written into General, a project's store or a group's in between stays behind in the other file. The design depends on it in two ways: the page says to keep the file that is set aside, and a file that holds the vault of even one character is never called empty.
+
+**What the readers found, and is fixed (the rework, the same day):**
+
+- **A restore that was cut short locked the instance at the second start.** The first start made the built-in stores, and the second took them for what an earlier start had left. `restore_unfinished_v1` marks a restore from the wipe to its end. Import as New Data needed it too: an instance without characters was locked in the same way. So did a restore that ended without one vault; the mark stays after such a one.
+- **One character whose vault was lost stopped an instance that was in use.** A store that no start makes by itself now means that the file was in use.
+- **A failed read of the characters was taken for a sound file.** The main database is read before the file is looked into, and a failure there fails the start.
+- **The desktop shell did not know the stop**, waited two minutes and gave no reason. Every 409 of `/api/health` now has `startupPhase: 'failed'` and an `errorMessage`; for this stop it names the file, the folder and the way out.
+- **After an unlock the page might not appear until a reload.** The health check stopped asking at the first 503. It now asks on while the server is starting. The version guard's page had the same fault, in the same lines.
+- **The way back said nothing of the files beside a database**, on the page and in the help: `-journal` in the default journal mode, which the reader of the rework showed to damage a backup copied in beside it, and `-wal` and `-shm` with `SQLITE_WAL_MODE=true`.
+- **The gate could be passed** with the driver under another name, without `new`, or with options that only sometimes say `readonly`.
+
+Departures:
+
+- **The shape is `fileProblem`, not §5.4's `keyProblem`, and the reason is `file-unavailable`, not `key-unavailable`.** P12 adds `'key'` to `file`, `'unreadable'` to `cause`, and its words to the page.
+- **"Should have one" also counts projects and groups with a store.** An instance without characters can have those.
+- **"There and empty" is three cases.** No bytes or no table: always a stop when the main database names a store. Stores that a start makes by itself and no other, while characters who are not archived name vaults: a stop, since that is what an earlier start left, unless a restore has not ended. Tables and no store at all: start-up goes on.
+- **Only characters count in the second case**, and not before the 4.6 cutover. A wipe leaves the built-in pointers naming stores that are gone, and until 4.6 a character could do without its vault.
+- **A file that is there and cannot be opened does not stop start-up.** It is not an empty one, and what opens it next fails as before.
+
+Left open:
+
+- A restore that an older version cut short has no mark. The first start after it goes on and makes the built-in stores; the next one stops, and the files have to be put back by hand.
+- A character whose only vault is lost, on an instance whose other stores are all built-in or official ones, is told that the file is empty.
+- A person who has neither the file nor a backup of it cannot start the instance at all. Before, deleting the file was the documented last resort.
+- An instance whose main database names no store, although it had some (an early 4.x with folder stores only), is still given a new file when its own is missing.
+- A way to start without the file for a person who has no backup of it is row S15.P23.
+
+The look in a browser was made by the coordinator before landing, on a copy of the scratch instance served from the row's code:
+
+- With the file moved aside, the start stopped with 409, the page named the file and its folder, and no file was made. With the file put back and the server started again, the page left by itself and all 77 characters were listed.
+- With a zero-byte file in its place, the start stopped with the cause `empty`. **The look found a fault here:** the step that encrypts a plain database (`convertDatabaseToEncrypted`) ran before the check, wrote a header into the empty file and kept a copy beside it. It now leaves a file with nothing in it as it is (`pre-encryption-backup-sweep.test.ts` holds it), and the second look found the file untouched.
+- Not looked at: the page after a passphrase unlock, and the desktop shell.
+- Left: #1698, #1699, #1700.

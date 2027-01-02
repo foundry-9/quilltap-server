@@ -29,6 +29,7 @@ import { getFilesDir, getNpmPluginsDir, getThemesDir } from '@/lib/paths';
 import { countFilesOfDamagedProjects, listLegacyProjectFiles, LEGACY_PROJECT_FILES_JSON } from './legacy-project-files';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
+import { RESTORE_UNFINISHED } from '@/lib/instance-settings/unfinished-restore';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
@@ -132,13 +133,14 @@ function dumpMountIndexTable<T = Record<string, unknown>>(table: string, gaps: B
 }
 
 /**
- * Snapshot every instance_settings row from the main quilltap database.
+ * Snapshot every instance_settings row from the main quilltap database, but
+ * the mark of an unfinished restore, which is about this database alone.
  * Returns [] if the table is missing (very old databases pre-dating the
  * instance_settings provisioning migration).
  */
 function dumpInstanceSettings(gaps: BackupGaps): InstanceSettingRow[] {
   try {
-    return dumpInstanceSettingRowsSync() ?? [];
+    return (dumpInstanceSettingRowsSync() ?? []).filter(({ key }) => key !== RESTORE_UNFINISHED);
   } catch (error) {
     noteUnreadTable('instance_settings', error, gaps);
     return [];

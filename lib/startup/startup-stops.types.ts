@@ -1,7 +1,7 @@
 /**
- * What stopped start-up, as a screen shows it: the version guard's block and
- * the instance lock's conflict, the two things `/api/health` reports with a
- * 409.
+ * What stopped start-up, as a screen shows it: the version guard's block, the
+ * instance lock's conflict, and a file of the instance that cannot be used, the
+ * three things `/api/health` reports with a 409.
  *
  * Types only, and no import: the browser's health check
  * (`lib/ui/startup/health-check.ts`, used by the app of the 5.0 port) names
@@ -38,4 +38,18 @@ export interface InstanceLockConflict {
   environment: string;
   startedAt: string;
   lockPath: string;
+}
+
+/**
+ * A file the instance cannot start without, and what is wrong with it. One
+ * shape for every such file: another one (the key file, S15.P12) is a new
+ * `file`, with its own words on the page (`web/src/app/startup/file-problem-gate.ts`).
+ */
+export interface StartupFileProblem {
+  file: 'mount-index';
+  /** `empty`: a file is there, without what the main database says it holds. */
+  cause: 'missing' | 'empty';
+  fileName: string;
+  /** The folder the file belongs in. */
+  folder: string;
 }

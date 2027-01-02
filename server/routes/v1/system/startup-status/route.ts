@@ -38,6 +38,7 @@ export const GET = createContextFreeHandler(async () => {
         recentEvents: snapshot.recentEvents,
         versionGuardBlock: stats.versionGuardBlock,
         instanceLockConflict: stats.instanceLockConflict,
+        fileProblem: stats.fileProblem,
       },
       {
         headers: { 'Cache-Control': 'no-store' },

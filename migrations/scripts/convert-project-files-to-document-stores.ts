@@ -50,7 +50,7 @@
  * Migration ID: convert-project-files-to-document-stores-v1
  */
 
-import Database, { Database as DatabaseType } from 'better-sqlite3';
+import type { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
 import fsPromises from 'fs/promises';
 import path from 'path';
@@ -62,6 +62,7 @@ import {
   isSQLiteBackend,
   getSQLiteDatabase,
   sqliteTableExists,
+  openOrCreateMountIndexDb,
 } from '../lib/database-utils';
 import { alignDocMountPointsSchema, alignDocMountFileLinksSchema } from '../lib/mount-index-schema';
 import {
@@ -74,7 +75,6 @@ import { getFilesDir, getMountIndexDatabasePath } from '../../lib/paths';
 import { convertBufferToPlainText } from '../../lib/mount-index/converters';
 import { PROJECT_OWN_STORE_NAME_PREFIX } from '../../lib/mount-index/project-store-naming';
 import { nextUniqueMountPointName } from '../../lib/mount-index/unique-mount-point-name';
-import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 // ============================================================================
 // DDL — matches the Zod schemas in lib/schemas/mount-index.types.ts and the
@@ -198,27 +198,8 @@ const TEXT_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.json', '.jsonl', 
 // Helpers
 // ============================================================================
 
-function openMountIndexDb(): DatabaseType | null {
-  const dbPath = getMountIndexDatabasePath();
-  const dir = path.dirname(dbPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  const db = new Database(dbPath);
-  try {
-    const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
-    if (pepper) {
-      const keyHex = Buffer.from(pepper, 'base64').toString('hex');
-      db.pragma(`key = "x'${keyHex}'"`);
-    }
-    applyJournalMode(db);
-    db.pragma('busy_timeout = 5000');
-    db.pragma('foreign_keys = ON');
-    return db;
-  } catch (error) {
-    try { db.close(); } catch { /* ignore */ }
-    throw error;
-  }
+function openMountIndexDb(): DatabaseType {
+  return openOrCreateMountIndexDb({ foreignKeys: true });
 }
 
 function ensureMountIndexTables(db: DatabaseType): void {
@@ -655,9 +636,6 @@ export const convertProjectFilesToDocumentStoresMigration: Migration = {
       }
 
       mountDb = openMountIndexDb();
-      if (!mountDb) {
-        throw new Error('Failed to open mount index database');
-      }
       ensureMountIndexTables(mountDb);
 
       const insertMountPointStmt = mountDb.prepare(

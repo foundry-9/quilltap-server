@@ -187,6 +187,9 @@ Nothing has been deleted. Wait a minute and click **Start Restore** again. If th
 **Characters or chats are missing after a restore.**
 Look at the warnings in the restore summary. If a chat came back without all of its messages, the warnings name the chat. When the messages could not be written, one warning says how many are in. A message that is damaged in the backup, or whose ID is already in use, is left out by itself, and it gets a warning of its own without a count. A chat that was deleted while the restore was putting its messages in is not restored, and a warning names it. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.
 
+**Quilltap stops at a page titled "The Archive Has Gone Missing".**
+The database file that holds your characters' profiles and your documents, `quilltap-mount-index.db`, is missing or empty. This happens when only some of the files in the `data/` folder were copied or put back. It can also happen after a restore that was interrupted in a version before 5.1. A restore that is interrupted in 5.1 or later does not lead to this page, unless the file is missing or has nothing in it: start Quilltap and run the restore again. A backup `.zip` cannot be restored from that page, because Quilltap has not started. Put the database files back by hand first: see "I see 'The Archive Has Gone Missing'" on the [Database Protection](database-protection.md) page. Then, if you were restoring a `.zip`, run the restore again.
+
 **Models do not work after a restore.**
 API keys are not in backups. Open your connection profiles and enter each key again.
 

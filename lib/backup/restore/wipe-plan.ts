@@ -104,7 +104,7 @@ export const WIPE_PLAN: Record<WipeDatabase, Readonly<Record<string, WipeRule>>>
     instance_settings: {
       action: 'keep',
       reason:
-        'settings and state keys outlive a wipe; the preference keys, and the summary copies still to be removed, go by `deleteInstancePreferences`, in the same transaction',
+        'settings and state keys outlive a wipe; the preference keys, and the summary copies still to be removed, go by `deleteInstancePreferences`, in the same transaction, in which a replace also marks its restore as unfinished',
     },
     plugin_configs: { action: 'keep', reason: 'the settings of installed plugins, which stay installed' },
     provider_models: { action: 'keep', reason: 'what the providers offer, fetched from them; nothing of the person' },

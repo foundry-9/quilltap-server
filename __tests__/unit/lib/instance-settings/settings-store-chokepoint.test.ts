@@ -44,6 +44,7 @@ const INSTANCE_SETTINGS_SQL =
 
 /** Files besides the module (and `migrations/`, outside these roots) that may, and why. */
 const SQL_ALLOWED: Record<string, string> = {
+  'lib/database/backends/sqlite/mount-index-file.ts': 'asks for the built-in pointers on the connection it is given: the migrations\' own, before the backend exists',
   'lib/startup/version-guard.ts': 'runs before the backend exists, on its own connection',
   'lib/startup/highest-app-version.ts': "the version guard's read, which the CLI shares; the CLI's core may not reach lib/instance-settings",
 }

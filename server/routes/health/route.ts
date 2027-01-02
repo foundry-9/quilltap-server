@@ -3,7 +3,8 @@
  * Checks connectivity for JSON store and file storage, and reports any
  * damaged table found by the boot-time structural check (bug 176)
  * Returns 200 OK if start-up has finished and everything is healthy; 423 while
- * locked; 409 for an instance-lock conflict or a version block; 503 otherwise
+ * locked; 409 for an instance-lock conflict, a version block or a file of the
+ * instance that is missing or empty; 503 otherwise
  * (start-up running, or run again after an unlock; start-up failed; a check
  * degraded or unhealthy)
  *
@@ -161,6 +162,22 @@ function getStatusCode(status: HealthStatus): number {
   return status === 'healthy' ? 200 : 503;
 }
 
+/** The 409 of a start-up that stopped for good. Its details name places on disk, so its words may too. */
+function stoppedResponse(
+  status: 'lock-conflict' | 'version-blocked' | 'file-unavailable',
+  details: Record<string, unknown>,
+  stop: { errorMessage: string | null } | null,
+): Response {
+  return Response.json({
+    status,
+    ...details,
+    startupPhase: 'failed',
+    ...(stop?.errorMessage ? { errorMessage: stop.errorMessage } : {}),
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+  }, { status: 409 });
+}
+
 export async function GET() {
   const startTime = Date.now();
 
@@ -176,27 +193,18 @@ export async function GET() {
       }, { status: 423 });
     }
 
-    // Check for instance lock conflict (database held by another process)
+    // A start-up that stopped for one of these: each with its own details, and
+    // with the phase and the reason in words, as the 503 of a failed one has them.
     const lockConflict = startupState.getInstanceLockConflict();
-    if (lockConflict) {
-      return Response.json({
-        status: 'lock-conflict',
-        lockConflict,
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      }, { status: 409 });
-    }
+    if (lockConflict) return stoppedResponse('lock-conflict', { lockConflict }, startupState.getStartupStop());
 
-    // Check for version guard block (running older version against newer database)
+    // Running an older version against a newer database
     const versionBlock = startupState.getVersionGuardBlock();
-    if (versionBlock) {
-      return Response.json({
-        status: 'version-blocked',
-        versionBlock,
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-      }, { status: 409 });
-    }
+    if (versionBlock) return stoppedResponse('version-blocked', { versionBlock }, startupState.getStartupStop());
+
+    // A file the instance cannot start without
+    const fileProblem = startupState.getFileProblem();
+    if (fileProblem) return stoppedResponse('file-unavailable', { fileProblem }, startupState.getStartupStop());
 
     // Until start-up has finished, return a minimal response so the health
     // checker gets valid JSON. `isReady()` rather than a list of phases: it

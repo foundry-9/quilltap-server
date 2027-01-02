@@ -8,6 +8,7 @@ import { getHealthSnapshot, subscribeHealth } from '@/lib/ui/startup/health-chec
 const LOCK = { pid: 42, hostname: 'box' }
 const BLOCK = { currentVersion: '1.0.0', highestVersion: '2.0.0' }
 const healthy = { status: 200 }
+const starting = (startupPhase = 'migrations') => ({ status: 503, json: async () => ({ status: 'unhealthy', startupPhase }) })
 const conflict = (body: object) => ({ status: 409, json: async () => body })
 
 describe('the health check', () => {
@@ -62,7 +63,7 @@ describe('the health check', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('/api/health')
-    expect(getHealthSnapshot()).toEqual({ lockConflict: null, versionBlock: null })
+    expect(getHealthSnapshot()).toEqual({ lockConflict: null, versionBlock: null, fileProblem: null })
     expect(first).toHaveBeenCalled()
     expect(second).toHaveBeenCalled()
   })
@@ -71,7 +72,7 @@ describe('the health check', () => {
     fetchMock.mockResolvedValueOnce(conflict({ lockConflict: LOCK }))
     subscribe()
     await tick()
-    expect(getHealthSnapshot()).toEqual({ lockConflict: LOCK, versionBlock: null })
+    expect(getHealthSnapshot()).toEqual({ lockConflict: LOCK, versionBlock: null, fileProblem: null })
 
     await tick(4999)
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -90,10 +91,49 @@ describe('the health check', () => {
     fetchMock.mockResolvedValue(conflict({ versionBlock: BLOCK }))
     subscribe()
     await tick()
-    expect(getHealthSnapshot()).toEqual({ lockConflict: null, versionBlock: BLOCK })
+    expect(getHealthSnapshot()).toEqual({ lockConflict: null, versionBlock: BLOCK, fileProblem: null })
 
     await tick(15_000)
     expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('reports a missing file of the instance, polls while it lasts, and clears it', async () => {
+    const fileProblem = { file: 'mount-index', cause: 'missing', fileName: 'quilltap-mount-index.db', folder: '/srv/quilltap/data' }
+    fetchMock.mockResolvedValueOnce(conflict({ fileProblem }))
+    subscribe()
+    await tick()
+    expect(getHealthSnapshot()).toEqual({ lockConflict: null, versionBlock: null, fileProblem })
+
+    await tick(5000)
+    expect(getHealthSnapshot().fileProblem).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([['a missing file', { fileProblem: { file: 'mount-index' } }], ['a version block', { versionBlock: BLOCK }]])(
+    'goes on asking while start-up runs after an unlock, and then reports %s', async (_what, stop) => {
+      fetchMock.mockResolvedValueOnce(starting('locked')).mockResolvedValueOnce(starting()).mockResolvedValue(conflict(stop))
+      subscribe()
+      await tick(5000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      await tick(5000)
+      expect(getHealthSnapshot()).toMatchObject(stop)
+    })
+
+  it('goes on asking after a 503 that is not its own, as a proxy answers for a server that is down', async () => {
+    fetchMock.mockResolvedValue({ status: 503, json: async () => { throw new SyntaxError('not JSON') } })
+    subscribe()
+    await tick(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    ['a start-up that failed', starting('failed')],
+    ['a running server with something degraded', { status: 503, json: async () => ({ status: 'degraded', services: {} }) }],
+  ])('does not go on asking about %s', async (_what, answer) => {
+    fetchMock.mockResolvedValue(answer)
+    subscribe()
+    await tick(20_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('keeps what it knew while the server does not answer', async () => {

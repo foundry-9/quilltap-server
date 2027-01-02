@@ -191,8 +191,8 @@ export async function runGatedRequest<T extends Response>(
  * pepperState }` while a passphrase is pending, **503** `{ error: 'Setup
  * required', setupUrl, pepperState }` while first-run setup is needed — or
  * while start-up has stopped for good — **503** `{ error: 'Start-up stopped',
- * reason, errorMessage, statusUrl }` plus `instanceLockConflict` or
- * `versionGuardBlock` (`startupState.getStartupStop()`). A start-up that is
+ * reason, errorMessage, statusUrl }` plus `instanceLockConflict`,
+ * `versionGuardBlock` or `fileProblem` (`startupState.getStartupStop()`). A start-up that is
  * still running is waited for up to 30 seconds; if its migrations have still
  * not run by then the answer is **503** `{ error: 'Start-up in progress',
  * phase, statusUrl }` with `Retry-After`, otherwise the request is let
@@ -208,7 +208,7 @@ export async function checkServerReadiness(): Promise<ApiResponse | null> {
     if (error instanceof StartupStoppedError) {
       // Same family as the setup 503: an `error` string plus what the
       // start-up screen already shows for this state.
-      const { reason, errorMessage, instanceLockConflict, versionGuardBlock } = error.stop;
+      const { reason, errorMessage, instanceLockConflict, versionGuardBlock, fileProblem } = error.stop;
       return errorResponse('Start-up stopped', 503, {
         extra: {
           reason,
@@ -216,6 +216,7 @@ export async function checkServerReadiness(): Promise<ApiResponse | null> {
           statusUrl: '/api/v1/system/startup-status',
           ...(instanceLockConflict ? { instanceLockConflict } : {}),
           ...(versionGuardBlock ? { versionGuardBlock } : {}),
+          ...(fileProblem ? { fileProblem } : {}),
         },
       });
     }

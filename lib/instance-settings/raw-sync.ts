@@ -12,8 +12,9 @@
  * "no database" value when the connection is not open and throws on a failed
  * statement, so a caller keeps its own handling of a failure.
  *
- * Only this module names the table in SQL outside `migrations/` and the
- * version guard with its read, `lib/startup/highest-app-version.ts`
+ * Only this module names the table in SQL outside `migrations/`, the version
+ * guard with its read, `lib/startup/highest-app-version.ts`, and the question
+ * asked before a mount index is made, `mount-index-file.ts`
  * (`settings-store-chokepoint.test.ts`).
  *
  * @module instance-settings/raw-sync

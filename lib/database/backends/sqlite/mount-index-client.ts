@@ -11,11 +11,17 @@
  * (the mount index has inter-table relationships): `loadMountIndexConfig()`
  * says so, and the connection follows its config.
  *
+ * A file that is not there is made only through `openOrCreateMountIndexFile`,
+ * which asks the main database first. When it should be there, the open fails
+ * and the mount index is degraded; nothing is made in its place.
+ *
  * @module lib/database/backends/sqlite/mount-index-client
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { SQLiteConfig } from '../../config';
+import { getRawDatabase } from './client';
+import { openOrCreateMountIndexFile } from './mount-index-file';
 import { createSiblingClient } from './sibling-client';
 import { MOUNT_INDEX_DATABASE, getRawSiblingDatabase, isSiblingDegraded } from './sibling-database';
 import { stopMountIndexPeriodicCheckpoints, runMountIndexShutdownCheckpoint } from './mount-index-protection';
@@ -23,7 +29,7 @@ import { stopMountIndexPeriodicCheckpoints, runMountIndexShutdownCheckpoint } fr
 const client = createSiblingClient(MOUNT_INDEX_DATABASE, {
   stopPeriodicCheckpoints: () => stopMountIndexPeriodicCheckpoints(),
   runShutdownCheckpoint: (db) => runMountIndexShutdownCheckpoint(db),
-});
+}, (path) => openOrCreateMountIndexFile(path, getRawDatabase()));
 
 /**
  * Initialize and return the mount index database connection.

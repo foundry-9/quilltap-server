@@ -82,6 +82,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   // ── Database engine, instance lock and encryption ────────────────────────
   'lib/database/backends/sqlite/instance-lock.ts',
   'lib/database/backends/sqlite/instance-lock-core.ts',
+  'lib/database/backends/sqlite/mount-index-file.ts', // whether the file is there, before the driver could make it (S15.P22)
   'lib/database/backends/sqlite/physical-backup.ts',
   'lib/database/backends/sqlite/snapshot.ts',
   'lib/database/config.ts',

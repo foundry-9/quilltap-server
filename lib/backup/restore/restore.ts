@@ -36,6 +36,9 @@ import { mergeRestoredThemesIntoIndex, placeRestoredThemeFolder } from '@/lib/th
 import { mergeRestoredSources } from '@/lib/themes/registry-client';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { holdsOnlyStandIns, readNamedStores } from '@/lib/database/backends/sqlite/mount-index-file';
+import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { clearRestoreUnfinished, markRestoreUnfinished } from '@/lib/instance-settings/unfinished-restore';
 import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
   getRawMountIndexDatabase,
@@ -288,6 +291,26 @@ async function restoreAndAnnounce(
 }
 
 /**
+ * Take the mark of an unfinished restore off. It stays when the restore ended
+ * without the characters' vaults, or with the mount index closed: a start would
+ * take that for a mount index that was lost, and stop. Never throws: the
+ * restore itself is done.
+ */
+function noteRestoreEnded(): void {
+  try {
+    const mountIndex = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    if (!mountIndex || holdsOnlyStandIns(readNamedStores(requireMainDb('Restore')), mountIndex)) {
+      moduleLogger.warn('A restore ended without the characters\' vaults; it stays marked as unfinished', { mountIndexOpen: mountIndex !== null });
+      return;
+    }
+    clearRestoreUnfinished();
+    moduleLogger.debug('The restore is no longer marked as unfinished');
+  } catch (error) {
+    moduleLogger.warn('Could not take the mark of an unfinished restore off', { error: getErrorMessage(error) });
+  }
+}
+
+/**
  * Everything after the archive has been read and checked: the wipe of a
  * replace (or the new ids of an import as new data), then every row and file.
  */
@@ -344,6 +367,13 @@ async function restoreArchive(
     const ids = remapper;
     itemPictureFixes = RESTORED_ITEM_PICTURES.map((kind) => ({ kind, fixes: planItemImagePointerFixes(original, ids, kind) }));
     data = remapBackupData(data, remapper);
+    // A replace is marked by its wipe. Nothing was deleted here, so an import
+    // that cannot be marked goes on.
+    try {
+      markRestoreUnfinished();
+    } catch (error) {
+      moduleLogger.warn('Could not mark the restore as unfinished; it goes on', { error: getErrorMessage(error) });
+    }
   }
 
   const repos = getRepositories();
@@ -2180,6 +2210,9 @@ async function restoreArchive(
     summary,
     warningCount: warnings.length,
   });
+
+  // 26a. The rows are in, so a start need make no allowance for this restore.
+  noteRestoreEnded();
 
   // 27. Everything is written: rewrite the restored vaults' Commonplace files
   // from the restored digests, behind the answer.

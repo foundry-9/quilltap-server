@@ -20,7 +20,7 @@ describe('injectHealth', () => {
 
     await vi.waitFor(() => {
       expect(requests).toHaveLength(1);
-      expect(health()).toEqual({ lockConflict: null, versionBlock: null });
+      expect(health()).toEqual({ lockConflict: null, versionBlock: null, fileProblem: null });
     });
   });
 
@@ -34,7 +34,7 @@ describe('injectHealth', () => {
 
     const health = TestBed.runInInjectionContext(() => injectHealth());
     await vi.advanceTimersByTimeAsync(0);
-    expect(health()).toEqual({ lockConflict: null, versionBlock: BLOCK });
+    expect(health()).toEqual({ lockConflict: null, versionBlock: BLOCK, fileProblem: null });
     expect(requests).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(5000);
@@ -43,7 +43,7 @@ describe('injectHealth', () => {
 
     blocked = false;
     await vi.advanceTimersByTimeAsync(5000);
-    expect(health()).toEqual({ lockConflict: null, versionBlock: null });
+    expect(health()).toEqual({ lockConflict: null, versionBlock: null, fileProblem: null });
   });
 
   it('stops listening when its injector goes', async () => {

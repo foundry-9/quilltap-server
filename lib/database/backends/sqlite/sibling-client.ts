@@ -63,9 +63,15 @@ export interface SiblingClient {
   close(): boolean;
 }
 
+/**
+ * @param openFile - opens the file read-write in the parent, unprepared. Left
+ *   out, a file that is not there is made, which is right for the LLM logs
+ *   alone: a new file there loses only logs.
+ */
 export function createSiblingClient(
   spec: SiblingDatabaseSpec,
   protection: SiblingShutdownProtection,
+  openFile: (path: string) => DatabaseType = (path) => new Database(path),
 ): SiblingClient {
   const log = logger.child({ module: spec.clientLogModule });
 
@@ -80,7 +86,7 @@ export function createSiblingClient(
     // that a fact rather than a convention — a write that slips past the
     // buffer fails loudly instead of landing beside the parent's applier.
     const readOnly = isJobChild();
-    const db = readOnly ? new Database(config.path, { readonly: true }) : new Database(config.path);
+    const db = readOnly ? new Database(config.path, { readonly: true }) : openFile(config.path);
     let configured = false;
     try {
       // Key, SQL functions, verify probe. The probe is where a flaky iCloud

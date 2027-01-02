@@ -4,7 +4,8 @@
  *
  *  - A **replace** restore clears the preference keys first
  *    ({@link deleteInstancePreferences}, inside the wipe's transaction) and then
- *    writes every archived key.
+ *    writes every archived key but the mark of an unfinished restore, which
+ *    is about the restore under way here (`unfinished-restore.ts`).
  *  - A **new-account** restore writes a preference key only where the
  *    instance has none, so the instance keeps its own preferences; upserts
  *    every `setting` key; and writes no `state` key but the three store
@@ -27,6 +28,7 @@ import { unitOfWork } from '@/lib/database/unit-of-work';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
+import { RESTORE_UNFINISHED } from './unfinished-restore';
 import { PREFERENCE_KEYS, classOfInstanceSettingKey, type StateKey } from './keys';
 import type { StoredSettingRow } from './preference-rows';
 import { publishSettingsChanged } from './realtime';
@@ -49,7 +51,7 @@ export interface RestoreInstanceSettingRowsResult {
   written: number;
   /** Preference keys a new-account restore left as the instance had them. */
   kept: number;
-  /** State keys a new-account restore did not write (the instance keeps its own, or none). */
+  /** State keys not written (the instance keeps its own, or none): in new-account mode, and the mark of an unfinished restore in both. */
   skippedState: number;
   /** Keys that could not be written, each with its error. */
   failed: Array<{ key: string; error: string }>;
@@ -93,7 +95,7 @@ export async function restoreInstanceSettingRows(
     for (const row of rows) {
       try {
         const keyClass = classOfInstanceSettingKey(row.key);
-        if (options.mode === 'new-account' && keyClass === 'state' && !STORE_POINTER_KEYS.has(row.key)) {
+        if (row.key === RESTORE_UNFINISHED || (options.mode === 'new-account' && keyClass === 'state' && !STORE_POINTER_KEYS.has(row.key))) {
           result.skippedState++;
           logger.debug('[InstanceSettings] Restore left the instance’s own state key alone', { key: row.key });
           continue;

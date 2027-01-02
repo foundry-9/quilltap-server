@@ -118,6 +118,7 @@ export const STATE_KEYS = [
   'commonplace_files_owed_v1',
   'summary_removals_owed_v1',
   'store_builds_v1',
+  'restore_unfinished_v1',
   'woken_memories_repaired_v1',
   'fileReferenceRetarget',
   'fileReferenceSweepArchive',
@@ -377,6 +378,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // The document stores an import is filling, to be swapped into the ones it
   // overwrites (`lib/mount-index/store-builds.ts`).
   store_builds_v1: state('json', z.array(z.string())),
+  // When the restore began that has not ended yet, or that ended without the
+  // characters' vaults (`lib/instance-settings/unfinished-restore.ts`).
+  restore_unfinished_v1: state('text', z.string()),
   woken_memories_repaired_v1: state('text', z.string()),
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).

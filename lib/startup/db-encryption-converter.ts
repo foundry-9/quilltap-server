@@ -139,6 +139,14 @@ export function convertDatabaseToEncrypted(dbPath: string, pepper: string): void
   const workingPath = `${dbPath}.encrypting`;
   const keyHex = Buffer.from(pepper, 'base64').toString('hex');
 
+  // A file with nothing in it holds nothing to encrypt. Converting it would
+  // write a header into it and keep a copy beside it, and start-up's own
+  // check of that file (the mount index gate) must find it as it was left.
+  if (fs.statSync(dbPath).size === 0) {
+    log.debug('The database file is empty; nothing to encrypt, and it is left as it is', { dbPath });
+    return;
+  }
+
   log.info('Starting database encryption conversion', {
     dbPath,
     backupPath,

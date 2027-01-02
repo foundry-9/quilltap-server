@@ -91,41 +91,44 @@ One runtime check stays literal on purpose: `typeof window`, which asks "is ther
 | 9 | `notice-legacy-data` | 8 | warn | a start-up warning when a pre-2.8 instance is still in `~/.quilltap` (nothing is copied, #736) |
 | 10 | `encrypt-databases` | 8, 9 | fail-startup; a failed main conversion exits | — |
 | 11 | `version-guard` | 10 | fail-startup; halts when blocked | — |
-| 12 | `daily-db-optimize` | 11 | error | — |
-| 13 | `run-migrations` | 11, 12 | fail-startup; failed migrations exit | `migrations` / `subsystem:migrations:start` |
-| 14 | `repair-text-embeddings` | 13 | warn | — |
-| 15 | `mark-migrations-settled` | 13 | fail-startup | — |
-| 16 | `plugin-updates` | 13, 15 | fail-startup (the check is fire-and-forget, own catch) | `plugin-updates` / `subsystem:plugin-updates:start` |
-| 17 | `initialize-plugins` | 16, 15 | fail-startup | in `run`, after the import: `plugins` / `subsystem:plugins:start` |
-| 18 | `file-storage` | 13 | fail-startup | in `run`, after the import: `file-storage` / `subsystem:file-storage:start` |
-| 19 | `verify-structural-tables` | 13 | warn | — |
-| 20 | `settle-interrupted-store-work` | 19 | warn | — |
-| 21 | `ensure-built-in-stores` | 19, 20 | warn | — |
-| 22 | `seed-initial-data` | 18, 19, 20 | warn | `seeding` / `subsystem:seeding` |
-| 23 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
-| 24 | `mount-point-scan` | 18 | warn; fire-and-forget, two passes | — |
-| 25 | `reap-orphaned-store-children` | 13 | warn | — |
-| 26 | `project-store-backfill` | 20 | warn | — |
-| 27 | `rekey-project-roleplay-templates` | 26 | warn | — |
-| 28 | `project-scenarios` | 26 | warn | — |
-| 29 | `group-store-backfill` | 20 | warn | — |
-| 30 | `group-scenarios` | 29 | warn | — |
-| 31 | `general-scenarios-folder` | 20, 21 | warn | — |
-| 32 | `general-state-file` | 20, 21 | warn | — |
-| 33 | `settle-legacy-file-references` | 23, 24 | fail-startup; fire-and-forget, own catch | — |
-| 34 | `schedulers-and-watchers` | 17, 18 | warn | — |
-| 35 | `reconcile-conversation-rendering` | 34 | warn; fire-and-forget | — |
-| 36 | `reconcile-chat-message-fts` | 13 | warn | — |
-| 37 | `reconcile-help-docs` | 13 | warn | — |
-| 38 | `reconcile-embedding-dimensions` | 37 | warn; fire-and-forget | — |
-| 39 | `requeue-unembedded-chunks` | 24, 38 | warn; fire-and-forget, behind both scans and the dimension reconcile | — |
-| 40 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
-| 41 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
-| 42 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
-| 43 | `settle-owed-removals` | 23, 34 | warn; fire-and-forget | — |
-| 44 | `repair-woken-memories` | 18, 13 | warn; fire-and-forget, once per instance | — |
-| 45 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 46 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 12 | `mount-index-gate` | 11 | fail-startup; halts when the mount index file is missing or empty and should not be | — |
+| 13 | `daily-db-optimize` | 11, 12 | error | — |
+| 14 | `run-migrations` | 11, 12, 13 | fail-startup; failed migrations exit | `migrations` / `subsystem:migrations:start` |
+| 15 | `repair-text-embeddings` | 14 | warn | — |
+| 16 | `mark-migrations-settled` | 14 | fail-startup | — |
+| 17 | `plugin-updates` | 14, 16 | fail-startup (the check is fire-and-forget, own catch) | `plugin-updates` / `subsystem:plugin-updates:start` |
+| 18 | `initialize-plugins` | 17, 16 | fail-startup | in `run`, after the import: `plugins` / `subsystem:plugins:start` |
+| 19 | `file-storage` | 14 | fail-startup | in `run`, after the import: `file-storage` / `subsystem:file-storage:start` |
+| 20 | `verify-structural-tables` | 14 | warn | — |
+| 21 | `settle-interrupted-store-work` | 20 | warn | — |
+| 22 | `ensure-built-in-stores` | 20, 21 | warn | — |
+| 23 | `seed-initial-data` | 19, 20, 21 | warn | `seeding` / `subsystem:seeding` |
+| 24 | `character-vault-backfill` | 21 | warn; fire-and-forget chain | — |
+| 25 | `mount-point-scan` | 19 | warn; fire-and-forget, two passes | — |
+| 26 | `reap-orphaned-store-children` | 14 | warn | — |
+| 27 | `project-store-backfill` | 21 | warn | — |
+| 28 | `rekey-project-roleplay-templates` | 27 | warn | — |
+| 29 | `project-scenarios` | 27 | warn | — |
+| 30 | `group-store-backfill` | 21 | warn | — |
+| 31 | `group-scenarios` | 30 | warn | — |
+| 32 | `general-scenarios-folder` | 21, 22 | warn | — |
+| 33 | `general-state-file` | 21, 22 | warn | — |
+| 34 | `settle-legacy-file-references` | 24, 25 | fail-startup; fire-and-forget, own catch | — |
+| 35 | `schedulers-and-watchers` | 18, 19 | warn | — |
+| 36 | `reconcile-conversation-rendering` | 35 | warn; fire-and-forget | — |
+| 37 | `reconcile-chat-message-fts` | 14 | warn | — |
+| 38 | `reconcile-help-docs` | 14 | warn | — |
+| 39 | `reconcile-embedding-dimensions` | 38 | warn; fire-and-forget | — |
+| 40 | `requeue-unembedded-chunks` | 25, 39 | warn; fire-and-forget, behind both scans and the dimension reconcile | — |
+| 41 | `prune-embedding-status` | 39 | warn; fire-and-forget | — |
+| 42 | `builtin-refit-check` | 39 | warn; fire-and-forget | — |
+| 43 | `rewrite-commonplace-mirrors` | 24, 35 | warn; fire-and-forget, once per instance | — |
+| 44 | `settle-owed-removals` | 24, 35 | warn; fire-and-forget | — |
+| 45 | `repair-woken-memories` | 19, 14 | warn; fire-and-forget, once per instance | — |
+| 46 | `mark-ready` | 39 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 47 | `track-background-settling` | 24, 25, 34 | fail-startup; fire-and-forget, 5-minute cap | — |
+
+**A file the instance cannot start without stops start-up at a page of its own** (S15.P22). The phase finds what is wrong, calls `startupState.setFileProblem({ file, cause, fileName, folder })` (`StartupFileProblem`, `lib/startup/startup-stops.types.ts`) and returns `'halt'`. `getStartupStop()` then answers the reason `file-unavailable`, `/api/health` a `409` with `fileProblem`, and the app shows `qt-file-problem-gate` (`web/src/app/startup/file-problem-gate.ts`). Every `409` of `/api/health` also has `startupPhase: 'failed'` and an `errorMessage`. The desktop shell shows that message and nothing else for a stop it does not know, so it names the file, the folder and the way out (`fileProblemText`, `startup-state.ts`). The mount index is the one such file now; another is a new `file` in the type and an entry in the page's `WORDS`, never a second page. `mount-index-gate` (`lib/startup/mount-index-gate.ts`) runs before anything that could make, optimize or back up a new file: see [document-stores.md](document-stores.md#the-mount-index-file).
 
 **The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724). The first call passes `keyFile: false`: it stores `highest_app_version` in the database and leaves `minServerVersion` in the `.dbkey` alone, because the key file is not part of a database backup and the desktop shell reads it before launching a server. Raised mid-run, it would still refuse the previous version after the database had been restored. Only the call after a successful run raises it.
 
@@ -138,7 +141,7 @@ The job child has two, `connect-databases` then `load-plugins` (`lib/startup/pha
 - `needs`: ids that must come earlier. The test checks them; the runner never sorts by them. Say in the comment above the phase why it needs each.
 - `onError`: `'propagate'` rethrows, so `runServerStartup()` rejects and `server/main.ts` tears down and exits 1 (only the five phases up to `enforce-single-user`, which ran before the old main `try`). `'fail-startup'` is the old bottom catch: log "Fatal error initializing services", `startupState.setError` with `startupFailureText` (`lib/startup/failure-text.ts`: the reason without a path on disk, the phase's id, and that the log has the rest, since the start-up screen answers before unlock), phase `failed`, publish `subsystem:errored`, stop with the server up. `{ level: 'warn' | 'error', message }` logs the message with `{ context: 'startup.server', error }` and goes on.
 - `progress`: `{ rawLabel, prettyLabel?, statePhase? }`, which the runner sets before `run`, state phase first, then label. A throw there fails the start-up whatever the phase's `onError`, because a block set them before its own `try`. Declare it only when the step opens with exactly those two calls; a step that loads a module first, does something between them, or sets them conditionally keeps the calls in `run`.
-- `run(ctx)`: returns `'halt'` to stop the start-up and leave the server up (the locked gate, the lock conflict, the version guard). A fire-and-forget phase starts its work through `inBackground(id, work)` and returns without awaiting it. `work` is a function and not a promise already under way, so that the work is marked open from its first line, and a `.catch` goes on what `inBackground` returns; a promise something later waits for goes on the context (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`, which `track-background-settling` races against its cap).
+- `run(ctx)`: returns `'halt'` to stop the start-up and leave the server up (the locked gate, the lock conflict, the version guard, the mount index gate). A fire-and-forget phase starts its work through `inBackground(id, work)` and returns without awaiting it. `work` is a function and not a promise already under way, so that the work is marked open from its first line, and a `.catch` goes on what `inBackground` returns; a promise something later waits for goes on the context (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`, which `track-background-settling` races against its cap).
 
 `StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), the settle promises (what a fire-and-forget phase leaves running, for a later phase to wait for: the vault backfill, the database stores' scan with the upload-text pass, the file references, the folders' scan, the dimension reconcile), and `errorLogContext` (`SERVER_STARTUP_LOG_CONTEXT`, `'startup.server'`, on the server, none in the child).
 

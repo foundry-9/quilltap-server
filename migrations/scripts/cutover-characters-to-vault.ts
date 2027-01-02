@@ -90,7 +90,7 @@ const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  */
 function openEncryptedSQLite(dbPath: string): DatabaseType | null {
   if (!fs.existsSync(dbPath)) return null;
-  const db = new Database(dbPath);
+  const db = new Database(dbPath, { fileMustExist: true });
   try {
     const pepper = process.env.ENCRYPTION_MASTER_PEPPER;
     if (pepper) {

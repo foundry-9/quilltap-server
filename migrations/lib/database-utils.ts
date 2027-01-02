@@ -31,6 +31,7 @@ export function isSQLiteBackend(): boolean {
 import Database, { Database as DatabaseType } from 'better-sqlite3';
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
 import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
+import { openOrCreateMountIndexFile } from '@/lib/database/backends/sqlite/mount-index-file';
 import fs from 'fs';
 import {
   getSQLiteDatabasePath,
@@ -119,12 +120,19 @@ export interface OpenEncryptedSqliteOptions {
  *
  * Takes no instance lock of its own: the sidecar databases live beside the
  * main one, under the lock `getSQLiteDatabase()` already holds for the process.
+ *
+ * Makes a file that is not there. The mount index is not opened with this but
+ * with `openMountIndexDbIfPresent()` or `openOrCreateMountIndexDb()`.
  */
 export function openEncryptedSqlite(
   dbPath: string,
   opts: OpenEncryptedSqliteOptions = {}
 ): DatabaseType {
-  const db = new Database(dbPath);
+  return prepareMigrationConnection(new Database(dbPath), opts);
+}
+
+/** Key and configure a connection just opened; closed again when that fails. */
+function prepareMigrationConnection(db: DatabaseType, opts: OpenEncryptedSqliteOptions): DatabaseType {
   try {
     // SQLCipher key MUST be the first pragma before any other operations.
     const sqlcipherKey = process.env.ENCRYPTION_MASTER_PEPPER;
@@ -153,8 +161,8 @@ export function openEncryptedSqlite(
 
 /**
  * Open the mount-index database, or return null when the file does not exist
- * yet (a fresh install creates it from the Zod-derived DDL on first access, so
- * there is nothing to migrate). The caller owns the connection and closes it.
+ * yet (a new instance, or one from before there was a mount index, so there is
+ * nothing to migrate). The caller owns the connection and closes it.
  */
 export function openMountIndexDbIfPresent(
   opts: OpenEncryptedSqliteOptions = {}
@@ -165,7 +173,25 @@ export function openMountIndexDbIfPresent(
     context: 'migrations.database-utils',
     dbPath,
   });
-  return openEncryptedSqlite(dbPath, opts);
+  return prepareMigrationConnection(new Database(dbPath, { fileMustExist: true }), opts);
+}
+
+/**
+ * Open the mount index, made first when it is not there and the main database
+ * names no store in it (`openOrCreateMountIndexFile`): for the bootstrap and
+ * the migrations that give an instance its first stores. The caller owns the
+ * connection and closes it.
+ *
+ * @throws MountIndexMissingError when the file is missing and should not be
+ */
+export function openOrCreateMountIndexDb(opts: OpenEncryptedSqliteOptions = {}): DatabaseType {
+  const dbPath = getMountIndexDatabasePath();
+  ensureSQLiteDataDir();
+  logger.debug('Opening mount-index database for migration, to be made if it is new', {
+    context: 'migrations.database-utils',
+    dbPath,
+  });
+  return prepareMigrationConnection(openOrCreateMountIndexFile(dbPath, getSQLiteDatabase()), opts);
 }
 
 /**

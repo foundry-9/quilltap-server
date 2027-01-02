@@ -302,7 +302,11 @@ describe('SQL functions on the read-only connection', () => {
   });
 
   it('gives the mount index none, as on its own connection', () => {
-    const rw = getMountIndexSQLiteClient(loadMountIndexConfig())!;
+    const config = loadMountIndexConfig();
+    // It is not made by opening it (S15.P22).
+    fs.mkdirSync(path.dirname(config.path), { recursive: true });
+    fs.writeFileSync(config.path, '');
+    const rw = getMountIndexSQLiteClient(config)!;
 
     const ro = getReadonlyQueryClient(rw)!;
 

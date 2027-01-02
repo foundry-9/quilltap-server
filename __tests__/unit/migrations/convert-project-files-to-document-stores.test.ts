@@ -35,6 +35,10 @@ jest.mock('../../../migrations/lib/database-utils', () => {
     getSQLiteDatabase: jest.fn(() => mainDb()),
     sqliteTableExists: jest.fn((table: string) => actual.tableExists(mainDb(), table)),
     openMountIndexDbIfPresent: actual.openMountIndexDbIfPresent,
+    openOrCreateMountIndexDb: jest.fn(() => {
+      const { openOrCreateMountIndexFile } = jest.requireActual('../../../lib/database/backends/sqlite/mount-index-file');
+      return openOrCreateMountIndexFile((global as Record<string, any>).__testMountIndexPath, mainDb());
+    }),
   };
 });
 

@@ -298,6 +298,8 @@ describe('the plan, carried out on every table', () => {
 
     expect(planned.filter(goes).filter(({ database, table }) => count(dbs[database], table) > 0)).toEqual([]);
     expect(planned.filter(goes).filter(({ table }) => !(wiped.rows[table] > 0) && table !== 'chat_messages_fts_map')).toEqual([]);
+    // A Replace leaves its mark in the same transaction: the restore has not ended (S15.P22).
+    expect(main().prepare('DELETE FROM instance_settings WHERE key = ?').run('restore_unfinished_v1').changes).toBe(kind === 'replace' ? 1 : 0);
     expect({ kept: snapshot(), builtIn: builtIn() }).toEqual(before);
     expect(count(main(), 'prompt_templates')).toBe(0);
     if (kind === 'replace') await deleteAllUserData();

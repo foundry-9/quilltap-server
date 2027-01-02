@@ -50,6 +50,7 @@ const FROZEN_SERVER_ORDER = [
   'notice-legacy-data',
   'encrypt-databases',
   'version-guard',
+  'mount-index-gate',
   'daily-db-optimize',
   'run-migrations',
   'repair-text-embeddings',
@@ -285,6 +286,15 @@ describe('the start-up orders the table holds', () => {
     ]) {
       expect(phasesCalling(needle)).toEqual([id])
       expect(check).toBeLessThan(at(id))
+    }
+  })
+
+  it('looks for the mount index file before anything could make, optimize or back up a new one', () => {
+    expect(phasesCalling('await findMountIndexProblem()')).toEqual(['mount-index-gate'])
+    expect(phaseSource('mount-index-gate')).toContain("return 'halt';")
+    expect(at('mount-index-gate')).toBe(at('version-guard') + 1)
+    for (const id of ['daily-db-optimize', 'run-migrations', 'verify-structural-tables']) {
+      expect({ id, after: at(id) > at('mount-index-gate') }).toEqual({ id, after: true })
     }
   })
 
