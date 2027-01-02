@@ -98,7 +98,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L213 | low | A character is deleted although its memories were not | `executeCascadeDelete`: the failure is caught, and a failed count reads as 0 | traced | P4 |
 | L208 | medium | Reset Built-in Characters deletes both before it knows it can put them back | `handleResetBuiltins`, `server/routes/v1/characters/handlers/post.ts` | traced | P5 |
 | L203 (#1229) | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
-| L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 |
+| L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 (#1666) |
 | L205 (#1487) | medium | An overwrite import of a store empties it before anything is written | `importDocumentStores`, `lib/import/quilltap-import/import-document-stores.ts` | traced | P8 |
 | L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 (#1542) |
 | L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 (#1541) |
@@ -959,3 +959,24 @@ Left:
 - A chat that is put into the project, a history that is started, or a store that is linked by a request that had looked the project up before the delete and writes after it, still names it. S7.P18 has the chat.
 - No gate refuses a second caller of `projects.delete` or `groups.delete` yet: that is P16's `owner-delete-chokepoint.test.ts`.
 - Left: #1660.
+
+### S11.P7 — An archived character keeps its bundle (2027-01-01)
+
+L204 was reproduced on a real instance and is fixed. Nothing was struck. The way in: `update` writes the row in the main database and then reads the vault in the mount index. When that read failed, the row named a bundle that the archive had just deleted.
+
+Landed as the phase has it. `commitTombstone` (`lib/characters/archive-service.ts`) is the commit with its own `try`; the seats and the prune come after it, where nothing takes the bundle. `archive-keeps-its-bundle.integration.test.ts` fails the real reads.
+
+Departures and additions:
+
+- **The characters are asked who holds the bundle** (`characters.findArchiveHolder`) and the raw row is not read. It is the door that `characters.md` names for this question, it throws when it cannot tell, and it finds a holder whose row does not validate, which a strict raw read cannot answer for.
+- When the characters cannot be read, the archive answers the update's error and not the second one. Nothing is pruned and no seat is parked, because nobody knows that the character is archived.
+- A bundle whose sidecar could not be written is discarded by `writeArchiveBundle` itself. A test covers it now.
+- `archive-service.test.ts` is on `fakeRepositories`, and its line in `architecture/repository-mocks.json` is gone.
+
+Left:
+
+- **The wake has the same fault the other way round** (reproduced, not fixed). When the vault cannot be read just after `rehydrateCharacter` clears `archivedAt`, the wake answers an error although the character is awake. Its seats stay absent and the row still names the bundle, and a second try answers "not archived". By reading, the same happens when the write that clears `archiveFileId` fails. No bundle is lost.
+- An archive that ended because the characters could not be read, and whose commit stood, leaves the seats as they were. A second archive runs the prune only, as it did before for one cut off by a stop.
+- S1.P29 left this phase the archive's validated read of the memories. A damaged memory stops an archive before anything is written, because the bundle would lack it. One that is damaged after the bundle was made is still passed over by the prune, and stays as a row.
+- A bundle that was kept and that nobody holds stays in `files/` until a person deletes it.
+- Left: #1670.

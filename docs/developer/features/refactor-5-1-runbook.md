@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 225 of 552 rows have landed; the last is S4.P6 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 226 of 552 rows have landed; the last is S11.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -289,7 +289,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
 | S11.P3 | A project or group is deleted whole |  | B |  | L202 (#1654), L209 (#1655), L216 (#1656), L217 (#1657) | 2027-01-01 |
 | S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206, L213 | |
-| S11.P7 | An archived character keeps its bundle |  | B |  | L204 | |
+| S11.P7 | An archived character keeps its bundle |  | B |  | L204 (#1666) | 2027-01-01 |
 | S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 | |
 | S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
 | S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212, L358 | |
@@ -1151,3 +1151,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S2.P2 landed with no rework. `editDatabaseDocument` (`lib/mount-index/database-store.ts`) is the door for changing one store file: a strict read, a conditional write, one retry, and a deleted file is never made again; `markAlerted` uses it and no longer throws. `writeDocumentAtFreeName` is create-only and takes the next free name; letters and the shared wardrobe move use it. `__tests__/helpers/job-replay.ts` is written. Beyond the entry: a `quiet` flag so a refused mark is not announced to the room, and the sender of a letter refused at the replay is told. Its reader's two notes (a document deleted between two tries answers a conflict, not `absent`; a strict scope with no effect) are in #1661 with the rest of what it left.
 - 2027-01-01 — S6.P6 landed with no rework. `invalidateFrozenArchive` drops the archive in the server and tells the job child to drop its copy, through a new invalidate target and one listener the dispatcher registers. Two more cases of the same rule were closed: memories deleted by a job in the child were announced in neither process (Re-extract Memories, the pass after a scene close), and an archive being read while its character's archives were dropped was cached with the old rows. Three partial-failure cases, older than the row, are in #1664.
 - 2027-01-01 — S4.P6 landed with no rework. A chat judged dangerous whose move to Unmoderated failed, or whose server stopped between the commit and the move, is moved by the next scheduled danger scan from the stored verdict (`awaitsClassifierSwitch`), with no classifier call and no job. `applyConciergeFlip` now clears the verdict and the refusal ledger before it writes Moderated, so the scan cannot undo a return to Moderated after a partial failure. Open, and for the owner: a check still running when a chat is returned to Moderated stores its verdict afterwards and moves the chat (older than the row; #1665 item 1).
+- 2027-01-01 — S11.P7 landed with no rework. In `archiveCharacter` the commit has its own `try`; after a throw it asks `characters.findArchiveHolder` who holds the new bundle (the door the rules name, which throws when it cannot tell) in place of the strict raw read the entry names. Held: the archive goes on. Not held: the bundle is discarded. Unreadable: the bundle is kept and the error is reported. The mirrored fault in the wake (`rehydrateCharacter`) was reproduced and left; it is item 1 of #1670 and wants a row.

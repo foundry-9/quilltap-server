@@ -236,6 +236,8 @@ Quilltap has no Duplicate or Clone command. To make a variation, such as the sam
 
 **I archived a character and now I cannot find them.** Click **Show Archived** on the Characters page.
 
+**Archiving a character ended with an error.** Reload the character's page. If it shows the **Archived** badge, the character is archived and its bundle is safe. You can rehydrate it at any time. If there is no badge, nothing was packed away and you can archive the character again. When Quilltap cannot tell whether the archive was completed, it keeps the bundle, so an extra bundle file may stay in the `files/` folder. It does no harm.
+
 **A save says that a store belongs to an archived character.** The file or picture was going to that character's vault, or it has a hard link there (the same file under a second address), which the save would also have changed. Nothing was saved. Click **Rehydrate** on the character's page and save again, or save somewhere else. If the message says that the file is hard-linked, there is another way: open the ⋮ menu of the file you are saving, in the Scriptorium, choose **Unlink from its twins** and save again. The vault then keeps the old text.
 
 **The Rehydrate button does nothing, or says the bundle cannot be opened.** The bundle was sealed under a different passphrase than the one now in effect. Use the passphrase that was in effect when it was archived.

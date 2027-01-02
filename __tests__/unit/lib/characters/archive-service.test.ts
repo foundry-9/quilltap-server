@@ -8,43 +8,24 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories';
+import { readError } from '../../../helpers/sqlite-fault';
 
 if (typeof globalThis.ReadableStream === 'undefined') {
   const { ReadableStream } = require('stream/web');
   globalThis.ReadableStream = ReadableStream as typeof ReadableStream;
 }
 
-/**
- * Load the *real* chats repository class, so the mock below can key off
- * method names that actually exist. Only the prototype is read — no database
- * is touched.
- */
-function loadRealChatsRepository(): Record<string, unknown> {
-  jest.resetModules();
-  const { ChatsRepository } = require('@/lib/database/repositories/chats.repository');
-  return ChatsRepository.prototype as Record<string, unknown>;
-}
+/** A stub of a repository method, which each test gives its answer. */
+const stub = () => jest.fn<(...args: any[]) => any>();
 
-function realChatsMethod(chats: Record<string, unknown>, name: string): string {
-  if (typeof chats[name] !== 'function') {
-    throw new Error(
-      `The chats repository has no ${name}() — the archive-service mock is out of date`
-    );
-  }
-  return name;
-}
-
-const realChats = loadRealChatsRepository();
-const CHATS_FIND_BY_CHARACTER_ID = realChatsMethod(realChats, 'findByCharacterId');
-const CHATS_SET_PARTICIPANT_STATUS = realChatsMethod(realChats, 'setParticipantStatus');
-
-const mockFindById = jest.fn();
-const mockFindByIdRaw = jest.fn();
-const mockUpdate = jest.fn();
-const mockMemoriesFindByCharacterId = jest.fn();
-const mockFindChatsByCharacterId = jest.fn();
-const mockSetParticipantStatus = jest.fn();
+const mockFindById = stub();
+const mockFindByIdRaw = stub();
+const mockUpdate = stub();
+const mockFindArchiveHolder = stub();
+const mockMemoriesFindByCharacterId = stub();
+const mockFindChatsByCharacterId = stub();
+const mockSetParticipantStatus = stub();
 const mockCreateNdjsonStream = jest.fn();
 const mockAssembleExportFromStream = jest.fn();
 const mockResolveArchivePassphrase = jest.fn();
@@ -52,22 +33,22 @@ const mockEncryptArchive = jest.fn();
 const mockDecryptArchive = jest.fn();
 const mockRetireMemories = jest.fn();
 const mockMemoryIndexReload = jest.fn();
-const mockDocsByMountPoint = jest.fn();
-const mockBlobsByMountPoint = jest.fn();
-const mockLinksByMountPoint = jest.fn();
-const mockDeleteWithGC = jest.fn();
-const mockChunksByLinkId = jest.fn();
-const mockFoldersByMountPoint = jest.fn();
-const mockFolderDelete = jest.fn();
-const mockEmbeddingStatusDeleteByEntity = jest.fn();
+const mockDocsByMountPoint = stub();
+const mockBlobsByMountPoint = stub();
+const mockLinksByMountPoint = stub();
+const mockDeleteWithGC = stub();
+const mockChunksByLinkId = stub();
+const mockFoldersByMountPoint = stub();
+const mockFolderDelete = stub();
+const mockEmbeddingStatusDeleteByEntity = stub();
 const mockIsEncryptedArchive = jest.fn();
 const mockExecuteImport = jest.fn();
 const mockReindexLinks = jest.fn();
 const mockEnqueueEmbeddingJobs = jest.fn();
-const mockMountPointFindById = jest.fn();
-const mockRefreshStats = jest.fn();
-const mockTimelineImageIds = jest.fn();
-const mockDisguisePortraitIds = jest.fn();
+const mockMountPointFindById = stub();
+const mockRefreshStats = stub();
+const mockTimelineImageIds = stub();
+const mockDisguisePortraitIds = stub();
 
 const CHARACTER_ID = 'character-1';
 const MOUNT_ID = 'mount-1';
@@ -123,11 +104,6 @@ let liveLinks: FixtureLink[] = [];
 function installMocks() {
   jest.resetModules();
   jest.clearAllMocks();
-
-  jest.doMock('@/lib/repositories/factory', () => ({
-    __esModule: true,
-    getRepositories: jest.fn(),
-  }));
 
   jest.doMock('@/lib/export/ndjson-writer', () => ({
     __esModule: true,
@@ -260,14 +236,12 @@ function successfulImportResult(overrides: Record<string, unknown> = {}) {
 
 function loadArchiveService() {
   installMocks();
-  const factory = require('@/lib/repositories/factory');
   const service = require('@/lib/characters/archive-service');
 
   return {
     archiveCharacter: service.archiveCharacter as typeof import('@/lib/characters/archive-service').archiveCharacter,
     rehydrateCharacter: service.rehydrateCharacter as typeof import('@/lib/characters/archive-service').rehydrateCharacter,
     CharacterRehydrationError: service.CharacterRehydrationError,
-    mockGetRepositories: factory.getRepositories as jest.Mock,
   };
 }
 
@@ -324,34 +298,29 @@ function setCharacter(overrides: Record<string, unknown> = {}) {
   mockFindByIdRaw.mockResolvedValue(row as never);
 }
 
-function createDefaultMocks(mockGetRepositories: jest.Mock) {
-  const userRepos = {
-    characters: { findById: mockFindById, update: mockUpdate },
-    memories: { findByCharacterId: mockMemoriesFindByCharacterId },
-    chats: {
-      // Keys mirror the real repository surface — see the
-      // 'mirrors the real chats repository surface' test below.
-      [CHATS_FIND_BY_CHARACTER_ID]: mockFindChatsByCharacterId,
-      [CHATS_SET_PARTICIPANT_STATUS]: mockSetParticipantStatus,
-    },
-  };
+/** The container of the current test. */
+let repos: FakeRepositories;
 
-  const globalRepos = {
-    characters: { findByIdRaw: mockFindByIdRaw },
+function createDefaultMocks() {
+  repos = useFakeRepositories({
+    characters: {
+      findById: mockFindById,
+      findByIdRaw: mockFindByIdRaw,
+      findArchiveHolder: mockFindArchiveHolder,
+      update: mockUpdate,
+    },
+    memories: { findByCharacterId: mockMemoriesFindByCharacterId },
+    chats: { findByCharacterId: mockFindChatsByCharacterId, setParticipantStatus: mockSetParticipantStatus },
     docMountDocuments: { findByMountPointId: mockDocsByMountPoint },
     docMountBlobs: { listByMountPoint: mockBlobsByMountPoint },
-    docMountFileLinks: {
-      findByMountPointId: mockLinksByMountPoint,
-      deleteWithGC: mockDeleteWithGC,
-    },
+    docMountFileLinks: { findByMountPointId: mockLinksByMountPoint, deleteWithGC: mockDeleteWithGC },
     docMountChunks: { findByLinkId: mockChunksByLinkId },
     docMountFolders: { findByMountPointId: mockFoldersByMountPoint, delete: mockFolderDelete },
     embeddingStatus: { deleteByEntity: mockEmbeddingStatusDeleteByEntity },
     docMountPoints: { findById: mockMountPointFindById, refreshStats: mockRefreshStats },
     avatarTimeline: { findImageIdsForCharacter: mockTimelineImageIds },
     disguiseTimeline: { findPortraitImageIdsFor: mockDisguisePortraitIds },
-  };
-  mockGetRepositories.mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
+  });
   mockTimelineImageIds.mockResolvedValue([] as never);
   mockDisguisePortraitIds.mockResolvedValue([] as never);
 
@@ -388,6 +357,7 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
   mockEmbeddingStatusDeleteByEntity.mockResolvedValue(1 as never);
 
   setCharacter();
+  mockFindArchiveHolder.mockResolvedValue(null);
   mockUpdate.mockResolvedValue({ id: CHARACTER_ID } as never);
   mockMemoriesFindByCharacterId.mockResolvedValue([{ id: 'memory-1' }] as never);
 
@@ -431,7 +401,7 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
 /** Load the service with the default fixture already installed. */
 function setup() {
   const loaded = loadArchiveService();
-  createDefaultMocks(loaded.mockGetRepositories);
+  createDefaultMocks();
   return loaded;
 }
 
@@ -534,11 +504,29 @@ describe('archiveCharacter — bundle verification', () => {
     expect(mockDeleteWithGC).not.toHaveBeenCalled();
   });
 
+  it('leaves no half a bundle when the disk fills up between its bytes and its sidecar', async () => {
+    const { archiveCharacter } = setup();
+    const rename = fs.promises.rename;
+    let bytesWereThere = false;
+    const disk = jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (path.basename(String(to)) !== 'bundle.json') return rename(from, to);
+      bytesWereThere = fs.existsSync(path.join(path.dirname(String(to)), 'character-archive.qtap'));
+      throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC', syscall: 'rename' });
+    });
+
+    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('ENOSPC');
+    disk.mockRestore();
+
+    expect(bytesWereThere).toBe(true);
+    expect(writtenBundleIds()).toEqual([]);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('deletes the bundle it wrote when the tombstone commit fails', async () => {
     const { archiveCharacter } = setup();
-    mockUpdate.mockRejectedValue(new Error('main DB locked') as never);
+    repos.failWrite('characters', 'update', 'SQLITE_BUSY');
 
-    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('main DB locked');
+    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('database is locked');
 
     // The bundle must not survive as an orphan on disk: bytes, sidecar and
     // directory all go.
@@ -639,18 +627,55 @@ describe('archiveCharacter — the commit', () => {
     mockFindChatsByCharacterId.mockResolvedValue([
       { id: 'chat-1', participants: [{ id: 'participant-1', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'active' }] },
     ] as never);
-    mockUpdate.mockRejectedValue(new Error('main DB locked') as never);
+    repos.failWrite('characters', 'update', 'SQLITE_BUSY');
 
-    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('main DB locked');
+    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('database is locked');
 
     expect(mockSetParticipantStatus).not.toHaveBeenCalled();
   });
 
-  it('mirrors the real chats repository surface', () => {
-    const chats = loadRealChatsRepository();
+  describe('an error after the write (L204)', () => {
+    /** The row is written, and the read of the vault that follows it fails. */
+    function commitThenThrow() {
+      let committed: ReturnType<typeof characterRow> | null = null;
+      mockFindArchiveHolder.mockImplementation(async (id: string) =>
+        (committed && id === committed.archiveFileId ? { id: CHARACTER_ID, name: 'Wren Talloway' } : null));
+      mockUpdate.mockImplementation(async (_id: string, patch: Record<string, unknown>) => {
+        const row = characterRow(patch);
+        mockFindByIdRaw.mockResolvedValue(row);
+        committed = row;
+        throw readError('doc_mount_points', 'SQLITE_IOERR');
+      });
+    }
 
-    expect(typeof chats[CHATS_FIND_BY_CHARACTER_ID]).toBe('function');
-    expect(typeof chats[CHATS_SET_PARTICIPANT_STATUS]).toBe('function');
+    it('keeps the bundle the row names, and goes on with the archive', async () => {
+      const { archiveCharacter } = setup();
+      mockFindChatsByCharacterId.mockResolvedValue([
+        { id: 'chat-1', participants: [{ id: 'participant-1', characterId: CHARACTER_ID, type: 'CHARACTER', status: 'active' }] },
+      ]);
+      commitThenThrow();
+
+      const result = await archiveCharacter('user-1', CHARACTER_ID);
+
+      expect(writtenBundleIds()).toEqual([result.archiveFileId]);
+      expect(result).toMatchObject({ archived: true, pruneComplete: true });
+      expect(mockSetParticipantStatus).toHaveBeenCalledWith('chat-1', 'participant-1', 'absent', { archivedFromStatus: 'active' });
+      expect(liveLinks.map((link) => link.id)).toEqual(KEPT_LINK_IDS);
+    });
+
+    it('keeps the bundle when it cannot be asked who holds it, and reports the first error', async () => {
+      const { archiveCharacter } = setup();
+      commitThenThrow();
+      repos.failReads('characters', 'findArchiveHolder');
+
+      await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow('Error reading doc_mount_points');
+
+      expect(writtenBundleIds()).toHaveLength(1);
+      // Nobody knows that the character is archived, so nothing is taken from it.
+      expect(mockDeleteWithGC).not.toHaveBeenCalled();
+      expect(mockRetireMemories).not.toHaveBeenCalled();
+      expect(mockSetParticipantStatus).not.toHaveBeenCalled();
+    });
   });
 });
 

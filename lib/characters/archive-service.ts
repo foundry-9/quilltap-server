@@ -36,10 +36,12 @@
  *    memories for a holder once `archivedAt` is set (parent side,
  *    `lib/memory/admission/admit.ts`).
  *
- * A failure before step 3 removes the bundle it wrote and leaves the character
- * fully live. A failure during step 4 reports `pruneComplete: false`; calling
- * `archiveCharacter` again re-runs the prune only and never rewrites the
- * bundle. Because the prune is a delete-set rather than a teardown, re-running
+ * A failure before the tombstone is committed removes the bundle and leaves the
+ * character fully live. An error from the commit itself does not say whether it
+ * stood, so the row is asked (`commitTombstone`), and a bundle that a character
+ * holds, or may hold, is never removed. A failure during step 4 reports
+ * `pruneComplete: false`; calling `archiveCharacter` again re-runs the prune
+ * only and never rewrites the bundle. Because the prune is a delete-set rather than a teardown, re-running
  * it is naturally idempotent — anything already gone stays gone, and the
  * keep-set is never a candidate.
  *
@@ -270,35 +272,67 @@ export async function archiveCharacter(
     mountPointId,
   });
 
-  // Everything from here to the commit is undone on failure: an orphan
-  // bundle per failed attempt would pile up on disk unnoticed.
-  const written: string[] = [];
-  try {
-    const archiveFileId = await writeArchiveBundle(bundle, written);
+  const archiveFileId = await writeArchiveBundle(bundle);
+  await commitTombstone(characterId, archiveFileId);
 
-    // The commit. Note what is NOT here: characterDocumentMountPointId (the
-    // vault survives the archive), defaultImageId and avatarOverrides (they
-    // point at blobs the prune keeps — old messages keep their faces).
-    stillThere(await repos.characters.update(characterId, {
+  // From here on the character is archived, and nothing that fails takes the bundle.
+  // The vault takes nothing new, and a page that shows it has to know.
+  if (mountPointId) publishMountChange(mountPointId);
+
+  // Seats are parked only once the tombstone is committed, so a failed
+  // commit leaves every chat exactly as it was.
+  await parkCharacterSeats(characterId);
+
+  const pruneComplete = await pruneArchivedCharacterState(characterId, bundledIdsOf(bundle.exportData));
+
+  return { archived: true, archiveFileId, pruneComplete };
+}
+
+/**
+ * The commit. Note what is NOT in the patch: characterDocumentMountPointId (the
+ * vault survives the archive), defaultImageId and avatarOverrides (they
+ * point at blobs the prune keeps — old messages keep their faces).
+ *
+ * `update` can write the row and throw all the same, for it then reads the
+ * vault again. So after a throw the characters are asked who holds the bundle.
+ * A holder means that the commit stood, and this returns. Only the answer that
+ * nobody does discards the bundle; when they cannot be read, it stays.
+ *
+ * @throws what the update threw, unless the commit stood
+ */
+async function commitTombstone(characterId: string, archiveFileId: string): Promise<void> {
+  const { characters } = getRepositories();
+  try {
+    stillThere(await characters.update(characterId, {
       archivedAt: new Date().toISOString(),
       archiveFileId,
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
     } as never), 'The character');
-    // The vault takes nothing new from here on, and a page that shows it has to know.
-    if (mountPointId) publishMountChange(mountPointId);
-
-    // Seats are parked only once the tombstone is committed, so a failed
-    // commit leaves every chat exactly as it was.
-    await parkCharacterSeats(characterId);
-
-    const pruneComplete = await pruneArchivedCharacterState(characterId, bundledIdsOf(bundle.exportData));
-
-    return { archived: true, archiveFileId, pruneComplete };
+    logger.debug('Committed the tombstone of an archived character', { characterId, archiveFileId });
   } catch (error) {
-    await discardWrittenBundles(written);
-    throw error;
+    let holder: { id: string } | null;
+    try {
+      holder = await characters.findArchiveHolder(archiveFileId);
+    } catch (readFailure) {
+      logger.warn('The archive failed, and whether the character holds its bundle cannot be read; the bundle is kept', {
+        characterId,
+        archiveFileId,
+        error: getErrorMessage(error),
+        readFailure: getErrorMessage(readFailure),
+      });
+      throw error;
+    }
+    if (!holder) {
+      await discardWrittenBundle(archiveFileId);
+      throw error;
+    }
+    logger.warn('The tombstone was committed although its update failed; the archive goes on', {
+      characterId,
+      archiveFileId,
+      error: getErrorMessage(error),
+    });
   }
 }
 
@@ -929,25 +963,28 @@ async function countLiveVault(mountPointId: string): Promise<{ documents: number
  * re-encryption (passphrase change) and verify nothing about the content.
  * `size` is the real on-disk (encrypted) byte count.
  *
- * The id is pushed onto `written` before anything lands on disk, so a failure
- * part-way (bytes written, sidecar not) is still rolled back.
+ * A failure part-way (bytes written, sidecar not) is rolled back.
  */
-async function writeArchiveBundle(bundle: ArchiveBundle, written: string[]): Promise<string> {
+async function writeArchiveBundle(bundle: ArchiveBundle): Promise<string> {
   const sha256 = createHash('sha256').update(bundle.plaintext).digest('hex');
   const archiveFileId = randomUUID();
   const now = new Date().toISOString();
-  written.push(archiveFileId);
 
-  await writeArchiveBundleBytes(archiveFileId, bundle.encrypted);
-  await writeArchiveSidecar({
-    id: archiveFileId,
-    sha256,
-    size: bundle.encrypted.length,
-    originalFilename: `${now.replace(/[:.]/g, '-')}-${ARCHIVE_BUNDLE_FILENAME}`,
-    mimeType: ARCHIVE_BUNDLE_MIME_TYPE,
-    createdAt: now,
-    updatedAt: now,
-  });
+  try {
+    await writeArchiveBundleBytes(archiveFileId, bundle.encrypted);
+    await writeArchiveSidecar({
+      id: archiveFileId,
+      sha256,
+      size: bundle.encrypted.length,
+      originalFilename: `${now.replace(/[:.]/g, '-')}-${ARCHIVE_BUNDLE_FILENAME}`,
+      mimeType: ARCHIVE_BUNDLE_MIME_TYPE,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch (error) {
+    await discardWrittenBundle(archiveFileId);
+    throw error;
+  }
 
   logger.debug('Wrote archive bundle and sidecar', {
     archiveFileId,
@@ -956,18 +993,19 @@ async function writeArchiveBundle(bundle: ArchiveBundle, written: string[]): Pro
   return archiveFileId;
 }
 
-/** Roll back the bundles a failed pre-commit attempt wrote. */
-async function discardWrittenBundles(archiveFileIds: string[]): Promise<void> {
-  for (const archiveFileId of archiveFileIds) {
-    try {
-      const removed = await deleteArchiveBundle(archiveFileId);
-      logger.debug('Discarded an archive bundle after a failed archive attempt', { archiveFileId, removed });
-    } catch (error) {
-      logger.warn('Failed to discard an archive bundle after a failed archive attempt', {
-        archiveFileId,
-        error: getErrorMessage(error),
-      });
-    }
+/**
+ * Roll back the bundle of a failed archive, which would otherwise pile up on
+ * disk unnoticed. For a bundle that no character holds, and only for one.
+ */
+async function discardWrittenBundle(archiveFileId: string): Promise<void> {
+  try {
+    const removed = await deleteArchiveBundle(archiveFileId);
+    logger.debug('Discarded an archive bundle after a failed archive attempt', { archiveFileId, removed });
+  } catch (error) {
+    logger.warn('Failed to discard an archive bundle after a failed archive attempt', {
+      archiveFileId,
+      error: getErrorMessage(error),
+    });
   }
 }
 

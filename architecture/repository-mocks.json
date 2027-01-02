@@ -108,7 +108,6 @@
     "__tests__/unit/lib/backup/terminal-sessions-excluded.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/backup/wardrobe-wear-backup.test.ts": { "byHand": 1, "cast": 2 },
     "__tests__/unit/lib/cascade-delete.test.ts": { "cast": 15 },
-    "__tests__/unit/lib/characters/archive-service.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/characters/outward-cast.test.ts": { "cast": 1 },
     "__tests__/unit/lib/characters/vault-health.test.ts": { "cast": 1 },
     "__tests__/unit/lib/characters/vault-hydrate-write.test.ts": { "cast": 8, "rejectedRead": 1 },
