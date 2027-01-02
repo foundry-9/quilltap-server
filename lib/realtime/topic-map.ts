@@ -34,56 +34,74 @@ const STORE_CHOICES: readonly QueryKeyPrefix[] = [
 ]
 
 /**
- * Every prefix this build knows how to invalidate, used for the
- * reconnect catch-up sweep — a client that was offline has no idea what it
- * missed, so it re-reads everything the socket could have told it about.
+ * Every prefix that holds something of the instance: what a reconnect reads
+ * again, because a client that was offline has no idea what it missed, and what
+ * the topic `all` reads again, because a restore, an import or a wipe may have
+ * changed any of it. A query key outside it goes stale in the other windows, so
+ * `topic-map.test.ts` fails on a new namespace that is not here. Left out on
+ * purpose:
+ *
+ * - `providerModels`: each read asks a provider for its model list, which is
+ *   the provider's to change and no row of ours. Two reads that are here go out as well,
+ *   `plugins.upgrades` (npm) and `providers.modelServer` (a model server): their
+ *   namespaces hold what an instance does change, and each is read again only
+ *   while its card or window is open.
+ * - `helpDocs`: changes only with an upgrade.
+ * - the rest of `system`: start-up, the lock, the data folder, saved reports.
+ * - `wardrobe.instructions`: the text sits in an open editor, which takes what
+ *   is read over what is being typed.
  */
 export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.system.jobs,
   queryKeys.system.tasksQueue,
   queryKeys.system.autonomousRooms,
+  queryKeys.home.all,
+  queryKeys.dynamicBackgrounds.all,
   queryKeys.chats.all,
-  queryKeys.projects.all,
-  queryKeys.characters.all,
-  queryKeys.mountPoints.all,
-  queryKeys.memories.all,
-  queryKeys.inventory.lists,
-  queryKeys.inventory.folderLists,
-  queryKeys.inventory.archetypeLists,
-  queryKeys.inventory.equippedLists,
-  queryKeys.wardrobe.lists,
-  queryKeys.wardrobe.folderLists,
-  queryKeys.atlas.lists,
-  queryKeys.atlas.folderLists,
-  queryKeys.atlas.overlapLists,
-  queryKeys.atlas.cardLorebookLists,
+  // The chips' own prefix, outside `chats.all`.
   queryKeys.chats.atlasMentionLists,
-  queryKeys.disguises.lists,
-  queryKeys.disguises.folderLists,
-  queryKeys.disguises.reachLists,
-  // Held custom-tool runs (operator intervention). Also under the custom-tools
-  // namespace the popup reads, which a reconnect may as well refresh too.
+  queryKeys.scenarios.all,
+  queryKeys.scenarioBuilder.all,
+  queryKeys.casting.all,
+  queryKeys.histories.all,
+  queryKeys.projects.all,
+  queryKeys.groups.all,
+  queryKeys.characters.all,
+  queryKeys.tags.all,
+  queryKeys.userProfile.detail,
+  queryKeys.mountPoints.all,
+  queryKeys.documents.all,
+  queryKeys.files.all,
+  queryKeys.photos.all,
+  queryKeys.images.all,
+  queryKeys.mailbox.all,
+  queryKeys.memories.all,
+  queryKeys.inventory.all,
+  queryKeys.wardrobe.all,
+  queryKeys.atlas.all,
+  queryKeys.disguises.all,
+  // Held custom-tool runs (operator intervention) are under the custom-tools
+  // namespace too.
   queryKeys.customTools.all,
+  queryKeys.tools.all,
   queryKeys.agentRuns.all,
+  queryKeys.llmLogs.all,
   queryKeys.themes.all,
   queryKeys.themeDrafts.all,
-  queryKeys.histories.all,
-  queryKeys.chats.sceneClosesAll,
   queryKeys.brahmaConsole.all,
   queryKeys.calliope.all,
+  queryKeys.helpChat.all,
   // The settings kept under other namespaces (the memory documents, the job
   // cap) are reached by `memories.all` and `system.tasksQueue` above.
   queryKeys.settings.all,
+  queryKeys.promptTemplates.all,
+  queryKeys.roleplayTemplates.all,
+  queryKeys.plugins.all,
+  queryKeys.providers.all,
   queryKeys.connectionProfiles.all,
   queryKeys.imageProfiles.all,
   queryKeys.embeddingProfiles.all,
   queryKeys.apiKeys.all,
-  // The chat-less picker's recent documents; a chat's own are under `chats.all`.
-  queryKeys.documents.recentDocuments(),
-  // What a store's switch moves; the custom tools and the chats are above.
-  queryKeys.photos.all,
-  queryKeys.documents.accessibleStores(),
-  queryKeys.groups.storeLists,
   queryKeys.uiSearch.all,
 ]
 
@@ -98,6 +116,10 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
  */
 export function queryKeysForTopic(topic: string, id?: string): readonly QueryKeyPrefix[] {
   switch (topic) {
+    case 'all':
+      // A restore, an import or a wipe has ended: no narrower topic says enough.
+      return ALL_REALTIME_PREFIXES
+
     case 'jobs':
       // The chips and the tasks queue read the same queue through different
       // endpoints, so one topic drives both.

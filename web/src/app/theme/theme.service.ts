@@ -19,6 +19,7 @@ import {
 } from '@/lib/ui/theme/theme-client';
 import type { ThemeSummary } from '@/lib/ui/theme/types';
 
+import { RealtimeService } from '../data/realtime.service';
 import { SessionService } from '../startup/session.service';
 import { ToastService } from '../ui/toast.service';
 
@@ -52,6 +53,10 @@ type ThemePreferencePatch = Parameters<typeof saveThemePreference>[0];
  * The preference is read once the session answers, and again when something
  * other than this service may have written it (`refreshPreference`). A read
  * never replaces a choice made since it began, nor one whose save is not done.
+ *
+ * None of this is in the query cache, so the service listens for the realtime
+ * topics itself: `themes` reads the list again (a theme installed or uninstalled
+ * in another window), `settings` the preference (a theme chosen there).
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
@@ -97,10 +102,18 @@ export class ThemeService {
 
   /** Latest requested theme id (#276): a slow load for an earlier choice must not land. */
   private latestThemeRequest = 0;
-  /** Counts the colour modes chosen, so a preference read can tell that one was chosen after it began. */
+  /** Count the themes and the colour modes chosen here, so a preference read can tell that one was chosen after it began. */
+  private themesChosen = 0;
   private colorModeChoices = 0;
-  /** The newest preference read; the answer to an older one is dropped. */
-  private latestPreferenceRead = 0;
+  /**
+   * Preference reads, numbered as they set out, and the newest that was
+   * answered: an older answer is dropped after it. One that failed drops nothing.
+   */
+  private preferenceReads = 0;
+  private answeredPreferenceRead = 0;
+  /** The same for the readings of the list of themes. */
+  private listReads = 0;
+  private answeredListRead = 0;
   /** Choices still loading their CSS or being saved; a preference read waits for them. */
   private readonly unsettledChoices = new Set<Promise<void>>();
   /** Preference saves run one after another so they cannot land out of order. */
@@ -164,6 +177,10 @@ export class ThemeService {
       untracked(() => this.themeRevisionState.update((n) => n + 1));
     });
 
+    const realtime = inject(RealtimeService);
+    realtime.onTopic('themes', () => void this.refreshThemes());
+    realtime.onTopic('settings', () => void this.refreshPreference());
+
     // Load at start and whenever the session's status changes.
     effect(() => {
       const status = this.session.status();
@@ -181,7 +198,7 @@ export class ThemeService {
     return this.trackChoice(this.chooseColorMode(mode));
   }
 
-  /** Read the list of themes again. */
+  /** Read the list of themes again. A read that fails leaves the list that is shown. */
   async refreshThemes(): Promise<void> {
     await this.loadAvailableThemes();
   }
@@ -219,6 +236,7 @@ export class ThemeService {
 
   private async chooseTheme(themeId: string | null): Promise<void> {
     // Update local state immediately for responsiveness
+    this.themesChosen++;
     const requestId = ++this.latestThemeRequest;
     this.activeThemeIdState.set(themeId);
 
@@ -281,7 +299,11 @@ export class ThemeService {
   }
 
   private async loadAvailableThemes(): Promise<void> {
-    const { themes, defaultTheme, refused } = await fetchAvailableThemes();
+    const read = ++this.listReads;
+    const list = await fetchAvailableThemes();
+    if (!list || read < this.answeredListRead) return;
+    this.answeredListRead = read;
+    const { themes, defaultTheme, refused } = list;
     this.availableThemesState.set(themes);
     this.defaultThemeState.set(defaultTheme);
     this.refusedThemesState.set(refused);
@@ -303,19 +325,20 @@ export class ThemeService {
 
   /** Read the stored preference and wear it. Throws when the read is refused. */
   private async readPreference(): Promise<void> {
-    const read = ++this.latestPreferenceRead;
+    const read = ++this.preferenceReads;
     // A choice already made must reach the server first, or the read answers with the one before it.
     while (this.unsettledChoices.size > 0) await Promise.allSettled(this.unsettledChoices);
 
-    const themeRequest = this.latestThemeRequest;
+    const themesChosen = this.themesChosen;
     const colorModeChoices = this.colorModeChoices;
     const preference = await fetchThemePreference();
-    if (!preference || read !== this.latestPreferenceRead) return;
+    if (!preference || read < this.answeredPreferenceRead) return;
+    this.answeredPreferenceRead = read;
 
     // A choice made while the read was under way is the newer one. The two are
     // separate: choosing a theme does not turn away a stored colour mode.
     if (colorModeChoices === this.colorModeChoices) this.colorModeState.set(preference.colorMode);
-    if (themeRequest === this.latestThemeRequest) await this.wearStoredTheme(preference.activeThemeId);
+    if (themesChosen === this.themesChosen) await this.wearStoredTheme(preference.activeThemeId);
   }
 
   /** Wear the theme the preference names; if it cannot be worn (refused or gone), the default stands in and the operator is told once. */

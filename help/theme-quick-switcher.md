@@ -54,7 +54,7 @@ Use the picker to switch quickly or try themes out. Use **Settings** and then **
 
 ## Does it save my choice?
 
-Yes. The theme and color mode you pick are saved by Quilltap, not just by the browser tab. If Quilltap cannot save your choice, it shows an error message and the choice lasts only until you reload.
+Yes. The theme and color mode you pick are saved by Quilltap, not just by the browser tab. Other windows that have Quilltap open change with it. If Quilltap cannot save your choice, it shows an error message. The choice may then last only until you reload the page, or until Quilltap next reads your settings, for example after another setting is saved.
 
 ## In-Chat Navigation
 

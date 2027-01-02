@@ -207,6 +207,32 @@ describe('the Help dialog', () => {
     await seen(() => expect(box().disabled).toBe(false));
   });
 
+  it('reads the conversation on show again when everything changed, but not under a reply of its own', async () => {
+    const hints: Array<() => void> = [];
+    vi.spyOn(RealtimeService.prototype, 'onTopic').mockImplementation((topic, onChange) => {
+      if (topic === 'all') hints.push(onChange);
+    });
+    const held = heldReply();
+    const { help, table, to } = await openDialog({
+      [READ]: { messages: [{ id: 'm-1', role: 'ASSISTANT', content: 'In Settings.', participantId: 'p-1' }] },
+      [SEND]: () => held.response,
+    });
+    help.currentChatId.set('chat-1');
+    await seen(() => expect(words('.qt-help-msg-assistant')[0]).toContain('In Settings.'));
+
+    table[READ] = { messages: [{ id: 'm-0', role: 'ASSISTANT', content: 'In the restored backup.', participantId: 'p-1' }] };
+    for (const hint of hints) hint();
+    await seen(() => expect(words('.qt-help-msg-assistant')[0]).toContain('In the restored backup.'));
+    await seen(() => expect(box().disabled).toBe(false));
+
+    await ask('Hello?');
+    await seen(() => expect(to(SEND)).toHaveLength(1));
+    const reads = to(READ).length;
+    for (const hint of hints) hint();
+    expect(to(READ)).toHaveLength(reads);
+    held.close();
+  });
+
   it('stops a reply it found being written, through the server', async () => {
     const STOP = 'POST /api/v1/help-chats/chat-1?action=stop-turn';
     const { help, table, to } = await openDialog({ [READ]: { messages: [], runOpen: true } });

@@ -5,9 +5,11 @@
  *
  * What goes is decided table by table in `wipe-plan.ts` and done by `wipe.ts`
  * in one step, all or nothing. This module does what surrounds it: it ends the
- * live shells, drops the copies kept in memory, tells the open windows and, when
- * asked, deletes the character archive bundles, which are files on disk with
- * sidecars (`lib/characters/archive-bundles.ts`). No database is written here
+ * live shells, drops the copies kept in memory and, when asked, deletes the
+ * character archive bundles, which are files on disk with sidecars
+ * (`lib/characters/archive-bundles.ts`). The open windows are told at the end of
+ * the whole run, by `deleteAllUserData` here and by `restore`, never by the wipe
+ * itself: a window told then would read lists that are about to be filled again. No database is written here
  * after the wipe: a delete that failed then would report a failure with
  * everything already gone.
  *
@@ -25,7 +27,6 @@ import { clearCompressionCache } from '@/lib/services/chat-message/compression-c
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
 import { publishRealtime } from '@/lib/realtime/bus';
-import type { RealtimeTopic } from '@/lib/schemas/realtime.types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { countWipe, runWipe, type WipeCounts } from './wipe';
 import type { WipeDatabase, WipeKind } from './wipe-plan';
@@ -57,11 +58,6 @@ export interface DeleteUserDataOptions {
    */
   transcriptVersions?: Map<string, number>;
 }
-
-/** What the open windows show that a wipe has emptied. */
-const WIPED_TOPICS: readonly RealtimeTopic[] = [
-  'jobs', 'characters', 'chatLists', 'projects', 'memories', 'profiles', 'mountPoints', 'settings',
-];
 
 const DATABASE_LABELS: Record<WipeDatabase, string> = {
   main: 'The main database',
@@ -130,8 +126,6 @@ async function wipe(
   invalidateAllFrozenArchives();
   invalidateMountChunkCache();
   clearCompressionCache();
-  for (const topic of WIPED_TOPICS) publishRealtime(topic);
-  if (counts.rows.api_keys !== undefined) publishRealtime('apiKeys');
 
   warnings.push(...unopenedWarnings(counts.unopened, 'so nothing in it was deleted. Restart Quilltap and try again.'));
 
@@ -215,11 +209,21 @@ function summaryOf(counts: WipeCounts, archiveBundles: number, archiveBundlesKep
 /**
  * Deletes all user data including API keys.
  * This is a complete account reset. The counts are of the rows it deleted.
- * Runs only inside `withJobsSuspended`, as {@link deleteUserData} does.
+ * Runs only inside `withJobsSuspended`, as {@link deleteUserData} does. Its last
+ * act, done or failed, is to tell the open windows to read everything again.
  */
 export async function deleteAllUserData(
   options?: Omit<DeleteUserDataOptions, 'warnings'>
 ): Promise<DeleteSummary> {
+  try {
+    return await deleteEverything(options);
+  } finally {
+    moduleLogger.debug('Announcing that all data was deleted');
+    publishRealtime('all');
+  }
+}
+
+async function deleteEverything(options?: Omit<DeleteUserDataOptions, 'warnings'>): Promise<DeleteSummary> {
   const warnings: string[] = [];
   const { counts, archiveBundles } = await wipe('delete-data', { ...options, warnings });
 

@@ -40,12 +40,10 @@ jest.mock('@/lib/themes/theme-registry', () => ({
   themeRegistry: {
     get: jest.fn(),
     getRefusedTheme: jest.fn(),
-    unregisterTheme: jest.fn(),
-    forgetRefused: jest.fn(),
+    dropUninstalled: jest.fn(),
   },
 }));
 jest.mock('@/lib/themes/hot-load', () => ({ hotLoadInstalledTheme: jest.fn() }));
-jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 jest.mock('@/lib/themes/bundle-loader', () => ({
   installThemeBundle: jest.fn(),
   installThemeBundleFromUrl: jest.fn(),
@@ -68,7 +66,6 @@ import { GET, POST } from '@/server/routes/v1/themes/route';
 import { DELETE } from '@/server/routes/v1/themes/[themeId]/route';
 import * as registryClient from '@/lib/themes/registry-client';
 import { uninstallThemeBundle } from '@/lib/themes/bundle-loader';
-import { publishRealtime } from '@/lib/realtime/bus';
 import { themeRegistry } from '@/lib/themes/theme-registry';
 import { ThemeSourceError } from '@/lib/themes/theme-files';
 
@@ -200,8 +197,8 @@ describe('CLI-aligned route statuses and disk fallback (S15.P18)', () => {
 
     expect(res.status).toBe(200);
     expect(uninstallThemeBundle).toHaveBeenCalledWith('off-registry');
-    // Open tabs are told, as after an install: Browse Themes marks what is installed.
-    expect(publishRealtime).toHaveBeenCalledWith('themes', 'off-registry');
+    // The registry tells the open tabs (theme-registry-announces.test.ts).
+    expect(themeRegistry.dropUninstalled).toHaveBeenCalledWith('off-registry');
   });
 
   it.each([

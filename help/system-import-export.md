@@ -63,7 +63,7 @@ Older single-object JSON exports from before version 4.3 still import. Very larg
 6. Choose a **Conflict Strategy** (explained below).
 7. If the file has memories, **Import associated memories** appears and is ticked for you. Untick it to leave the memories out.
 8. Click **Import**. Large imports can take several minutes. Keep the tab open. A long chat can appear in your chat list before all of its messages are in, so wait for the import to finish before you write in it.
-9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported, and an imported theme or color mode is applied at once. You do not need to reload the page.
+9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported, and an imported theme or color mode is applied at once, in other browser windows that have Quilltap open too. You do not need to reload the page.
 
 ## Conflict strategy
 

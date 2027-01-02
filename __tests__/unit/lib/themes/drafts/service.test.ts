@@ -265,7 +265,7 @@ describe('install', () => {
     expect((await readDraft('sample')).version).toBe('0.4.1');
 
     expect(themeRegistry.get('sample')?.version).toBe('0.4.0');
-    expect(publishRealtime).toHaveBeenCalledWith('themes', 'sample');
+    expect(publishRealtime).toHaveBeenCalledWith('themes');
   });
 
   it('says the theme is busy, not that the draft is invalid, when another process holds the theme (#1457)', async () => {

@@ -51,6 +51,7 @@ import {
 } from '@/lib/files/retarget-references';
 import { DomainError } from '@/lib/domain-error';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { rewriteStoreHeldReferences, type StoreHeldRewriteResult } from '@/lib/startup/settle-legacy-file-references';
 import type {
   RelinkFromBackupMatch,
@@ -201,7 +202,25 @@ export async function relinkFromBackup(
     unmatched: result.unmatched,
   });
   if (dryRun || matches.length === 0) return result;
+  try {
+    await applyRelink(result, matches, index, db, repos);
+  } finally {
+    // References are rewritten in plain SQL, which no repository announces.
+    logger.debug('Announcing that a relink has ended', { backup });
+    publishRealtime('all');
+  }
+  return result;
+}
 
+/** Record the aliases and rewrite what names the lost files, counting into `result`. */
+async function applyRelink(
+  result: RelinkFromBackupResult,
+  matches: readonly RelinkFromBackupMatch[],
+  index: LinkIndex,
+  db: DatabaseType,
+  repos: RepositoryContainer,
+): Promise<void> {
+  const { backup } = result;
   result.aliasesWritten = await repos.docMountLinkAliases.addAliases(
     matches.map(m => ({ legacyFileId: m.fileId, linkId: m.linkId, matchedBy: 'backup' as const })),
   );
@@ -224,5 +243,4 @@ export async function relinkFromBackup(
     referencesRewritten: result.referencesRewritten,
     storeHeld: result.storeHeld,
   });
-  return result;
 }

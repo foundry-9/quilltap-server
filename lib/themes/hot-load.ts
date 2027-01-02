@@ -7,13 +7,12 @@
  */
 
 import { logger } from '@/lib/logger';
-import { publishRealtime } from '@/lib/realtime/bus';
 import { loadInstalledBundles } from './bundle-loader';
 import { themeRegistry } from './theme-registry';
 
 /**
  * Load the installed bundle `themeId` and register it (replacing an earlier
- * registration of the same id), then tell open tabs the theme list changed.
+ * registration of the same id), which tells open tabs the theme list changed.
  * Returns whether the bundle was found and registered.
  */
 export async function hotLoadInstalledTheme(themeId: string | undefined): Promise<boolean> {
@@ -22,7 +21,6 @@ export async function hotLoadInstalledTheme(themeId: string | undefined): Promis
   const bundle = bundles.loaded.find((b) => b.manifest.id === themeId);
   if (bundle) {
     themeRegistry.registerBundleTheme(bundle);
-    publishRealtime('themes', themeId);
   }
   logger.debug('Hot-loaded installed theme', { context: 'themes-hot-load', themeId, registered: !!bundle });
   return !!bundle;

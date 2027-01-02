@@ -7,7 +7,10 @@
  * socket message handler would take the whole hub down.
  */
 
-import { ALL_REALTIME_PREFIXES, queryKeysForTopic } from '@/lib/realtime/topic-map';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { ALL_REALTIME_PREFIXES, queryKeysForTopic, type QueryKeyPrefix } from '@/lib/realtime/topic-map';
 import { queryKeys } from '@/lib/query/keys';
 import { REALTIME_TOPICS } from '@/lib/schemas/realtime.types';
 
@@ -289,5 +292,85 @@ describe('ALL_REALTIME_PREFIXES', () => {
       );
       expect(covered).toBe(true);
     }
+  });
+});
+
+/**
+ * After a restore, an import or Delete All Data no row's own hint says enough,
+ * so the topic `all` reads everything again (refactor 5.1, S6.P7).
+ */
+describe('the topic all', () => {
+  const reaches = (key: readonly unknown[]) =>
+    queryKeysForTopic('all').some((prefix) => prefix.every((part, at) => key[at] === part));
+
+  it('is every prefix a reconnect reads again', () => {
+    expect(queryKeysForTopic('all')).toEqual(ALL_REALTIME_PREFIXES);
+  });
+
+  it.each(Object.entries({
+    'the history cards': queryKeys.histories.byOwner('project', 'p1'),
+    'the close dividers of a chat': queryKeys.chats.sceneCloses('c1'),
+    'the board of a round': queryKeys.chats.storytellerRound('c1'),
+    'the inventory': queryKeys.inventory.list('t1', { includeArchived: false }),
+    'what a chat carries': queryKeys.inventory.equipped('c1'),
+    'the pictures of an object': queryKeys.inventory.images('i1'),
+    'the atlas': queryKeys.atlas.list('t1', { includeArchived: false }),
+    'the pictures of an atlas entry': queryKeys.atlas.images('a1'),
+    'the disguises': queryKeys.disguises.list('t1', { includeArchived: false }),
+    'the letters waiting for a disguise': queryKeys.disguises.heldMail('d1'),
+    'the wardrobe': queryKeys.wardrobe.list('t1', { includeArchived: false }),
+    'what a chat wears': queryKeys.wardrobe.outfit('c1'),
+    'the groups': queryKeys.groups.list(),
+    'the members of a group': queryKeys.groups.members('g1'),
+    'the tags': queryKeys.tags.list(),
+    'the prompt templates': queryKeys.promptTemplates.list(),
+    'the roleplay templates': queryKeys.roleplayTemplates.all,
+    'the scenarios': queryKeys.scenarios.everywhere(),
+    'the API keys': queryKeys.apiKeys.all,
+    'the LLM logs': queryKeys.llmLogs.recent(20),
+  }))('reaches %s', (_what, key) => {
+    expect(reaches(key)).toBe(true);
+  });
+
+  it('reaches every namespace of the query keys, but for those that hold nothing it can change', () => {
+    // A list stands in for every argument: an id, a filter or a list of ids.
+    const ANY = ['a'] as never;
+    const keysOf = (namespace: object): readonly unknown[][] => Object.values(namespace).flatMap((entry: unknown) =>
+      Array.isArray(entry) ? [entry]
+        : typeof entry === 'function' ? [(entry as (...args: unknown[]) => unknown[])(ANY, ANY, ANY, ANY, ANY)]
+          : []);
+    const unreached = Object.entries(queryKeys)
+      .filter(([, namespace]) => keysOf(namespace).some((key) => !reaches(key)))
+      .map(([name]) => name);
+    // Why each is left out stands over ALL_REALTIME_PREFIXES.
+    expect(unreached.sort()).toEqual(['helpDocs', 'providerModels', 'system', 'wardrobe']);
+    // Of the wardrobe, one read: the text that sits in an open editor.
+    expect(keysOf(queryKeys.wardrobe).filter((key) => !reaches(key))).toEqual([queryKeys.wardrobe.instructions(ANY)]);
+  });
+});
+
+/**
+ * The Settings help page names what another window shows only after a reload.
+ * It said so of the theme and the color mode after S6.P7 had made them follow.
+ */
+describe('what help/settings.md says does not reach another window', () => {
+  // Each thing the page names, with the reads that show it.
+  const WITHOUT_A_TOPIC: Record<string, QueryKeyPrefix> = {
+    tags: queryKeys.tags.all,
+    'roleplay templates': queryKeys.roleplayTemplates.all,
+    prompts: queryKeys.promptTemplates.all,
+    plugins: queryKeys.plugins.list(),
+  };
+  const page = readFileSync(join(process.cwd(), 'help/settings.md'), 'utf8');
+  const named = /may not update in another window[^\n]*Examples are ([^.\n]+)\./
+    .exec(page)?.[1]
+    .split(/, (?:and )?| and /);
+
+  it('is only what no topic but `all` reaches', () => {
+    expect(named).toEqual(Object.keys(WITHOUT_A_TOPIC));
+    const reached = Object.entries(WITHOUT_A_TOPIC).filter(([, key]) =>
+      REALTIME_TOPICS.some((topic) => topic !== 'all'
+        && queryKeysForTopic(topic).some((prefix) => prefix.every((part, at) => key[at] === part))));
+    expect(reached).toEqual([]);
   });
 });

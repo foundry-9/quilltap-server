@@ -91,7 +91,7 @@ Also left out:
 | L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
 | L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | traced | S6.P5 |
 | L102 (#1646) | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
-| L103 | medium | A replace restore can leave another open window with an empty character list | `lib/backup/restore/restore.ts` `restore` | traced | S6.P7 |
+| L103 | medium | A replace restore can leave another open window with an empty character list | `lib/backup/restore/restore.ts` `restore` | traced | S6.P7 (#1674) |
 | L104 | low | A retitled chat keeps its old title in the characters' vault summaries, which recall quotes, until a restart or the next summary | `lib/startup/sync-conversation-summary-titles.ts` `syncConversationSummaryTitles` | traced | S6.P21 |
 | L105 | low | Per-chat settings, pause and participant changes made in one window do not reach another | `lib/database/repositories/chats.repository.ts` `update` | traced | S6.P11 |
 | L106 | low | Renaming a character leaves the old name in finished chats' search text and vectors | `server/routes/v1/characters/[id]/handlers/put.ts`; `lib/scriptorium/render-chat.ts` | traced | S6.P20 |
@@ -101,7 +101,7 @@ Also left out:
 | L110 (#1215) | low | Deleting a Library file that is attached to a chat does not say it is in use | `lib/files/get-file-associations.ts` `getFileAssociations` | traced | S6.P3 |
 | L111 | low | Lines said while the danger classifier runs count as already classified | `lib/background-jobs/handlers/chat-danger-classification.ts` (the re-read of `messageCount` after the model call) | traced | S6.P17 |
 | L112 | low | A portrait set from the avatar rolls, or a character changed by Search & Replace, does not reach other windows | `lib/photos/avatar-rolls-service.ts` `setAvatarRollAsPortrait`; `lib/search-replace/global/characters.ts` | traced | S6.P10 |
-| L113 | low | Uninstalling a theme is not announced to other windows | `server/routes/v1/themes/[themeId]/route.ts` `handleUninstall` | traced | S6.P7 |
+| L113 | low | Uninstalling a theme is not announced to other windows | `server/routes/v1/themes/[themeId]/route.ts` `handleUninstall` | traced | S6.P7 (#1675) |
 
 Note 1. The jobs of L102 do not fail. `handleEmbeddingGenerate` returns quietly for a Built-in profile that has no vocabulary, so each job completes having done nothing. Search stays cold until something else asks for a fit.
 
@@ -854,3 +854,46 @@ Left, all as they were before:
 - Three writes that fail partway announce nothing, in either process, although part of them has landed: `updateMemory` when a neighbour's link cannot be written after the edit, `retireMemories` when the delete fails for a second character, and a maintenance job that fails after some of its clusters were consolidated. S6.P13 moves these calls to events.
 - A memory that an ordinary turn adds detail to keeps its earlier wording in the archives until they are next rebuilt. That is the rule of the archive.
 - Left: #1664.
+
+### S6.P7 — 2027-01-01
+
+L103 was reproduced and is fixed. L113 was half done: since 2026-12-30 the uninstall route has published `themes`. The other window still showed the theme, because the list on the Appearance card is no query and nothing there listened. That half was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: the topic `all`, sent in a `finally` as the last act of `restore`, `deleteAllUserData` and `executeImport`. `queryKeysForTopic('all')` gives `ALL_REALTIME_PREFIXES`, and `RealtimeService.onTopic` runs every listener on it. `registerBundleTheme`, `unregisterTheme` and `forgetRefused` publish `themes`, and `hotLoadInstalledTheme` and the uninstall route no longer do.
+
+Which writers of the whole instance announce:
+
+| Writer | Announced |
+|---|---|
+| A restore, in both modes | `all` |
+| Delete All Data | `all` |
+| An import: a file, Summon From Lore's result, waking an archived character | `all` |
+| The relink from a backup, which the CLI starts on a running server | `all`; it announced nothing before |
+| The first-run seed | sends it, with no window open |
+| Global Search & Replace | by its repositories' own topics, which miss updated characters: S6.P10 |
+| The CLI's own database writes | cannot, and only run while no server does |
+| A job | none writes the whole instance |
+
+Departures:
+
+- **The wipe itself announces nothing.** `WIPED_TOPICS` and the separate `apiKeys` are gone. A replace restore used to send them while the tables were empty, which is how a window came by an empty list.
+- **`ALL_REALTIME_PREFIXES` holds every namespace with something of the instance**, and not only what a narrower topic reaches. Groups, tags, templates, scenarios and others were missing, so `all` would have left them stale. A reconnect reads them again too. `providerModels`, `helpDocs`, the rest of `system` and the dressing instructions in an open editor are left out, with the reasons in the file. `topic-map.test.ts` holds the list until `NAMESPACE_TOPICS` (S6.P9) derives it; that phase then needs an answer for `llmLogs`, which a wipe clears.
+- **An open Salon reads its chat whole on `all` and when its socket comes back**: it forgets its transcript version, drops a read that set out earlier, and has the hinted reads wait. The Help conversation reads itself again.
+- **`ThemeService` listens for `themes` and `settings`.** A theme or colour mode chosen in one window is worn in the others. A list that cannot be read leaves the one on show; before, it came back empty.
+- `themeRegistry.dropUninstalled` is what the route calls. It announces a folder that the registry never held as well. A reload of the themes is announced once. `addSource` and `removeSource` publish `themes`. The topic goes without an id, which nothing read.
+- The restore test is an integration test on a real instance, `whole-instance-writes-announce.integration.test.ts`.
+- A restore whose backup cannot be read, or is refused before the wipe, sends nothing, and neither does a relink that matched nothing. An import that `preflightPreserveIds` refuses, and a Delete All Data that finds the jobs not suspended, send `all` with nothing written: harmless, one more reading.
+- **A failed read of the themes or of the preference drops nothing.** At the start of a page each is read twice, once by `initialize` and once when the socket opens. An older answer is now dropped only when a newer one was answered, not when it failed.
+- `topic-map.test.ts` holds the sentence of `help/settings.md` that names what another window does not show without a reload. A phase that gives tags, templates, prompts or plugins a topic changes that sentence with it.
+
+What `all` does to an ordinary request: every window on screen reads its open views once more.
+
+Left:
+
+- A theme that is worn and is then installed again in a new version keeps its old CSS until a reload, in the window that installed it too.
+- The dressing instructions of a wardrobe, when their editor is open in another window, are not read again.
+- A tab of a chat that a wipe deleted stays open and says that the chat could not be refreshed. Any open chat whose reading fails after a reconnect says so too; before, the hinted read failed in silence.
+- A chat whose first reading is still under way when `all` arrives ignores it, and can keep what it read just before the end until the next hint or reconnect. The socket's first opening runs the same listener, so remembering it would read every chat twice as it opens.
+- A stored theme that cannot be worn is asked for again at each `settings` hint.
+- The Help composer is off for the moment in which the conversation is read again; its text is kept.
+- Left: #1677.

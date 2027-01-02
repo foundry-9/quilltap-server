@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import type { ThemePreview } from '@/lib/themes/editor-model';
 import { FALLBACK_NOTICE_KEY, THEME_PREFERENCE_SAVE_FAILED } from '@/lib/ui/theme/fallback-notice';
 
+import { RealtimeService } from '../data/realtime.service';
 import { SessionService, type SessionStatus } from '../startup/session.service';
 import { clearBody } from '../testing/dom';
 import { jsonResponse, routedFetch, type RouteAnswer } from '../testing/query-harness';
@@ -66,12 +67,22 @@ function installSystemPreference(initialDark: boolean) {
 describe('ThemeService', () => {
   const status = signal<SessionStatus>('authenticated');
   let system: ReturnType<typeof installSystemPreference>;
+  /** What the service listens for; `hint` sends one from the server. */
+  let listeners: Array<{ topic: string; onChange: () => void }>;
+  const hint = (topic: string) => {
+    for (const listener of listeners) if (listener.topic === topic) listener.onChange();
+  };
+
+  const providers = () => [
+    { provide: SessionService, useValue: { status, data: signal(null) } },
+    { provide: RealtimeService, useValue: { onTopic: (topic: string, onChange: () => void) => listeners.push({ topic, onChange }) } },
+  ];
 
   function start(routes: Record<string, RouteAnswer>) {
     const { fetchImpl, requests } = routedFetch({ 'GET /api/v1/themes': THEMES, ...routes });
     vi.stubGlobal('fetch', fetchImpl);
     TestBed.configureTestingModule({
-      providers: [{ provide: SessionService, useValue: { status, data: signal(null) } }],
+      providers: providers(),
     });
     const theme = TestBed.inject(ThemeService);
     TestBed.tick();
@@ -92,6 +103,7 @@ describe('ThemeService', () => {
 
   beforeEach(() => {
     status.set('authenticated');
+    listeners = [];
     system = installSystemPreference(false);
     localStorage.clear();
   });
@@ -290,7 +302,7 @@ describe('ThemeService', () => {
         return fetchImpl(input, init);
       });
       TestBed.configureTestingModule({
-        providers: [{ provide: SessionService, useValue: { status, data: signal(null) } }],
+        providers: providers(),
       });
       const theme = TestBed.inject(ThemeService);
       await loaded(theme);
@@ -411,7 +423,7 @@ describe('ThemeService', () => {
         return fetchImpl(input, init);
       });
       TestBed.configureTestingModule({
-        providers: [{ provide: SessionService, useValue: { status, data: signal(null) } }],
+        providers: providers(),
       });
       const theme = TestBed.inject(ThemeService);
       await loaded(theme);
@@ -633,6 +645,65 @@ describe('ThemeService', () => {
       expect(theme.colorMode()).toBe('dark');
     });
 
+    it('keeps an older read when the newer one fails', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const older = held<Preference>();
+      const answers: unknown[] = [{ activeThemeId: null, colorMode: 'light' }, older.promise, jsonResponse({ error: 'No' }, 500)];
+      const { theme } = await over({ activeThemeId: null, colorMode: 'light' }, { [`GET ${PREFERENCE_URL}`]: () => answers.shift() });
+
+      const first = theme.refreshPreference();
+      await theme.refreshPreference();
+      expect(warned).toHaveBeenCalledTimes(1);
+      older.release({ activeThemeId: 'gaslight', colorMode: 'dark' });
+      await first;
+
+      expect(theme.activeThemeId()).toBe('gaslight');
+      expect(theme.colorMode()).toBe('dark');
+      warned.mockRestore();
+    });
+
+    it('wears the newer read’s theme while the older one’s is still loading', async () => {
+      const css = held<typeof GASLIGHT>();
+      const answers: unknown[] = [
+        { activeThemeId: null, colorMode: 'light' },
+        { activeThemeId: 'gaslight', colorMode: 'light' },
+        { activeThemeId: 'verdigris', colorMode: 'light' },
+      ];
+      const { theme, requests } = await over(
+        { activeThemeId: null, colorMode: 'light' },
+        { [`GET ${PREFERENCE_URL}`]: () => answers.shift(), [`GET ${tokensUrl('gaslight')}`]: () => css.promise },
+      );
+
+      const first = theme.refreshPreference();
+      const second = theme.refreshPreference();
+      await vi.waitFor(() => expect(requests.some((request) => request.url === tokensUrl('gaslight'))).toBe(true));
+      await second;
+      css.release(GASLIGHT);
+      await first;
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBe('verdigris');
+      expect(styleElement()?.textContent).toBe(VERDIGRIS.css);
+    });
+
+    it('drops an older read that answers after the newer one', async () => {
+      const older = held<Preference>();
+      const answers: unknown[] = [
+        { activeThemeId: null, colorMode: 'light' },
+        older.promise,
+        { activeThemeId: null, colorMode: 'dark' },
+      ];
+      const { theme } = await over({ activeThemeId: null, colorMode: 'light' }, { [`GET ${PREFERENCE_URL}`]: () => answers.shift() });
+
+      const first = theme.refreshPreference();
+      await theme.refreshPreference();
+      older.release({ activeThemeId: 'gaslight', colorMode: 'light' });
+      await first;
+
+      expect(theme.activeThemeId()).toBeNull();
+      expect(theme.colorMode()).toBe('dark');
+    });
+
     it('leaves what is shown when the read fails', async () => {
       const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       let reads = 0;
@@ -678,6 +749,99 @@ describe('ThemeService', () => {
     await theme.refreshThemes();
 
     expect(theme.availableThemes().map((entry) => entry.id)).toEqual(['gaslight', 'verdigris', 'isinglass']);
+  });
+
+  /** L113: the list is no query, so the hint for the themes passed this service by. */
+  describe('what another window did', () => {
+    it('an uninstalled theme leaves the list, and an installed one joins it', async () => {
+      let themes = THEMES.themes;
+      let refused = THEMES.refused;
+      const { theme } = start({
+        'GET /api/v1/themes': () => ({ themes, refused }),
+        [`GET ${PREFERENCE_URL}`]: { activeThemeId: null, colorMode: 'light' },
+      });
+      await loaded(theme);
+
+      themes = [THEMES.themes[0], THEMES.themes[2], { id: 'isinglass', name: 'Isinglass', supportsDarkMode: false }];
+      refused = [];
+      hint('themes');
+
+      await vi.waitFor(() => expect(theme.availableThemes().map((entry) => entry.id)).toEqual(['verdigris', 'isinglass']));
+      expect(theme.refusedThemes()).toEqual([]);
+    });
+
+    it('a theme or a colour mode chosen there is worn here', async () => {
+      let preference = { activeThemeId: 'gaslight' as string | null, colorMode: 'light' };
+      const { theme } = start({
+        [`GET ${PREFERENCE_URL}`]: () => preference,
+        [`GET ${tokensUrl('gaslight')}`]: GASLIGHT,
+      });
+      await loaded(theme);
+      expect(theme.activeThemeId()).toBe('gaslight');
+
+      // What the window that uninstalled the worn theme saves.
+      preference = { activeThemeId: null, colorMode: 'dark' };
+      hint('settings');
+
+      await vi.waitFor(() => expect(theme.activeThemeId()).toBeNull());
+      expect(theme.colorMode()).toBe('dark');
+    });
+
+    it('a list that cannot be read leaves the one on show', async () => {
+      let broken = false;
+      const { theme, requests } = start({
+        'GET /api/v1/themes': () => (broken ? jsonResponse({ error: 'No' }, 500) : THEMES),
+        [`GET ${PREFERENCE_URL}`]: { activeThemeId: null, colorMode: 'light' },
+      });
+      await loaded(theme);
+      broken = true;
+      const before = requests.length;
+      hint('themes');
+      await vi.waitFor(() => expect(requests.length).toBeGreaterThan(before));
+      await theme.refreshThemes();
+      expect(theme.availableThemes()).toHaveLength(2);
+      expect(theme.defaultTheme()?.id).toBe('default');
+    });
+
+    it('the newest of two readings of the list stands, whichever answers first', async () => {
+      const answers: Array<(body: unknown) => void> = [];
+      let held = false;
+      const { theme } = start({
+        'GET /api/v1/themes': () => (held ? new Promise((resolve) => answers.push(resolve)) : THEMES),
+        [`GET ${PREFERENCE_URL}`]: { activeThemeId: null, colorMode: 'light' },
+      });
+      await loaded(theme);
+      held = true;
+      const older = theme.refreshThemes();
+      const newer = theme.refreshThemes();
+      answers[1]({ themes: [THEMES.themes[0], THEMES.themes[1]], refused: [] });
+      await newer;
+      answers[0](THEMES);
+      await older;
+      expect(theme.availableThemes().map((entry) => entry.id)).toEqual(['gaslight']);
+    });
+
+    it('a good reading of the list stands when the newer one fails, whichever answers first', async () => {
+      for (const order of [[0, 1], [1, 0]]) {
+        const answers: Array<(body: unknown) => void> = [];
+        const { theme } = start({
+          'GET /api/v1/themes': () => new Promise((resolve) => answers.push(resolve)),
+          [`GET ${PREFERENCE_URL}`]: { activeThemeId: null, colorMode: 'light' },
+        });
+        // The one at start, and the socket's first opening.
+        hint('themes');
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        const bodies = [THEMES, jsonResponse({ error: 'No' }, 500)];
+        for (const at of order) {
+          answers[at](bodies[at]);
+          await new Promise((resolve) => setTimeout(resolve));
+        }
+        await loaded(theme);
+        expect(theme.availableThemes()).toHaveLength(2);
+        TestBed.resetTestingModule();
+        listeners = [];
+      }
+    });
   });
 
   it('stops listening to the system preference when it is destroyed', async () => {

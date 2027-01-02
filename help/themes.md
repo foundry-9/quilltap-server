@@ -93,6 +93,8 @@ To add another registry, use **Add Source**: give it a name and a web address, a
 2. Click **Uninstall**.
 3. Quilltap asks first. Click the red **Uninstall theme** button to delete the theme's files, or **Cancel** to keep it.
 
+The theme leaves the list in every window that has Quilltap open. A theme you install appears in all of them the same way, and so does the theme or color mode you choose.
+
 You cannot uninstall the theme that is currently active or the built-in Default. Switch to another theme first.
 
 ## Export a theme
@@ -205,7 +207,7 @@ npx quilltap themes search "dark modern"
 npx quilltap themes update                       # update registry-installed themes when a newer version is cached; add a name for one theme
 ```
 
-The command line and the app use the same list of registries and the same cache, so a registry you add or refresh in one appears in the other. While Quilltap is running, `registry add`, `remove` and `refresh` go through the running server (and fail without changing files if it cannot be reached); if the app already has its list open, reload the page to see the change.
+The command line and the app use the same list of registries and the same cache, so a registry you add or refresh in one appears in the other. While Quilltap is running, `registry add`, `remove` and `refresh` go through the running server (and fail without changing files if it cannot be reached); a registry you add or remove appears in an open list by itself, and after a refresh, reload the page if the app already has its list open.
 
 People who host a registry can sign it:
 

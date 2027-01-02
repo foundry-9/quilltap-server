@@ -163,13 +163,14 @@ export async function fetchThemeTokens(themeId: string): Promise<LoadedThemeToke
 }
 
 /**
- * Fetch available themes list from API
+ * Fetch available themes list from API. Null when it could not be read, which is
+ * not an instance without themes.
  */
 export async function fetchAvailableThemes(): Promise<{
   themes: ThemeSummary[];
   defaultTheme: ThemeSummary | null;
   refused: RefusedTheme[];
-}> {
+} | null> {
   try {
     const response = await fetch('/api/v1/themes');
     if (response.ok) {
@@ -185,8 +186,7 @@ export async function fetchAvailableThemes(): Promise<{
       throw new Error(`Failed to load themes: ${response.status}`);
     }
   } catch {
-    // Return empty lists on error - themes list is non-critical
-    return { themes: [], defaultTheme: null, refused: [] };
+    return null;
   }
 }
 

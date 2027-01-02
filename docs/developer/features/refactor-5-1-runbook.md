@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 228 of 552 rows have landed; the last is S11.P4 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 229 of 552 rows have landed; the last is S6.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -257,7 +257,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S6.P4 | The stored compression is checked against the lines it covers |  | B |  | L097 (a hand-off on 2026-12-30 placed the window by what the summary covers and made a wipe drop the summaries in memory; the check itself is not built) | |
 | S6.P5 | The turn builds the identity stack |  | B | deferrable | L098, L101 | |
 | S6.P6 | The job child drops its frozen archive |  | B |  | L099 (#1662) | 2027-01-01 |
-| S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103, L113 | |
+| S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103 (#1674), L113 (#1675) | 2027-01-01 |
 | S13.P5 | The console and help lists count in SQL |  | B |  | #1349 (L256) | 2026-12-29 |
 | S13.P7 | Recall counts and scores by id |  | B | deferrable | #1361 (L257) | 2026-12-29 |
 | S13.P8 | A conversation search scores before it reads |  | B |  | #1363 (L255) | 2026-12-29 |
@@ -1045,6 +1045,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 **Still waiting:**
 
 - **S12.P12** — On the scratch instance, look at an API key that is switched off (it can only be switched off through the API): the badge and the **Switch on** button on both key cards, and the sentence a chat shows when its profile's key is off and it has no fallback.
+- **S6.P7** — On the scratch instance, with two windows open: choose a theme and a color mode in one and see the other follow; uninstall a theme in one and see it leave the other's list; run an import or a restore in one and see the other's lists and an open chat read again without a reload. Checked by tests only so far.
 - **S10.P7** — On the scratch instance, put a text file saved as Latin-1 into a folder store and open it in the Scriptorium's viewer: the notice that some characters could not be read is there, and a save from Pascal's Workbench of such a tool file is refused with its reason.
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 - **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
@@ -1154,3 +1155,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S11.P7 landed with no rework. In `archiveCharacter` the commit has its own `try`; after a throw it asks `characters.findArchiveHolder` who holds the new bundle (the door the rules name, which throws when it cannot tell) in place of the strict raw read the entry names. Held: the archive goes on. Not held: the bundle is discarded. Unreadable: the bundle is kept and the error is reported. The mirrored fault in the wake (`rehydrateCharacter`) was reproduced and left; it is item 1 of #1670 and wants a row.
 - 2027-01-01 — S2.P3 landed with no rework. An update of a General, project or group scenario is laid over the file as it is when it is written, through `editDatabaseDocument`, and changes only the fields it names; Set as default, Archive and Restore send only their flag; a new scenario is create-only. The spec's unverified item (two scenarios created at once under one name) was shown by a failing test and filed as #1669. `setDefault` is gone from the store location. A conflict from the door answers 409 with a plain sentence. The scenario editor still sends every field; that and the rest of what it left are in #1671.
 - 2027-01-01 — S11.P4 landed after one rework round. After the row goes, a deleted character leaves its groups, every project roster (`removeFromRosters`) and other characters' partner fields (`characters.removePartnerFromAll`); each step stands alone and a failure is logged. Memory ids are read raw and throwing before the chats go and again after; a failed read, retirement or exclusive-chat delete stops the delete and the character stays. Its reader found that the new stop made Reset Built-in Characters lose a built-in and its id when the second one's memories could not be deleted; the rework lets the reset go on under `keepReferences`. Not flagged W, but two Angular views now read the groups again after a delete. What it left is #1676.
+- 2027-01-01 — S6.P7 landed after one rework round. The realtime topic `all` is sent as the last act of restore, Delete All Data, import and the picture repair, also when the run stopped halfway; a window reads every prefix again on it, and an open Salon reads its chat whole. `themeRegistry` publishes `themes`, and `ThemeService` listens for `themes` and `settings`. L113's server half had landed on 2026-12-30; the window half was shown and fixed here. Its reader found that `help/settings.md` still said a theme does not reach another window; corrected, with a test that holds the sentence. A two-window look is waiting on the owner. What it left is #1677.

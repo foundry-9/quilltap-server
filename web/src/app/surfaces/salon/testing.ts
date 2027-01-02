@@ -122,7 +122,7 @@ export class SalonServer {
   }
 }
 
-/** The realtime hints a spec sends by hand. */
+/** The realtime hints a spec sends by hand. The topic `all` runs every listener, as the service does. */
 export class FakeRealtime {
   readonly connected = signal(true);
   private readonly listeners: Array<{ topic: string; onChange: () => void }> = [];
@@ -132,7 +132,7 @@ export class FakeRealtime {
   }
 
   hint(topic: string): void {
-    for (const listener of this.listeners) if (listener.topic === topic) listener.onChange();
+    for (const listener of this.listeners) if (topic === 'all' || listener.topic === topic) listener.onChange();
   }
 
   refetchInterval = () => false;

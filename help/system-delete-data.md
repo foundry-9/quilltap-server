@@ -55,7 +55,7 @@ This is a data wipe. It does not remove your instance or its folders, and it doe
 5. Click **Continue**. The button is disabled if there is nothing to delete.
 6. Type `DELETE` in the box. Typing is converted to capitals. The red **Delete everything** button stays disabled until the box reads `DELETE`.
 7. Click **Delete everything**. Keep the browser tab open while Quilltap works. A large instance can take several minutes.
-8. When the dialog says **Deletion Complete**, read what it says below. If something went wrong, it says what, and that some of your data may still be there. Then click **Done**. The page reloads so nothing on screen shows data that is gone.
+8. When the dialog says **Deletion Complete**, read what it says below. If something went wrong, it says what, and that some of your data may still be there. Then click **Done**. The page reloads so nothing on screen shows data that is gone. Other browser windows that have Quilltap open empty their lists by themselves. A chat still open in one of them says that it could not be refreshed; close its tab.
 
 Click **Cancel** (or **Back** on the second step) to stop. Nothing is deleted until you click **Delete everything**.
 

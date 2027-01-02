@@ -184,6 +184,35 @@ describe('RealtimeService', () => {
     });
   });
 
+  describe('the topic all', () => {
+    it('reads everything again, as a reconnect does', () => {
+      const { invalidate, socket } = setup();
+      socket.accept();
+      invalidate.mockClear();
+
+      socket.receive(hint('all'));
+      expect(keysFrom(invalidate)).toEqual([...ALL_REALTIME_PREFIXES]);
+    });
+
+    it('runs the listeners of every topic once, those of one row among them, and its own', () => {
+      const { service, socket } = setup();
+      socket.accept();
+      const calls = { jobs: vi.fn(), chats: vi.fn(), all: vi.fn() };
+      TestBed.runInInjectionContext(() => {
+        service.onTopic('jobs', calls.jobs);
+        service.onTopic('chats', calls.chats, () => 'chat-1');
+        service.onTopic('all', calls.all);
+      });
+
+      socket.receive(hint('all'));
+      for (const call of Object.values(calls)) expect(call).toHaveBeenCalledTimes(1);
+
+      // Another topic is no business of a listener for everything.
+      socket.receive(hint('jobs'));
+      expect(calls.all).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('refetchInterval', () => {
     it('returns the cadence while down and false while connected', () => {
       const { service, socket } = setup();

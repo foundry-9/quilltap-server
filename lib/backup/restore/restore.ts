@@ -105,6 +105,7 @@ import { parseJsonOr } from '@/lib/utils/safe-json';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
+import { publishRealtime } from '@/lib/realtime/bus';
 import type { Character } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 
@@ -244,7 +245,7 @@ export async function restore(
   const archive = await parseBackupZip(zipPath);
 
   try {
-    if (mode !== 'replace') return await restoreArchive(archive, options);
+    if (mode !== 'replace') return await restoreAndAnnounce(archive, options);
 
     // What the backup says it could not read would be deleted with nothing to
     // put in its place, so such a restore is refused here, before the wipe,
@@ -254,10 +255,25 @@ export async function restore(
     // No job runs from before the wipe to the last step: one that did would
     // write what it made of the old data into the restored data. The jobs the
     // restore queues itself run once it ends.
-    return await withJobsSuspended('restore', () => restoreArchive(archive, options));
+    return await withJobsSuspended('restore', () => restoreAndAnnounce(archive, options));
   } finally {
     // Always clean up the extracted temp directory
     await cleanupDir(archive.extractDir);
+  }
+}
+
+/** {@link restoreArchive}, and then the open windows are told to read everything again. */
+async function restoreAndAnnounce(
+  archive: Awaited<ReturnType<typeof parseBackupZip>>,
+  options: RestoreOptions,
+): Promise<RestoreSummary> {
+  try {
+    return await restoreArchive(archive, options);
+  } finally {
+    // The last act, done or failed: the rows' own hints told the open windows of
+    // a state that was half made, and many rows send none.
+    moduleLogger.debug('Announcing that a restore has ended', { mode: options.mode });
+    publishRealtime('all');
   }
 }
 

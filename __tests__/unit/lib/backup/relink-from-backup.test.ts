@@ -52,10 +52,13 @@ jest.mock('@/lib/startup/settle-legacy-file-references', () => ({
   })),
 }));
 
+jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
+
 // The jest moduleNameMapper replaces the bare name with a no-op mock; use the
 // real binding by absolute path (TESTING_GUIDE.md).
 jest.mock('better-sqlite3', () => require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')));
 
+import { publishRealtime } from '@/lib/realtime/bus';
 import { relinkFromBackup } from '@/lib/backup/relink-from-backup';
 import { rewriteStoreHeldReferences } from '@/lib/startup/settle-legacy-file-references';
 import { ensureDocMountLinkAliasesTable, DOC_MOUNT_LINK_ALIASES_INSERT_SQL } from '@/lib/database/backends/sqlite/doc-mount-link-aliases-ddl';
@@ -126,6 +129,7 @@ beforeEach(() => {
     },
   } as unknown as RepositoryContainer;
   jest.mocked(rewriteStoreHeldReferences).mockClear();
+  jest.mocked(publishRealtime).mockClear();
 });
 
 afterEach(() => {
@@ -184,5 +188,25 @@ describe('relinkFromBackup', () => {
     const again = await relinkFromBackup({ backup: BACKUP, dryRun: false }, repos);
 
     expect(again).toMatchObject({ referenced: 1, matched: 0, unmatched: 1, aliasesWritten: 0, referencesRewritten: 0 });
+  });
+
+  // It rewrites references in plain SQL, which no repository announces (S6.P7).
+  it('tells the open windows to read everything again, last, and only when it wrote', async () => {
+    await relinkFromBackup({ backup: BACKUP, dryRun: true }, repos);
+    expect(publishRealtime).not.toHaveBeenCalled();
+
+    jest.mocked(publishRealtime).mockImplementation(() => {
+      expect(storyBackground('chat-lost')).toBe('link-store');
+      expect(rewriteStoreHeldReferences).toHaveBeenCalled();
+    });
+    await relinkFromBackup({ backup: BACKUP, dryRun: false }, repos);
+    expect(jest.mocked(publishRealtime).mock.calls).toEqual([['all']]);
+  });
+
+  it('tells them also when it stopped halfway', async () => {
+    jest.mocked(publishRealtime).mockReset();
+    mainDb.exec("CREATE TRIGGER no_rewrite BEFORE UPDATE ON chats BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+    await relinkFromBackup({ backup: BACKUP, dryRun: false }, repos).catch(() => undefined);
+    expect(jest.mocked(publishRealtime).mock.calls).toEqual([['all']]);
   });
 });

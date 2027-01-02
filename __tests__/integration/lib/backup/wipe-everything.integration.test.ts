@@ -306,9 +306,9 @@ describe('the plan, carried out on every table', () => {
     putSetting('timezone', '"Europe/Paris"');
     putSetting('taboo', '{"phrases":[]}');
     const settingsThen: string[][] = [];
-    mockPublishRealtime.mockImplementation((topic) => { if (topic === 'settings') settingsThen.push(settingKeys()); });
+    mockPublishRealtime.mockImplementation((topic) => { if (topic === 'all') settingsThen.push(settingKeys()); });
     try {
-      await deleteUserData();
+      await deleteAllUserData();
     } finally {
       mockPublishRealtime.mockReset();
     }

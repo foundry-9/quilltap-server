@@ -74,7 +74,7 @@ The report counts:
 - how many of the missing ones something still points at;
 - how many of those have a stored copy (these are repaired) and how many do not.
 
-After a repair it also says how many references were rewritten, by kind, and how many project backgrounds and item pictures were updated. Reload the page in your browser to see the repaired pictures.
+After a repair it also says how many references were rewritten, by kind, and how many project backgrounds and item pictures were updated. A Quilltap window that is open shows the repaired pictures by itself. If one still looks broken, reload the page.
 
 ## In-Chat Navigation
 

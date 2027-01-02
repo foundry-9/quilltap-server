@@ -99,6 +99,11 @@ export class HelpConversation {
     };
     const realtime = inject(RealtimeService);
     realtime.onTopic('chatRuns', readAgain, this.help.currentChatId);
+    // A restore, an import or a wipe: the conversation may say something else now, or be gone.
+    realtime.onTopic('all', () => {
+      const chatId = this.help.currentChatId();
+      if (chatId && !this.stream.isStreaming()) void this.load(chatId);
+    });
     realtime.fallbackPoll(RUN_POLL_MS, readAgain, this.found);
     // The draft has the text by now; a composer drawn afresh starts from it.
     effect(() => {

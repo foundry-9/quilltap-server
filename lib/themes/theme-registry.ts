@@ -10,12 +10,16 @@
  * plugin declares — are not registered. They are recorded as refused so the
  * Appearance card can say what became of them.
  *
+ * The registry tells the open windows when its list changes, so no route and no
+ * install does.
+ *
  * @module themes/theme-registry
  */
 
 import { logger } from '@/lib/logger';
 import type { ThemePreviewImage } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { loadInstalledBundles, loadBundledThemesFromDir } from './bundle-loader';
 import type { LoadedBundleTheme, LoadedBundleSet } from './bundle-loader';
 import { compiledThemeCss, defaultThemePreview, type CompiledTheme, type ThemePreview } from './engine/compile';
@@ -274,6 +278,16 @@ class ThemeRegistry extends AbstractMapRegistry<
   /** The default theme's preview, resolved once from the registry defaults. */
   private defaultPreview: ThemePreview | null = null;
 
+  /** While the bundles are loaded, each one is not announced: a reload is, once, at its end. */
+  private loading = false;
+
+  /** Tell the open windows that the list of themes changed. */
+  private announce(reason: string, themeId?: string): void {
+    if (this.loading) return;
+    logger.debug('Announcing a changed theme list', { reason, themeId });
+    publishRealtime('themes');
+  }
+
   protected createEmptyState(): ThemeRegistryState {
     return {
       initialized: false,
@@ -305,7 +319,13 @@ class ThemeRegistry extends AbstractMapRegistry<
       this.registerDefaultTheme();
     }
 
-    await this.loadThemeBundles();
+    const again = this.state.initialized;
+    this.loading = true;
+    try {
+      await this.loadThemeBundles();
+    } finally {
+      this.loading = false;
+    }
 
     this.state.initialized = true;
     this.state.lastInitTime = new Date();
@@ -314,6 +334,8 @@ class ThemeRegistry extends AbstractMapRegistry<
       refused: this.state.refused.size,
       errors: this.state.errors.size,
     });
+    // At start nobody has read the list yet.
+    if (again) this.announce('themes loaded again');
   }
 
   /** Register the built-in default theme. It injects no CSS. */
@@ -441,6 +463,7 @@ class ThemeRegistry extends AbstractMapRegistry<
       choices: compiled.choices,
       features: compiled.features,
     });
+    this.announce('registered', themeId);
   }
 
   /**
@@ -453,7 +476,19 @@ class ThemeRegistry extends AbstractMapRegistry<
 
   /** Forget a refused bundle (after it is uninstalled). */
   forgetRefused(themeId: string): boolean {
-    return this.state.refused.delete(themeId);
+    const forgotten = this.state.refused.delete(themeId);
+    if (forgotten) this.announce('refused theme forgotten', themeId);
+    return forgotten;
+  }
+
+  /**
+   * A bundle was uninstalled from the disk: take it out, worn or refused. A
+   * folder the registry never held is announced too, because Browse Themes marks
+   * what is installed by what is on the disk.
+   */
+  dropUninstalled(themeId: string): void {
+    const dropped = [this.unregisterTheme(themeId), this.forgetRefused(themeId)];
+    if (!dropped.includes(true)) this.announce('folder removed', themeId);
   }
 
   /**
@@ -468,6 +503,7 @@ class ThemeRegistry extends AbstractMapRegistry<
     }
     this.state.themes.delete(themeId);
     logger.info('Theme unregistered', { themeId });
+    this.announce('unregistered', themeId);
     return true;
   }
 

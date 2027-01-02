@@ -71,6 +71,7 @@ import {
 } from '@/lib/database/repositories/strict-failures';
 import { firstTen } from '@/lib/mount-index/file-op-error';
 import { readEach } from '@/lib/database/repositories/read-each';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -517,6 +518,9 @@ async function enqueueImportedMemoryEmbeddings(
  * returning its fallback, and the per-item catch arms turn it into a named
  * warning rather than a silently wrong branch (Bug 79).
  *
+ * Its last act, done or failed, is to tell the open windows to read everything
+ * again: many of the rows it writes send no hint of their own.
+ *
  * @throws ExportManifestError, with nothing written, when the document is not
  *   an export this build reads
  */
@@ -529,11 +533,16 @@ export async function executeImport(
   // Initialize ID mapping state
   const idMaps: IdMappingState = createIdMappingState();
   // A store that this import makes may be one that the file says is switched off.
-  return writingThrough(
-    'import',
-    () => withStrictRepositoryFailures(() => executeImportStrict(userId, exportData, options, idMaps)),
-    (mountPointId) => idMaps.writtenRows.has(mountPointId),
-  );
+  try {
+    return await writingThrough(
+      'import',
+      () => withStrictRepositoryFailures(() => executeImportStrict(userId, exportData, options, idMaps)),
+      (mountPointId) => idMaps.writtenRows.has(mountPointId),
+    );
+  } finally {
+    moduleLogger.debug('Announcing that an import has ended', { conflictStrategy: options.conflictStrategy });
+    publishRealtime('all');
+  }
 }
 
 async function executeImportStrict(

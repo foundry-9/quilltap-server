@@ -77,7 +77,7 @@ Restoring changes your data, so make a fresh backup of the current state first i
 5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries. If anything was left out when the backup was made, the preview lists that too. Read it before you choose **Replace Existing Data**, which removes what the backup does not contain. If the backup could not read part of the data it was made from, **Replace Existing Data** also asks you to accept that loss.
 6. Click **Next**, then choose a restore mode (see below).
 7. Click **Start Restore**. The dialog shows **Restoring...**. Keep the browser tab open until it finishes. A long chat can appear in your chat list before all of its messages are in, so wait for the restore to finish before you open it or write in it.
-8. When the summary appears, read any warnings, then click **Done** (or close the dialog). The page reloads with the restored data.
+8. When the summary appears, read any warnings, then click **Done** (or close the dialog). The page reloads with the restored data. Other browser windows that have Quilltap open show the restored data by themselves.
 
 Archives that contain symbolic links, or an unreasonable number of entries or amount of data, are refused.
 

@@ -79,3 +79,77 @@ describe('a chat that is deleted and comes back', () => {
     expect(ids(salon.session)).toEqual(['m-1']);
   });
 });
+
+/**
+ * S6.P7: a restore or an import of everything ends with the topic `all`. It is
+ * also what a tab gets when its socket comes back, having heard nothing.
+ */
+describe('a tab that is told that everything changed', () => {
+  const known = (version: number) => `${TRANSCRIPT}&knownVersion=${version}`;
+  const open = async (version: number, line = message('m-1', 'USER', 'Good morning.')) => {
+    const server = new SalonServer([line], { transcriptVersion: version } as object);
+    server.answers[known(version)] = () => ({ unchanged: true, version, title: server.chat.title });
+    return { server, line, ...(await openSalon(BareSalon)) };
+  };
+
+  it('shows the picture of a line whose files came after it, although the version has not moved', async () => {
+    const { server, line, session, realtime, until } = await open(7);
+    const picture = { id: 'f-1', filename: 'lamp.webp', filepath: '/lamp.webp', mimeType: 'image/webp' };
+    server.chat = { ...server.chat, messages: [{ ...line, attachments: [picture] }] } as never;
+
+    realtime.hint('chatLists');
+    await until(() => expect(server.asked('GET', known(7).slice(4)).length).toBeGreaterThan(0));
+    expect(session.messages()[0].attachments).toBeUndefined();
+
+    realtime.hint('all');
+    await until(() => expect(session.messages()[0].attachments).toEqual([picture]));
+    // The chat's own read brought the transcript: the other listeners did not each fetch it whole as well.
+    expect(server.requests.filter((request) => request.path === TRANSCRIPT.slice(4))).toEqual([]);
+  });
+
+  it('shows the cast, the pause and the title of a chat that an import replaced', async () => {
+    const { server, session, realtime, until } = await open(7);
+    const [ada] = server.chat.participants;
+    server.chat = { ...server.chat, title: 'Tea at Five', isPaused: true, participants: [ada] };
+
+    realtime.hint('all');
+
+    await until(() => expect(session.chat()?.title).toBe('Tea at Five'));
+    await until(() => expect(session.isPaused()).toBe(true));
+    expect(session.chat()?.participants.map((seat) => seat.id)).toEqual(['seat-ada']);
+  });
+
+  it('takes a chat that came back with a lower version, and its next line', async () => {
+    const { server, session, realtime, until } = await open(40);
+    const restored = message('m-0', 'USER', 'As the backup has it.');
+    server.chat = { ...server.chat, transcriptVersion: 1, messages: [restored] } as never;
+    server.answers[known(40)] = { version: 1, title: 'Tea at Four', messages: [restored] };
+    server.answers[known(1)] = { unchanged: true, version: 1 };
+
+    realtime.hint('all');
+    await until(() => expect(session.messages().map((m) => m.id)).toEqual(['m-0']));
+
+    server.answers[known(1)] = { version: 2, messages: [restored, message('m-2', 'ASSISTANT', 'And so to bed.')] };
+    realtime.hint('chats');
+    await until(() => expect(session.messages().map((m) => m.id)).toEqual(['m-0', 'm-2']));
+  });
+
+  it('drops a read that set out before it and comes back after', async () => {
+    const { server, session, realtime, until } = await open(40);
+    let answerLate!: (answer: unknown) => void;
+    server.answers[known(40)] = () => new Promise((resolve) => (answerLate = resolve));
+    realtime.hint('chats');
+    await until(() => expect(answerLate).toBeDefined());
+    const early = answerLate;
+
+    const restored = message('m-0', 'USER', 'As the backup has it.');
+    server.chat = { ...server.chat, transcriptVersion: 1, messages: [restored] } as never;
+    server.answers[known(1)] = { unchanged: true, version: 1 };
+    realtime.hint('all');
+    await until(() => expect(session.messages().map((m) => m.id)).toEqual(['m-0']));
+
+    early({ version: 41, title: 'Tea at Four', messages: [message('m-41', 'USER', 'From before the restore.')] });
+    await until(() => expect(server.asked('GET', known(1).slice(4)).length).toBeGreaterThan(0));
+    expect(session.messages().map((m) => m.id)).toEqual(['m-0']);
+  });
+});

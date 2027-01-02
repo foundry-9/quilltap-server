@@ -10,7 +10,8 @@ import { readChatMemoryCount, readSalonChat, readTranscript } from '../../data/s
 
 /**
  * A chat and its transcript, as one Salon tab holds them. The chat is read
- * whole once and after each turn; every realtime hint re-reads the transcript
+ * whole once, after each turn, and when everything may have changed (the topic
+ * `all`, or a socket that came back); every other realtime hint re-reads the transcript
  * alone, conditionally, and is folded in by `reconcileTranscript`, so a reply
  * whose stream was dropped, or a line written by a background job, still lands.
  * That read brings the chat's title too, so a rename made elsewhere shows.
@@ -33,6 +34,10 @@ export class SalonChatData {
   chatId = '';
   /** The transcript counter of the last read applied; null asks for everything. */
   private version: number | null = null;
+  /** The last read whose transcript may be from before the version was forgotten, in the numbering of `reads`. */
+  private forgotten = 0;
+  /** The read of the whole chat that `all` began; a hinted read waits for it, and then asks only for what is newer. */
+  private whole: Promise<void> | null = null;
   /** The first read is `fetchChat`'s; a socket that opens before it settles reads nothing. */
   private firstReadSettled = false;
   private reading = false;
@@ -56,6 +61,8 @@ export class SalonChatData {
   /** Ties the data to its chat and its realtime topics. Called once, in an injection context. */
   connect(chatId: string): void {
     this.chatId = chatId;
+    // First, so that the listeners below, which `all` runs too, wait for its read.
+    this.realtime.onTopic('all', () => void this.readAllAgain());
     this.realtime.onTopic('chats', () => void this.refreshTranscript(), () => chatId);
     this.realtime.onTopic('chatRuns', () => void this.refreshTranscript(), () => chatId);
     // A rename publishes this topic alone, and it names no chat (#1040).
@@ -99,11 +106,28 @@ export class SalonChatData {
     }
   }
 
+  /**
+   * A restore, an import or a wipe has ended, or the socket is back after an
+   * absence in which one may have. Any field may have changed, files may have
+   * come after the lines that carry them with no new version, and the chat may
+   * have come back under its id with a lower one: so nothing held is a reason
+   * to drop what this read brings.
+   */
+  private async readAllAgain(): Promise<void> {
+    if (!this.firstReadSettled) return;
+    this.forgetVersion(this.reads);
+    const whole = this.fetchChat().finally(() => {
+      if (this.whole === whole) this.whole = null;
+    });
+    this.whole = whole;
+    await whole;
+  }
+
   async fetchChat(): Promise<void> {
+    let read = 0;
     try {
       let chat: Chat;
       let changes: number;
-      let read: number;
       do {
         read = ++this.reads;
         changes = this.changes;
@@ -120,14 +144,14 @@ export class SalonChatData {
       this.error.set(null);
       // The transcript may be older than the one on screen, when a hinted read
       // applied a higher version meanwhile.
-      if (!this.isStale(chat?.transcriptVersion)) {
+      if (!this.isStale(chat?.transcriptVersion, read)) {
         this.version = typeof chat?.transcriptVersion === 'number' ? chat.transcriptVersion : null;
         this.apply(chat?.messages ?? []);
       }
       this.runPendingSweep();
     } catch (err) {
       this.lastReadOk = false;
-      if (err instanceof ApiFetchError && err.status === 404) this.forgetVersion();
+      if (err instanceof ApiFetchError && err.status === 404) this.forgetVersion(read);
       this.error.set(getErrorMessage(err, 'An error occurred'));
     } finally {
       this.loading.set(false);
@@ -151,6 +175,7 @@ export class SalonChatData {
     try {
       do {
         this.readAgain = false;
+        while (this.whole) await this.whole;
         await this.readTranscriptOnce();
       } while (this.readAgain);
     } finally {
@@ -213,17 +238,21 @@ export class SalonChatData {
     this.swipeStates.set(next.swipeStates);
   }
 
-  private isStale(version: unknown): boolean {
+  /** Whether a read brings a transcript from before the one on screen. */
+  private isStale(version: unknown, read: number): boolean {
+    if (read <= this.forgotten) return true;
     return typeof version === 'number' && this.version !== null && version < this.version;
   }
 
   /**
-   * The chat is gone. A restore can bring it back under the same id with a
-   * transcript that counts from a lower number, so the next read that comes
-   * back is applied whole, whatever its version.
+   * The chat is gone, or may have been. A restore can bring it back under the
+   * same id with a transcript that counts from a lower number, so the next read
+   * is applied whole, whatever its version. `read` is the last that may have
+   * been answered from before: what it or an earlier one brings is dropped.
    */
-  private forgetVersion(): void {
+  private forgetVersion(read: number): void {
     this.version = null;
+    this.forgotten = Math.max(this.forgotten, read);
   }
 
   private sweep(): void {
@@ -259,7 +288,7 @@ export class SalonChatData {
       const data = await readTranscript(this.chatId, this.version);
       if (!data) return;
       if (data === 'gone') {
-        this.forgetVersion();
+        this.forgetVersion(read);
         return;
       }
       this.lastReadOk = true;
@@ -269,7 +298,7 @@ export class SalonChatData {
         this.runPendingSweep();
         return;
       }
-      if (this.isStale(data.version)) return;
+      if (this.isStale(data.version, read)) return;
       this.version = typeof data.version === 'number' ? data.version : null;
       this.apply(data.messages ?? []);
       this.runPendingSweep();

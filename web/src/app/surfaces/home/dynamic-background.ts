@@ -95,7 +95,8 @@ export function injectDynamicBackground(scope: DynamicBackgroundScope, id?: () =
         apiFetch<CollageStatus>(dynamicBackgroundUrl(scope, ownerId, shape), { signal: abort }),
       enabled: on,
       // A rotation timer, not a poll for server changes: each fetch mints a new
-      // seed, so each tick is a new collage. No realtime topic stands in for it.
+      // seed, so each tick is a new collage. No realtime topic stands in for it; `all` and a
+      // reconnect, which read everything again, draw one more.
       refetchInterval: on ? intervalMs : (false as const),
       refetchIntervalInBackground: false,
       staleTime: intervalMs,

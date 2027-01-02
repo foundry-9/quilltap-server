@@ -149,6 +149,8 @@ const STORE_CONTENT_NAMESPACES: ReadonlySet<string> = new Set([
  * common shape; object-shaped payloads name it instead.
  */
 const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
+  // Whole-instance writes never run in the job child.
+  all: [],
   characters: ['characterId', 'id'],
   chats: ['chatId', 'id'],
   // Published by the turn-control registry, which holds the parent's runs.

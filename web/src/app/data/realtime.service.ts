@@ -10,7 +10,8 @@
  *
  * On every (re)connect the hub invalidates every prefix this build knows
  * about (`ALL_REALTIME_PREFIXES`): a client that was disconnected cannot learn
- * what it missed, so a dropped connection costs latency, never correctness.
+ * what it missed, so a dropped connection costs latency, never correctness. The
+ * topic `all` has the same effect.
  */
 
 import {
@@ -88,8 +89,10 @@ export class RealtimeService {
   }
 
   /**
-   * Run `onChange` whenever the server announces a change under `topic`, and
-   * again on every (re)connect.
+   * Run `onChange` whenever the server announces a change under `topic`, again
+   * on every (re)connect, and on the topic `all`, which a restore, an import or
+   * a wipe sends when it has ended. A listener for `all` itself hears those two
+   * and nothing else.
    *
    * Call it in an injection context; the subscription ends with the caller.
    *
@@ -101,7 +104,7 @@ export class RealtimeService {
     inject(DestroyRef).onDestroy(
       subscribeRealtime({
         onEvent: (event) => {
-          if (event.topic !== topic) return;
+          if (event.topic !== topic && event.topic !== 'all') return;
           const scope = id?.();
           if (scope && event.id && event.id !== scope) return;
           onChange();

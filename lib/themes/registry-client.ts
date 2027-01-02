@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { JsonStoreError } from '@/lib/files/json-store';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { parseVersion } from '@/lib/utils/semver';
@@ -126,6 +127,7 @@ async function readSources(): Promise<ThemeSources> {
 export async function addSource(source: { name: string; url: string; publicKey?: string }): Promise<RegistrySource> {
   const newSource = await addThemeSource(sourcesStore(), source);
   registryLogger.info('Added registry source', { name: newSource.name, url: newSource.url });
+  publishRealtime('themes');
   return newSource;
 }
 
@@ -163,6 +165,7 @@ export async function removeSource(name: string): Promise<RemovedRegistrySource 
   }
 
   registryLogger.info('Removed registry source', { name });
+  publishRealtime('themes');
   return {
     name: typeof removed.name === 'string' && removed.name !== '' ? removed.name : name,
     url: typeof removed.url === 'string' ? removed.url : '',

@@ -17,13 +17,22 @@ import { z } from 'zod';
 /**
  * Canonical topic names.
  *
- * Each one is (or maps 1:1 onto) a namespace in `lib/query/keys.ts`, which is
+ * Each one but `all` is (or maps 1:1 onto) a namespace in `lib/query/keys.ts`, which is
  * what keeps the client's `topic-map` boring: adding an entity is one row in
  * each of the two files. The wire schema still accepts *any* string, so a
  * server that learns a new topic can't break an older tab — see
  * `lib/realtime/topic-map.ts`, which ignores what it doesn't recognise.
  */
 export const REALTIME_TOPICS = [
+  /**
+   * Everything may have changed: a restore, an import, Delete All Data or a
+   * relink from a backup has ended, whole or halfway. Its publishers send it as
+   * the last thing they do, because a row's own hint, sent while rows are still
+   * being written, has a window read a state that is half made. Never with an id.
+   * A window does what it does when its socket comes back: it reads every prefix
+   * again and runs the listeners of every topic.
+   */
+  'all',
   /** Background-job lifecycle and inline activity spans — the toolbar chips. */
   'jobs',
   /** Autonomous-room run state and budgets. */
@@ -119,8 +128,11 @@ export const REALTIME_TOPICS = [
    */
   'agentRuns',
   /**
-   * The installed theme list changed (an install, including a theme draft's).
-   * A draft install also bumps the draft's version, so the drafts re-read too.
+   * The installed theme list changed: an install (a theme draft's too), an
+   * uninstall, or a reload of the themes, published by `themeRegistry`; or the
+   * list of theme registries did (`lib/themes/registry-client.ts`).
+   * Collection-wide. A draft install also bumps the draft's version, so the
+   * drafts re-read too.
    */
   'themes',
   /**
