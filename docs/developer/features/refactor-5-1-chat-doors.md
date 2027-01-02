@@ -744,6 +744,16 @@ Code that reads, decides and writes is tested on a real in-memory SQLite databas
 
 Live checks on the scratch instance: P11 (restore a backup with a long chat while another tab chats; import over a chat that is open), P21 (add a character to a running room), P24 (a full round with a parked Courier turn, cancelled and pasted), P27 (delete each kind of conversation during a reply). Each may be deferred, and so may P14's measurement; none holds up a later phase of this spec.
 
+### S7.P38 — In Turns mode a round is everyone, every round
+
+- **Why.** #1233, found in use on 2026-12-28 and worked out in the issue, which has a script that plays rounds through the real turn functions. In Turns mode every round after the first leaves out the character who spoke last: two AI characters give one reply for each press of **Next Round**, where the button and `help/chat-participants.md` promise that everyone speaks once.
+- **Changes.** The four steps of the issue's fix plan, in one change. (1) In Turns mode, when an AI character's line or pass closes the cycle, the list of who has spoken is stored empty, not with that speaker in it: inside `advanceSpokenThisCycle`, with the mode passed in by `addMessage` and `spendTurnInCycle`. Other modes, and a cycle that the operator's own post or Skip closes, keep `[speaker]`. (2) In Turns mode `shouldChainNext` skips the rule for an operator without a seat and the pause for a room nobody has posted in; the closed cycle bounds the chain. (3) A present seat whose character is archived is left out of the close check, so a round with such a seat ends and never runs to the depth cap. (4) A switch to Turns from another mode clears `spokenThisCycleParticipantIds` and `cycleOrderParticipantIds`.
+- **Needs.** Nothing. It lands before P24 and P25, which rewrite these functions and keep this rule.
+- **Closes.** #1233.
+- **Tests first.** Several rounds in a row, for every row of the issue's table, through `shouldChainNext` itself and not a copy of its rules; a character who passes, a turn of tools only, a queued character, a nudge, a seat that goes Absent or comes back between rounds; an archived character's seat; a switch from Normal to Turns partway through a cycle; no character twice running across two rounds; Normal mode, Storyteller and autonomous rooms unchanged.
+- **Docs.** `rules/salon-turn.md`, CHANGELOG. The help pages already say what is right.
+- **Flags.** B. Size small, risk medium: the order of turns in every chat in Turns mode.
+
 ## 8. Decisions
 
 **Owner decisions that bind this spec:** D1 (the run stops for the owner at S7.P11 and S7.P24), D2, D3, D4, D5 (room turns in the server process, S4.P17: S7.P16, P19, P26 and P28 rely on it), D6 (a failed write throws), D7 (`editLine` takes the expected text, for S5.P25; S5.P33 adds it to `changeScenario`), D8 (a reply is kept; `fileReply` carries S12.P14's ending), D12.

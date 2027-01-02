@@ -594,6 +594,7 @@
 
 #### Documentation
 
+- The 5.1 runbook and the chat-doors spec record a new row, S7.P38 (#1233): in Turns mode a round is everyone, every round.
 - The 5.1 runbook and the transfer spec record a new row, S14.P32 (#1701), with the owner's ruling for it: under Skip, an import adds the files that are missing from a document store that is already here and never changes the ones that are there.
 - The 5.1 reads-at-scale spec and the index record the owner's ruling for the Conversations tab's search: a search in a script written without spaces keeps the scan that finds any part of the text.
 - New archived feature index, `docs/developer/ARCHIVED_FEATURES.md`: every finished spec that is no longer in the tree, by the release that finished it, each linked to its last version on GitHub. It is mirrored to the wiki as `Archived-Features`.

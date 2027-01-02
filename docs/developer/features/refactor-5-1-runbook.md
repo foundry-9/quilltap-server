@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 245 of 557 rows have landed; the last is S14.P6 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 245 of 558 rows have landed; the last is S14.P6 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -857,6 +857,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S4.P36 | A chat returned to Moderated ends its unfinished danger checks | S4.P6 | B |  | #1665 (item 1) | 2027-01-01 |
 | S15.P22 | A missing mount index stops the start |  | B W ! |  | #1690 | 2027-01-02 |
 | S15.P23 | A deliberate way to start without the mount index | S15.P22 | B C |  |  |  |
+| S7.P38 | In Turns mode a round is everyone, every round |  | B |  | #1233 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S14.P32 | Skip adds what is missing from a store and changes nothing that is there | S14.P6 | B |  | #1701 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
@@ -1190,3 +1191,5 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-02 — S11.P11 landed after two rework rounds, with two readers and a re-reader. The readers showed that the first version could still delete a picture made with the image tool (one moved by hand into a folder named for backdrops), and scanned every message for each quiet chat every day though nothing was deleted (21 seconds a run for 50 chats over 100,000 messages); the re-reader then showed two wrong deletes in the check made just before each delete (a message that took the row number of a deleted one, and a file uploaded over the old backdrop). Decided during the run: a picture made, stored or filed less than a day ago is never a candidate, which closes a gap older than the row (a backdrop stored a moment before its job binds it). A sweep now costs at most one pass over the messages. The first sweep after this row clears the backlog of superseded portraits, and they cannot be brought back: a backup first is wise. Left: #1707.
 - 2027-01-02 — S15.P3 landed after one rework round. The registry holds 21 state keys, not the 15 of the spec: the mark of an unfinished restore (S15.P22) and a list of characters owed the head-and-shoulders pass are among them. Its reader showed that the first version, after an Import as New Data and at the first start after Delete All Data, would have run that pass over the instance's own characters, one model call each; decision 7 of the spec asks for it only for characters that arrive without the text, so a restore now lists the characters it writes and the next start asks only about those. A backup whose own pass had run owes only those still owed in it. Left: #1709.
 - 2027-01-02 — S14.P6 landed, built outside the run from a brief and read by one reviewer, who failed to find a group that is written and not recorded as written (the way this fix could have taken members away). What the writing of the brief found beside it is #1701, which has row S14.P32, and #1702.
+- 2027-01-02 — Row S7.P38 added for #1233, which makes 558: in Turns mode every round after the first leaves out the character who spoke last. The owner asked whether the refactor fixes it; no row did. The chat-doors rows that record turns by name and close a turn on a fresh read (S7.P24, S7.P25) rewrite the functions it touches, so it runs before them, and they keep its rule. It is built outside the run from a brief.
+- 2027-01-02 — An enhancement that is not a row landed beside the run: an autonomous room can be merged into a chat (#1234), built by a tool outside the run from the issue and read by one reviewer. The merge of a running room is refused. Left: #1712.
