@@ -720,6 +720,17 @@ Queue and commit tests use real SQLite (`startRealInstance` in `__tests__/helper
 
 Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P23 (stop the server during a staleness review) may be deferred. P18's measurement may not.
 
+
+### S4.P36 A chat returned to Moderated ends its unfinished danger checks
+
+**Flags B. Needs S4.P6. Closes #1665 (item 1). Size small, risk low.** The owner's ruling, 2027-01-01.
+
+- What: when a person returns a chat to Moderated (`applyConciergeFlip`), that chat's waiting and running `CHAT_DANGER_CLASSIFICATION` jobs are ended in the same act, before the state is written. A check that is already running and ends later applies nothing: its verdict is not stored for that chat, and the chat is not moved. The next scheduled danger scan classifies the chat afresh if it is due.
+- This also closes the smaller window S4.P6 opened: a late verdict that commits between the clearing of the old one and the write of Moderated.
+- Test first: with a real instance, a check is running for a chat; the chat is returned to Moderated; the check then ends with a dangerous verdict: the chat stays Moderated and carries no verdict. The same with the check still waiting in the queue. A check for another chat is untouched. A flip to Unmoderated or Locked ends nothing.
+- Every way in keeps the rule: it lives in `applyConciergeFlip`, the door the sidebar, the API and any tool share.
+- Docs: `rules/concierge-and-images.md`, `BACKGROUND_JOBS_CHILD.md`, `help/the-concierge.md`, CHANGELOG.
+
 ## 8. Decisions
 
 **The owner's, 2026-12-28:** D1 (commits on main; P10, P17 and P23 stop for a second reader and the owner), D2, D3 (an issue per item once its test fails), D4, D5 (rooms in the server, a cap of 2 to themselves, loop delay measured before any overlay is deleted), D6 (a failed read is never "gone"), D8 (a cut-off background answer fails and is retried), D12.
@@ -748,6 +759,8 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 20. **A fold's new vector comes from a job** (before P23). Until it runs, the row keeps the vector of its older text.
 21. **Hooks are names in the table** (before P9), so the table can be imported from both processes without their services.
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
+
+**The owner's, 2027-01-01.** A chat that is returned to Moderated ends its own unfinished danger checks, though that drops queued work (S4.P36). Before, a check still running stored its verdict afterwards and moved the chat back to Unmoderated.
 
 ## 9. Outcome
 

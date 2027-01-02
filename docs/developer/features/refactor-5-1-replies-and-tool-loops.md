@@ -612,7 +612,7 @@ A phase of another spec is written with its number, such as S3.P9. Phase entries
 - Proof on V4test: a room with LLM logging off reaches its token cap. May be deferred.
 
 **S12.P9 A plugin tool has five minutes, and Stop ends the wait.** Flags B. Needs: none. S13.P10 limits the web search and the npm search; the two share no code. Closes L224.
-- `ToolRegistry.executeTool` races `executeByName` against `PLUGIN_TOOL_TIMEOUT_MS` (300,000) and the turn's and the run's stop signals. Its result says that the tool did not answer and may still have done its work. A late answer is logged and dropped. The lookups made through `getToolDefinitions` get 30 seconds.
+- `ToolRegistry.executeTool` races `executeByName` against `PLUGIN_TOOL_TIMEOUT_MS` (300,000) and the turn's and the run's stop signals. Its result says that the tool did not answer and may still have done its work. A late answer is logged and dropped. A reply waits 30 seconds for a plugin's listing of its tools (`getToolDefinitions`, `getToolEffects`, `getToolHierarchy`, through one door in the tool registry) and then goes ahead without that plugin's tools; the listing is left running and a late answer serves a later reply; Stop ends the wait; the plugin's card shows the timeout (the owner's ruling, 2027-01-01, in §8).
 - Test first: `tool-registry.test.ts` with fake timers (a plugin that never settles: a failure after five minutes; the same with Stop: at once; a late rejection is not unhandled).
 - Docs: `tools-and-consoles.md`; `help/plugins.md`.
 
@@ -970,6 +970,8 @@ These are cases that rows already landed left behind, found by their own reports
 | Auto-Configure's clean-up call is deleted | It asked a second model to find settings in an answer that held none; the next candidate is a better second try | P21 |
 | SDK 1.3.0 is additive, contract 1 | An older plugin works unchanged, because the host works the ending out | P23 |
 | `ReplyEnding` has no "failed" kind: a failure is thrown | Every caller already handles a throw, and the fallback chain starts from one | P13 |
+
+**The owner's, 2027-01-01 (S12.P9, #1685).** The limit on a plugin's listing of its tools is 30 seconds for a reply, over all three listing calls, and the plugin's work is left running: a slow healthy MCP server, which connects and lists inside that call for up to 240 seconds by setting, loses its tools for the first reply or so and has them afterwards. The other choices were five minutes (no healthy server is dropped, and a stuck plugin costs each reply up to five minutes) and a limit each plugin declares (a change to the SDK's contract).
 
 ## 9. Outcome
 
