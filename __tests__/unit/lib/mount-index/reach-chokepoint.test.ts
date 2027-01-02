@@ -203,6 +203,14 @@ describe('reach chokepoint fence', () => {
     expect(blind.map(({ rel }) => rel).sort()).toEqual(Object.keys(UNREAD_NOT_USED).sort())
   })
 
+  it('every entry that is there for an `unread` of another kind still has one', () => {
+    const idle = [...UNREAD_OF_SOMETHING_ELSE].filter((rel) => {
+      const file = files.find((f) => f.rel === rel)
+      return !file || !walkUse(file.text).looks
+    })
+    expect(idle).toEqual([])
+  })
+
   it('the rule sees a blind caller, and is not satisfied by a comment', () => {
     const call = 'const { mountPointIds } = await resolveProjectMountPointIds(id)'
     expect(walkUse(call)).toEqual({ calls: true, looks: false })

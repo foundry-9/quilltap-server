@@ -2,48 +2,43 @@
  * One provider badge (refactor-4-17-profile-kernel.md §5.6, §7).
  *
  * A provider's mark and pill are drawn only by `web/src/app/ui/provider-icon.ts`,
- * from the plugin catalogue. The host keeps no table of provider colours,
- * labels or abbreviations, has no per-provider badge class, and reads a
- * plugin's `colors` nowhere (the plugin-contract spec deletes the field). The
- * manifest schema still describes `colors` until that spec's contract lands,
- * and the search-provider interface still declares it; neither reads it.
+ * from the plugin catalogue (`provider-icon.spec.ts` tests that). The host keeps
+ * no table of provider colours, labels or abbreviations, has no per-provider
+ * badge class, and reads a plugin's `colors` nowhere.
  */
 
-import { readSourceFiles, stripComments } from '../../helpers/source-tree'
+import { defineFence } from '../../helpers/fence'
 
 const BADGE = 'web/src/app/ui/provider-icon.ts'
-const files = readSourceFiles({ roots: ['lib', 'server', 'web/src'], extensions: ['.ts', '.css'] })
 
-/** Lines matching `pattern` outside `allowed`, as `file:line`. */
-function offenders(pattern: RegExp, allowed: readonly string[] = []): string[] {
-  const found: string[] = []
-  for (const { rel, text } of files) {
-    if (allowed.includes(rel)) continue
-    stripComments(text).split('\n').forEach((line, i) => {
-      if (pattern.test(line)) found.push(`${rel}:${i + 1}`)
-    })
-  }
-  return found
-}
+const TREE = {
+  door: `ProviderIcon or ProviderBadge (${BADGE}), which read the plugin catalogue`,
+  roots: ['lib', 'server', 'web/src'],
+  extensions: ['.ts', '.css'],
+  sees: [BADGE, 'lib/schemas/plugin-manifest.ts', 'web/src/styles.css'],
+} as const
 
-describe('provider badge chokepoint', () => {
-  it('no per-provider badge class remains', () => {
-    expect(offenders(/qt-badge-provider-/)).toEqual([])
-  })
+defineFence({
+  ...TREE,
+  name: 'a badge class for one provider',
+  find: /qt-badge-provider-/,
+  catches: ['const badge = `qt-badge-provider-${provider}`', '.qt-badge-provider-openai { color: red }'],
+  passes: ['const badge = "qt-badge-provider"'],
+})
 
-  it('no host table of provider colours, labels or abbreviations remains', () => {
-    expect(offenders(/\b(PROVIDER_DEFAULTS|PROVIDER_BADGES|PROVIDER_BADGE_CLASSES)\b/)).toEqual([])
-  })
+defineFence({
+  ...TREE,
+  name: "a table of the providers' colours, labels or abbreviations",
+  find: /\b(?:PROVIDER_DEFAULTS|PROVIDER_BADGES|PROVIDER_BADGE_CLASSES)\b/,
+  catches: ["const PROVIDER_BADGES = { OPENAI: 'OAI' }"],
+  passes: ['const providers = injectProviders()'],
+})
 
-  it('the host reads a plugin\'s colors nowhere', () => {
-    // `.colors` as a property read, not a `...colors` spread (the tag editor's own colours)
-    expect(offenders(/(?<!\.\.)\.colors\b|\bcolors\.(bg|text|icon)\b/, ['lib/schemas/plugin-manifest.ts'])).toEqual([])
-  })
-
-  it('the one badge reads the plugin catalogue', () => {
-    const badge = files.find((f) => f.rel === BADGE)
-    expect(badge?.text).toMatch(/injectProviders</)
-    expect(badge?.text).toMatch(/export class ProviderIcon\b/)
-    expect(badge?.text).toMatch(/export class ProviderBadge\b/)
-  })
+defineFence({
+  ...TREE,
+  name: "a plugin's colors read",
+  // `.colors` as a property read, not a `...colors` spread (the tag editor's own colours).
+  find: /(?<!\.\.)\.colors\b|\bcolors\.(?:bg|text|icon)\b/,
+  catches: ['const { bg } = plugin.colors', 'const style = colors.bg'],
+  passes: ['const next = { ...colors, [tag]: colour }'],
 })

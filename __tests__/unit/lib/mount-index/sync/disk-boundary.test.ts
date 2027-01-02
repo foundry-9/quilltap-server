@@ -23,8 +23,6 @@ defineFence({
   door: 'the disk adapter: apply-disk.ts, walk-disk.ts or manifest.ts',
   roots: ['lib/mount-index/sync'],
   extensions: ['.ts'],
-  // The sync modules sit directly in the folder; its subfolders are not scanned.
-  exclude: [/^lib\/mount-index\/sync\/[^/]+\//],
   sees: ['lib/mount-index/sync/apply-disk.ts', 'lib/mount-index/sync/walk-disk.ts', 'lib/mount-index/sync/manifest.ts'],
   find: /from ['"](?:node:)?fs(?:\/promises)?['"]|import\(['"](?:node:)?fs(?:\/promises)?['"]\)|require\(['"](?:node:)?fs(?:\/promises)?['"]\)/,
   allowed: {

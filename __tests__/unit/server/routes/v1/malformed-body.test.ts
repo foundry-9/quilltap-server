@@ -397,8 +397,6 @@ defineFence({
   name: 'no route swallows a failed read of its body',
   door: 'req.json() or req.formData(), or with readJsonBody (lib/api/request-body.ts) where an empty body has a meaning, and let the failure reach the middleware, whose answer is a 400',
   roots: ['server', 'lib'],
-  // Client code: what it reads is an answer.
-  exclude: ['lib/ui'],
   sees: ['server/routes/v1/memories/route.ts', 'lib/profiles/routes/descriptors.ts'],
   find: swallowedBodyReads,
   catches: [

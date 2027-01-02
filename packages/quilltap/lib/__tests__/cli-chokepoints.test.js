@@ -10,10 +10,12 @@
  * - The ANSI escape `\x1b[` appears only in lib/cli/colour.js.
  * - The literal 3000 appears only as `start`'s default listen port: no client
  *   command guesses a server's port (§8 item 7).
- * - Only lib/cli/server-client.js calls `fetch(` or spells `localhost:`, so
- *   every call to a Quilltap server is found, checked and timed by it (§5.6).
- *   theme-commands.js fetches theme bundles from the registry on the internet:
- *   that is no Quilltap server and stays outside it.
+ * - Only lib/cli/server-client.js makes a request (`fetch(`, or `get` and
+ *   `request` of Node's `http` and `https`) or spells `localhost:`, so every
+ *   call to a Quilltap server is found, checked and timed by it (§5.6).
+ *   theme-commands.js fetches theme bundles from the registry, and
+ *   download-manager.js the server's files, from the internet: those are no
+ *   Quilltap server and stay outside it.
  * - Only lib/write-door.js claims the instance lock and opens a database for
  *   writing, and it checks the instance's version between the two. Beside a
  *   running server the server does the work.
@@ -36,7 +38,7 @@ const SERVER_CLIENT = 'packages/quilltap/lib/cli/server-client.js';
 const CLI = {
   roots: ['packages/quilltap/lib', 'packages/quilltap/bin'],
   extensions: ['.js'],
-  exclude: [/\.generated\.js$/, /\/completion\//],
+  exclude: [/\.generated\.js$/],
   sees: [OUTPUT, COLOUR, BIN, SERVER_CLIENT, WRITE_DOOR],
 };
 
@@ -98,17 +100,21 @@ defineFence({
 
 defineFence({
   ...CLI,
-  name: 'only lib/cli/server-client.js calls fetch',
+  name: 'only lib/cli/server-client.js makes a request',
   door: 'lib/cli/server-client.js',
-  find: /\bfetch\(/,
+  find: /\bfetch\(|\bhttps?\.(?:get|request)\(/,
   allowed: {
     [SERVER_CLIENT]: 'the door itself, which calls the server',
     'packages/quilltap/lib/theme-commands.js': {
       reason: 'downloads theme bundles from the registry on the internet',
       matches: 2,
     },
+    'packages/quilltap/lib/download-manager.js': {
+      reason: 'downloads the files of the server from the internet',
+      matches: 1,
+    },
   },
-  catches: ['const answer = await fetch(url);'],
+  catches: ['const answer = await fetch(url);', 'const request = http.get(url, read);', 'const request = https.request(url);'],
   passes: ['const answer = await client.request(path);'],
 });
 

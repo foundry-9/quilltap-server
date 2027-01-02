@@ -25,7 +25,7 @@ const FACADE_CALLERS = ['lib/import/quilltap-import/import-document-stores.ts']
 // Comments are stripped (`code`), so a docstring may name what it replaced.
 // A generated CLI bundle's source is scanned where it lives.
 const scan = (roots: string[]) =>
-  readSourceFiles({ roots, extensions: ['.ts', '.tsx', '.js', '.mjs'], exclude: [/(^|\/)dist\//, /\.generated\.js$/] })
+  readSourceFiles({ roots, extensions: ['.ts', '.tsx', '.js', '.mjs'], exclude: [/\.generated\.js$/] })
 
 describe('the legacy blob facade (docMountBlobs.create)', () => {
   it('is called only by the importer', () => {

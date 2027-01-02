@@ -4,64 +4,83 @@
  * a store is `qt-library-browser` (`web/src/app/surfaces/library/`) handed a view
  * from `lib/library/views.ts`, never a second browser beside it:
  *
- *  - outside that folder, nothing draws `qt-folder-browser-shell` but the
- *    item-family browsers, which browse Wardrobe, Inventory, Atlas and
- *    Disguises items rather than a store's files;
- *  - outside it, nothing fetches a store's listing
+ *  - nothing else draws `qt-folder-browser-shell` but the item-family browsers,
+ *    which browse Wardrobe, Inventory, Atlas and Disguises items rather than a
+ *    store's files;
+ *  - nothing else fetches a store's listing
  *    (`GET /api/v1/mount-points/<id>/files`), My Photos' listing
  *    (`GET /api/v1/photos?…`; `?action=albums`, the album selector's list of
  *    albums, is not a listing of files) or a character's Avatar Rolls
- *    (`GET /api/v1/characters/<id>/avatar-rolls`), and nothing keys a photos
+ *    (`GET /api/v1/characters/<id>/avatar-rolls`), and nothing else keys a photos
  *    listing (`queryKeys.photos.list`).
  */
 
-import { readSourceFiles, stripComments } from '../../helpers/source-tree'
+import { defineFence } from '../../helpers/fence'
 
 const LIBRARY = 'web/src/app/surfaces/library/'
-/** Where a listing may be read: the browser, and the requests it shares through `lib/`. */
-const LISTING_HOMES = [LIBRARY, 'lib/library/']
-const inListingHome = (rel: string) => LISTING_HOMES.some((home) => rel.startsWith(home))
+const SOURCE = `${LIBRARY}library-source.ts`
+const LISTING = `${LIBRARY}library-listing.ts`
 
-/** Item-family browsers on the shared shell: they list items, not a store's files. */
-const ITEM_FAMILY_SHELLS = ['atlas', 'disguises', 'inventory', 'wardrobe'].map((family) => `web/src/app/surfaces/${family}/${family}-browser.ts`)
+const TREE = {
+  door: `qt-library-browser (${LIBRARY}) with a view from lib/library/views.ts`,
+  roots: ['lib', 'web/src'],
+  sees: [SOURCE, LISTING, 'lib/library/source.ts'],
+} as const
 
-const SHELL_USE = /<qt-folder-browser-shell\b/
-/** `/api/v1/mount-points/${id}/files` with nothing after `files`: the listing, not a file. */
-const LISTING_FETCH = /\/api\/v1\/mount-points\/\$\{[^}]+\}\/files(?=[`'"?])/
-/** `/api/v1/photos?…` that is not `?action=…`: the My Photos listing, a page at a time. */
-const PHOTOS_LISTING_FETCH = /\/api\/v1\/photos\?(?!action=)/
-/** `…/avatar-rolls` with nothing after it but a query: the listing, not one roll's action. */
-const ROLLS_LISTING_FETCH = /\/avatar-rolls(?=[`'"?])/
-const PHOTOS_LISTING_KEY = /queryKeys\.photos\.list\(/
-/** Where a path is declared or served, not fetched. */
-const SERVER_SIDE = ['server/routes/', 'lib/api/contract/']
+const ITEM_FAMILY = 'browses the items of its family, not the files of a store'
 
-const files = readSourceFiles({ roots: ['lib', 'web/src'] }).map((f) => ({ rel: f.rel, code: stripComments(f.text) }))
+defineFence({
+  ...TREE,
+  name: 'the folder shell drawn over a store',
+  find: /<qt-folder-browser-shell\b/,
+  allowed: {
+    [LISTING]: { reason: 'the one browser of stored files', matches: 1 },
+    'web/src/app/surfaces/atlas/atlas-browser.ts': { reason: ITEM_FAMILY, matches: 1 },
+    'web/src/app/surfaces/disguises/disguises-browser.ts': { reason: ITEM_FAMILY, matches: 1 },
+    'web/src/app/surfaces/inventory/inventory-browser.ts': { reason: ITEM_FAMILY, matches: 1 },
+    'web/src/app/surfaces/wardrobe/wardrobe-browser.ts': { reason: ITEM_FAMILY, matches: 1 },
+  },
+  catches: ['const template = `<qt-folder-browser-shell [state]="state">`'],
+  passes: ['const template = `<qt-library-browser [view]="view" />`'],
+})
 
-describe('one Library browser', () => {
-  it('draws the folder shell over a store only inside the Library', () => {
-    const users = files.filter((f) => SHELL_USE.test(f.code)).map((f) => f.rel).sort()
-    expect(users.filter((rel) => !rel.startsWith(LIBRARY))).toEqual(ITEM_FAMILY_SHELLS)
-    // Library code does draw it: the fence is not vacuous.
-    expect(users.some((rel) => rel.startsWith(LIBRARY))).toBe(true)
-  })
+defineFence({
+  ...TREE,
+  name: "a store's listing fetched",
+  // With nothing after `files`: the listing, not a file.
+  find: /\/api\/v1\/mount-points\/\$\{[^}]+\}\/files(?=[`'"?])/,
+  allowed: { 'lib/library/source.ts': { reason: 'the request the browser makes', matches: 1 } },
+  catches: ['apiFetch(`/api/v1/mount-points/${id}/files`)', 'apiFetch(`/api/v1/mount-points/${id}/files?folder=${at}`)'],
+  passes: ['apiFetch(`/api/v1/mount-points/${id}/files/${path}`)'],
+})
 
-  it('fetches a store listing only inside the Library', () => {
-    const fetchers = files.filter((f) => LISTING_FETCH.test(f.code)).map((f) => f.rel)
-    expect(fetchers.length).toBeGreaterThan(0)
-    expect(fetchers.filter((rel) => !inListingHome(rel))).toEqual([])
-  })
+defineFence({
+  ...TREE,
+  name: "My Photos' listing fetched",
+  find: /\/api\/v1\/photos\?(?!action=)/,
+  allowed: { [SOURCE]: { reason: 'the request the browser makes', matches: 1 } },
+  catches: ['apiFetch(`/api/v1/photos?limit=60&offset=0`)'],
+  passes: ["apiFetch('/api/v1/photos?action=albums')"],
+})
 
-  it.each([
-    ['My Photos', PHOTOS_LISTING_FETCH],
-    ['Avatar Rolls', ROLLS_LISTING_FETCH],
-    ['the photos listing key', PHOTOS_LISTING_KEY],
-  ])('reads %s only inside the Library', (_name, pattern) => {
-    // The routes and the registry that declares them name their own paths.
-    const readers = files
-      .filter((f) => !SERVER_SIDE.some((root) => f.rel.startsWith(root)) && pattern.test(f.code))
-      .map((f) => f.rel)
-    expect(readers.length).toBeGreaterThan(0)
-    expect(readers.filter((rel) => !inListingHome(rel))).toEqual([])
-  })
+defineFence({
+  ...TREE,
+  name: "a character's Avatar Rolls fetched",
+  // With nothing after it but a query: the listing, not one roll's action.
+  find: /\/avatar-rolls(?=[`'"?])/,
+  allowed: {
+    [SOURCE]: { reason: 'the request the browser makes', matches: 1 },
+    'lib/api/contract/resources/characters.ts': { reason: 'declares the route and fetches nothing', matches: 1 },
+  },
+  catches: ['apiFetch(`/api/v1/characters/${id}/avatar-rolls?limit=200`)'],
+  passes: ['apiFetch(`/api/v1/characters/${id}/avatar-rolls/${fileId}`)'],
+})
+
+defineFence({
+  ...TREE,
+  name: 'the key of a photos listing',
+  find: /queryKeys\.photos\.list\(/,
+  allowed: { [SOURCE]: { reason: 'the request the browser makes', matches: 1 } },
+  catches: ["const key = queryKeys.photos.list({ album: '', q })"],
+  passes: ['const key = queryKeys.photos.all'],
 })

@@ -296,9 +296,9 @@ the README's "Output and exit codes").
 ## The server client (`lib/cli/server-client.js`)
 
 Every call the CLI makes to a running Quilltap server goes through this module; `cli-chokepoints.test.js`
-holds that `fetch(` and `localhost:` appear nowhere else in `lib/` (the theme registry's two downloads
-fetch from the internet, not from a Quilltap server, and are the one exception; `download-manager.js` uses
-Node's `https` module). A
+holds that `fetch(`, `get` and `request` of Node's `http` and `https`, and `localhost:` appear nowhere
+else in `lib/` (the theme registry's two downloads and the one of `download-manager.js` are the exceptions:
+they ask the internet, not a Quilltap server). A
 handler asks `ctx.server({ need, why })`, which calls `connect(globals, ctx.instance(), …)` once per
 run and caches the client.
 

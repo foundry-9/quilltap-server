@@ -33,6 +33,7 @@ jest.mock('@/lib/logger', () => {
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
+import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
 
 let db: any;
 let repo: DocMountChunksRepository;
@@ -120,5 +121,21 @@ describe('doc_mount_chunks embedding round-trip', () => {
 
     const counts = await repo.countEmbeddedByMountPointIds([MOUNT]);
     expect(counts.get(MOUNT)).toBe(1);
+  });
+});
+
+describe("replacing a link's chunks", () => {
+  // The embedding queue relies on it: mount-chunk-text-chokepoint.test.ts.
+  it('writes every chunk under a new id, so a vector made of the old text has no row to land on', async () => {
+    await new DocMountFileLinksRepository().findByMountPointId(MOUNT);
+    const old = await seedChunk();
+
+    await repo.replaceForLink(LINK, MOUNT, [{ chunkIndex: 0, content: 'the new text', tokenCount: 3, headingContext: null }]);
+
+    const [chunk, ...others] = await repo.findByLinkId(LINK);
+    expect(others).toEqual([]);
+    expect(chunk.content).toBe('the new text');
+    expect(chunk.id).not.toBe(old.id);
+    await expect(repo.updateEmbedding(old.id, new Float32Array([1, 0]))).rejects.toThrow(old.id);
   });
 });

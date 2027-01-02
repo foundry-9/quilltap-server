@@ -18,138 +18,115 @@
  * A `docMountFileLinks.update(...)` that writes `relativePath` skips that, and
  * a folder moved into `Disguises/` left its files readable and embeddable.
  *
- * Shipped migrations (`migrations/scripts/`) are history and exempt. The CLI's
+ * Two shipped migrations delete as well, and are named below. The CLI's
  * hand-written code is scanned, its generated bundles where their source lives.
  * One CLI file is allowed, `maintenance-commands.js`: the CLI cannot import the
  * repositories, and that file's sweep (`sweepOrphanedMountFiles`, `maintenance
  * run`) mirrors `gcOrphanedFileRow` in SQL, with a test of its own.
  */
 
-import fs from 'fs'
-import path from 'path'
-import { listSourceFiles, stripComments } from '../../../helpers/source-tree'
+import { defineFence, hitAt, type FenceFile, type Hit } from '../../../helpers/fence'
 
-const ROOT = process.cwd()
+const LINKS_REPOSITORY = 'lib/database/repositories/doc-mount-file-links.repository.ts'
+const COLLAPSE_ROLLS = 'migrations/scripts/collapse-duplicate-avatar-rolls-v1.ts'
+const SHIPPED = 'a shipped migration, which is history'
 
-const LINKS_REPOSITORY = path.join('lib', 'database', 'repositories', 'doc-mount-file-links.repository.ts')
+const TREE = {
+  roots: ['lib', 'server', 'scripts', 'migrations', 'plugins', 'packages/quilltap/bin', 'packages/quilltap/lib'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+  exclude: [/^packages\/.*\.generated\.js$/],
+  sees: [
+    LINKS_REPOSITORY,
+    'lib/database/repositories/doc-mount-blobs.repository.ts',
+    'lib/mount-index/scanner.ts',
+    'packages/quilltap/lib/docs-commands.js',
+  ],
+} as const
 
-/** The only files allowed to `DELETE FROM doc_mount_*`. */
-const ALLOWED = new Set([
-  LINKS_REPOSITORY,
-  path.join('lib', 'mount-index', 'delete-store-cascade.ts'),
-  path.join('lib', 'mount-index', 'orphan-store-reaper.ts'),
-  path.join('lib', 'mount-index', 'swap-store.ts'),
-  // The CLI's own sweep, until `maintenance run` asks the server (S16.P13).
-  path.join('packages', 'quilltap', 'lib', 'maintenance-commands.js'),
-])
+defineFence({
+  ...TREE,
+  name: 'rows of the mount index deleted in SQL',
+  door: 'removeLinkTx or removeLinksTx (the links repository), or the store cascade for a whole store',
+  find: /DELETE\s+FROM\s+["'`]?doc_mount_/i,
+  allowed: {
+    [LINKS_REPOSITORY]: 'the door itself, which removes a link and what hangs from it',
+    'lib/mount-index/delete-store-cascade.ts': { reason: 'the delete of a whole store', matches: 2 },
+    'lib/mount-index/orphan-store-reaper.ts': { reason: 'sweeps what an older build stranded', matches: 6 },
+    'lib/mount-index/swap-store.ts': { reason: 'an overwriting import replaces the contents of a store', matches: 2 },
+    // Until `maintenance run` asks the server (S16.P13).
+    'packages/quilltap/lib/maintenance-commands.js': { reason: "the CLI's own sweep of files that no link names", matches: 1 },
+    [COLLAPSE_ROLLS]: { reason: SHIPPED, matches: 2 },
+    'migrations/scripts/add-doc-mount-link-groups.ts': { reason: SHIPPED, matches: 3 },
+  },
+  catches: ["db.exec('DELETE FROM doc_mount_chunks')", 'db.prepare(`DELETE FROM "doc_mount_files" WHERE id = ?`)'],
+  passes: ["db.prepare('SELECT id FROM doc_mount_files')", "db.prepare('DELETE FROM chats WHERE id = ?')"],
+})
 
-const SCANNED_ROOTS = ['lib', 'server', 'scripts', 'migrations', 'plugins', 'packages/quilltap/bin', 'packages/quilltap/lib']
-const EXEMPT_DIRS = ['migrations/scripts']
+defineFence({
+  ...TREE,
+  name: 'a link row deleted in SQL',
+  door: 'removeLinkTx or removeLinksTx (the links repository); the cascade, the swap and the reaper call removeMountLinksTx',
+  find: /DELETE\s+FROM\s+["'`]?doc_mount_file_links\b/i,
+  allowed: {
+    [LINKS_REPOSITORY]: { reason: 'the door itself, in its one remove', matches: 1 },
+    [COLLAPSE_ROLLS]: { reason: SHIPPED, matches: 1 },
+  },
+  catches: ["db.prepare('DELETE FROM doc_mount_file_links WHERE id = ?').run(id)"],
+  passes: ["db.prepare('DELETE FROM doc_mount_files WHERE id = ?').run(id)"],
+})
 
-const RAW_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_/i
-/** A delete from the link table itself: the links repository's alone. */
-const RAW_LINK_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_file_links\b/i
-/** A doc-mount repository deleting from its own table by a constant name. */
-const RAW_DELETE_ANY = /DELETE\s+FROM\s/i
+// That the one remove does take them all is tested on a database, in doc-mount-remove-link.test.ts.
+defineFence({
+  ...TREE,
+  name: 'what hangs from a link (its aliases, meta and subjects) deleted in SQL',
+  door: 'removeLinkTx or removeLinksTx (the links repository), which removes them with their link',
+  find: /DELETE\s+FROM\s+["'`]?doc_mount_link_(?:aliases|meta|subjects)\b/i,
+  allowed: { [LINKS_REPOSITORY]: 'the door itself, and the changes of a link that stays' },
+  catches: [
+    "db.prepare('DELETE FROM doc_mount_link_aliases WHERE linkId = ?').run(id)",
+    "db.prepare('DELETE FROM doc_mount_link_meta WHERE linkId = ?').run(id)",
+    "db.prepare('DELETE FROM doc_mount_link_subjects WHERE linkId = ?').run(id)",
+  ],
+  passes: ["db.prepare('SELECT alias FROM doc_mount_link_aliases WHERE linkId = ?').all(id)"],
+})
 
-/** Every scanned source file, as an absolute path. */
-function scannedFiles(): string[] {
-  return listSourceFiles({
-    roots: SCANNED_ROOTS,
-    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
-    includeTests: true,
-    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//, /^packages\/.*\.generated\.js$/],
-  }).map((rel) => path.join(ROOT, rel))
+defineFence({
+  name: 'a raw DELETE in another doc-mount repository, whose table may be a constant',
+  door: 'removeLinkTx or removeLinksTx (the links repository)',
+  roots: ['lib/database/repositories'],
+  // The repositories of the mount index alone.
+  exclude: [/^lib\/database\/repositories\/(?!doc-mount-[^/]*\.repository\.ts$)/],
+  sees: [
+    LINKS_REPOSITORY,
+    'lib/database/repositories/doc-mount-blobs.repository.ts',
+    'lib/database/repositories/doc-mount-documents.repository.ts',
+    'lib/database/repositories/doc-mount-files.repository.ts',
+  ],
+  find: /DELETE\s+FROM\s/i,
+  allowed: { [LINKS_REPOSITORY]: 'the door itself, which removes a link and what hangs from it' },
+  catches: ['db.prepare(`DELETE FROM ${TABLE} WHERE id = ?`).run(id)'],
+  passes: ['await this._delete(id)'],
+})
+
+/** Every `docMountFileLinks.update(` whose argument object names `relativePath`. */
+function movesByUpdate(file: FenceFile): Hit[] {
+  return [...file.code.matchAll(/docMountFileLinks\.update\(/g)]
+    .filter((match) => {
+      const rest = file.code.slice(match.index + match[0].length)
+      const end = rest.indexOf('})')
+      return /\brelativePath\b/.test(end === -1 ? rest : rest.slice(0, end))
+    })
+    .map((match) => hitAt(file, match.index, 120))
 }
 
-/** The argument object of every `docMountFileLinks.update(` call in `text`. */
-function linkUpdateArguments(text: string): string[] {
-  const out: string[] = []
-  const call = /docMountFileLinks\.update\(/g
-  let match: RegExpExecArray | null
-  while ((match = call.exec(text)) !== null) {
-    const rest = text.slice(match.index + match[0].length)
-    const end = rest.indexOf('})')
-    out.push(end === -1 ? rest : rest.slice(0, end))
-  }
-  return out
-}
-
-describe('mount-index delete chokepoint', () => {
-  const files: string[] = []
-  beforeAll(() => {
-    files.push(...scannedFiles())
-  })
-
-  it('scans the files it fences', () => {
-    const rels = files.map(f => path.relative(ROOT, f))
-    expect(rels).toEqual(expect.arrayContaining([...ALLOWED]))
-    expect(rels).toEqual(expect.arrayContaining([
-      path.join('lib', 'database', 'repositories', 'doc-mount-blobs.repository.ts'),
-      path.join('lib', 'database', 'repositories', 'doc-mount-documents.repository.ts'),
-      path.join('lib', 'database', 'repositories', 'doc-mount-files.repository.ts'),
-      path.join('packages', 'quilltap', 'lib', 'docs-commands.js'),
-    ]))
-    expect(rels.filter(rel => rel.endsWith('.generated.js'))).toEqual([])
-  })
-
-  it('every file allowed to delete still does', () => {
-    expect([...ALLOWED].filter(rel => !RAW_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))).toEqual([])
-  })
-
-  it.each([
-    ['a glob in a string', "const TOOLS = 'Tools/*.tool.json'"],
-    ['a glob in a line comment', '// reads Tools/*.tool.json'],
-  ])('sees a delete that stands between %s and a later comment', (_what, opener) => {
-    const planted = `${opener}\ndb.exec('DELETE FROM doc_mount_chunks')\n/* a later comment */\n`
-    expect(RAW_DELETE.test(stripComments(planted))).toBe(true)
-    expect(RAW_DELETE.test(stripComments(`${opener}\n/* DELETE FROM doc_mount_chunks */\n// DELETE FROM doc_mount_chunks\n`))).toBe(false)
-  })
-
-  it('nothing outside the links repository, the cascade, the swap and the reaper deletes from doc_mount_*', () => {
-    const offenders = files
-      .map(f => path.relative(ROOT, f))
-      .filter(rel => !ALLOWED.has(rel))
-      .filter(rel => RAW_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
-    expect(offenders).toEqual([])
-  })
-
-  it('only the links repository deletes from doc_mount_file_links', () => {
-    const offenders = files
-      .map(f => path.relative(ROOT, f))
-      .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => RAW_LINK_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
-    expect(offenders).toEqual([])
-  })
-
-  it('only the links repository deletes what hangs from a link: its aliases, meta and subjects (refactor 4.17 Phases 4 and 7)', () => {
-    const RAW_LINK_CHILD_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_link_(aliases|meta|subjects)\b/i
-    const offenders = files
-      .map(f => path.relative(ROOT, f))
-      .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => RAW_LINK_CHILD_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
-    expect(offenders).toEqual([])
-    // And the links repository does delete each of them, inside the one remove.
-    const links = stripComments(fs.readFileSync(path.join(ROOT, LINKS_REPOSITORY), 'utf8'))
-    expect(links).toMatch(/DELETE FROM doc_mount_link_aliases WHERE linkId IN/)
-    expect(links).toMatch(/\['meta', 'doc_mount_link_meta'\], \['subjects', 'doc_mount_link_subjects'\]/)
-  })
-
-  it('no other doc-mount repository issues a raw DELETE at all', () => {
-    const offenders = files
-      .map(f => path.relative(ROOT, f))
-      .filter(rel => /^lib[\\/]database[\\/]repositories[\\/]doc-mount-.*\.repository\.ts$/.test(rel))
-      .filter(rel => !ALLOWED.has(rel))
-      .filter(rel => RAW_DELETE_ANY.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
-    expect(offenders).toEqual([])
-  })
-
-  it('nothing outside the links repository moves a link with a raw update of its path', () => {
-    const offenders = files
-      .map(f => path.relative(ROOT, f))
-      .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => linkUpdateArguments(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
-        .some(args => /\brelativePath\b/.test(args)))
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  ...TREE,
+  name: 'a link moved by a raw update of its path',
+  door: 'docMountFileLinks.moveLink, which derives its policy flags from the new path',
+  find: movesByUpdate,
+  catches: ['await repos.docMountFileLinks.update(id, { relativePath, fileName })'],
+  passes: [
+    'await repos.docMountFileLinks.moveLink(id, { relativePath })',
+    'await repos.docMountFileLinks.update(id, { description })\nlogger.debug("done", { relativePath })',
+  ],
 })

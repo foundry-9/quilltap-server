@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 235 of 554 rows have landed; the last is S13.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 236 of 554 rows have landed; the last is S17.P8 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -286,7 +286,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | #1316 (L062), #1317 (L072) | 2026-12-28 |
 | S4.P8 | The staged-file path goes |  |  |  |  | 2026-12-28 |
 | S17.P6 | Lists of compliant files become searches | S17.P5, S5.P6 |  |  |  | |
-| S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
+| S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | 2027-01-01 |
 | S11.P3 | A project or group is deleted whole |  | B |  | L202 (#1654), L209 (#1655), L216 (#1656), L217 (#1657) | 2027-01-01 |
 | S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206 (#1672), L213 (#1673) | 2027-01-01 |
 | S11.P7 | An archived character keeps its bundle |  | B |  | L204 (#1666) | 2027-01-01 |
@@ -1168,3 +1168,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — The owner's ruling for S12.P9 (#1685): a reply waits 30 seconds for a plugin's listing of its tools (`getToolDefinitions`, `getToolEffects`, `getToolHierarchy`, at one door in the tool registry) and then goes ahead without that plugin's tools. The listing is left running, and a late answer serves a later reply, so a healthy slow MCP server loses its tools for the first reply or so and not for good. Stop ends the wait, and the plugin's card shows the timeout. The row is open again.
 - 2027-01-01 — The owner's rulings of the evening, on the list of choices the rows had made for them: the refusal over a spent daily budget (S7.P4), never adopting another owner's store (S1.P4), and the follow-up choices of S9.P30 and S7.P1 all stand. Two rows are added, which makes 554. S4.P36: returning a chat to Moderated ends that chat's unfinished danger checks, so a check still running cannot store a verdict afterwards and move the chat back (#1665, item 1; the spec had not decided it, because it drops queued work). S9.P34: a private fix, approved as a row.
 - 2027-01-01 — S13.P10 landed with no rework: the `callHost` warning that the hand-off of 2026-12-30 left. A call from the job child to the server still has no time limit; after 60 seconds without an answer it logs one warning that names the request, and a second with the whole wait when the answer or the failure comes. Everything else the entry asks was already in the tree, and the spec's unverified item (a failed npm search read as "no plugins found") was shown to have been real and fixed with L261. No new issue.
+- 2027-01-01 — S17.P8 landed after one rework round; test files only. Six more gates are on `defineFence`, and stale allowances and stale `exclude` entries are gone from the gates for the server, document stores, plugins, processes, pages and the CLI. Its reader found that three allowances removed as stale were still needed: the fence searched for one method name and the files read every row by another. The rework made the search go by the shape of the name, put the three back, and found one more of the kind in the CLI's gate (the download manager's own `https` request, whose allowance the hand-off of 2026-12-31 had removed). What it left is #1689; it proposes a check for a stale `exclude` to S17.P42.

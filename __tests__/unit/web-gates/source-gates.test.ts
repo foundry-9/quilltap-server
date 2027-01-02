@@ -194,6 +194,13 @@ describe.each(ONE_READERS)('one reader of $what', (reader) => {
     expect(oneReaderFindings(reader, reader.readsLib ? [...webFiles, ...libFiles] : webFiles).map((line) => `${line}\n    ${reader.instead}`)).toEqual([])
   })
 
+  it('its one file still reads it', () => {
+    const own = webFiles.filter((file) => file.rel.split('/').pop() === reader.allowedName)
+    expect(own).toHaveLength(1)
+    // Under another name it has no exemption, so its reads are found.
+    expect(oneReaderFindings(reader, [{ rel: 'web/src/app/own.ts', text: own[0].text }])).not.toEqual([])
+  })
+
   const planted: Record<string, string[]> = {
     'shell-bridge.service.ts': ['const bridge = window.quilltap', "if (window['quilltap']) go()", 'const b = (window as unknown as Shell).quilltap', 'globalThis.quilltap?.share(x)'],
     'document-title.service.ts': ["document.title = 'Home'", "this.document.title = name", "window.document.title = 'x'", 'this.title.setTitle(name)', "import { Title } from '@angular/platform-browser'"],

@@ -13,6 +13,7 @@ import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
+import { defineFence } from '../../../helpers/fence';
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree';
 
 // `getRepositories` is mocked for every suite in jest.setup.ts; each case sets it.
@@ -135,16 +136,18 @@ describe('loadSavedToolConfigs', () => {
 describe('one door for saved tool configuration', () => {
   const SCAN = { roots: ['lib', 'server', 'web/src'] };
 
-  /** Lines matching `pattern` in files other than `allowed`, as `file:line`. */
+  /** Lines matching `pattern` in files other than `allowed`, as `file:line`, and each allowed file that has none. */
   function offenders(pattern: RegExp, allowed: readonly string[]): string[] {
     const found: string[] = [];
+    const unused = new Set(allowed);
     for (const { rel, text } of readSourceFiles(SCAN)) {
-      if (allowed.includes(rel)) continue;
       stripComments(text).split('\n').forEach((line, i) => {
-        if (pattern.test(line)) found.push(`${rel}:${i + 1}`);
+        if (!pattern.test(line)) return;
+        if (allowed.includes(rel)) unused.delete(rel);
+        else found.push(`${rel}:${i + 1}`);
       });
     }
-    return found;
+    return [...found, ...[...unused].map((rel) => `${rel}: allowed, and no longer matches`)];
   }
 
   it('no source builds a plugin name from a tool name, or a tool name from a plugin name', () => {
@@ -159,18 +162,34 @@ describe('one door for saved tool configuration', () => {
       ])
     ).toEqual([]);
   });
+});
 
-  it('only tool-configs.ts reads every saved plugin configuration for the tool registry', () => {
-    expect(
-      offenders(/pluginConfigs\.findAll(OrThrow)?\(/, [
-        'lib/plugins/tool-configs.ts',
-        // Not tool lookups: the on/off switches, and whole-instance export and backup.
-        'lib/plugins/enablement.ts',
-        'lib/export/quilltap-export-service.ts',
-        'lib/export/ndjson-writer.ts',
-        'lib/system-tools/export.ts',
-        'lib/backup/backup-service.ts',
-      ])
-    ).toEqual([]);
-  });
+// "Saved tool configuration" is asked of `loadSavedToolConfigs`, which finds the owner of each row.
+defineFence({
+  name: 'every saved plugin configuration read at once',
+  door: 'loadSavedToolConfigs (lib/plugins/tool-configs.ts) for the configuration of a tool',
+  roots: ['lib', 'server', 'web/src'],
+  sees: ['lib/plugins/tool-configs.ts', 'lib/plugins/enablement.ts', 'lib/backup/backup-service.ts'],
+  // By the shape of the name, not a list of them, so that a finder the repository
+  // gets later is seen too. `findByPlugin` and `findById` read one row.
+  find: /\bpluginConfigs\s*[?!]?\s*\.\s*(?:find(?!ByPlugin\b|ById\b)[A-Z]\w*|read[A-Z]\w*)\s*\(/,
+  allowed: {
+    'lib/plugins/tool-configs.ts': { reason: 'the door itself, which keys each row by its owner', matches: 1 },
+    'lib/plugins/enablement.ts': { reason: 'the on/off choice of every plugin, and no configuration', matches: 1 },
+    'lib/export/ndjson-writer.ts': { reason: 'an export of the whole instance, no tool lookup', matches: 2 },
+    'lib/backup/backup-service.ts': { reason: 'a backup of the whole instance, no tool lookup', matches: 1 },
+    'lib/export/quilltap-export-service.ts': { reason: 'an export of the whole instance, no tool lookup', matches: 1 },
+    'lib/system-tools/export.ts': { reason: 'an export of the whole instance, no tool lookup', matches: 1 },
+  },
+  catches: [
+    'const rows = await repos.pluginConfigs.findAll()',
+    'const rows = await getRepositories().pluginConfigs.findAllOrThrow()',
+    'const { rows } = await repos.pluginConfigs.readEvery()',
+    'const choices = await repos.pluginConfigs.findEnablementChoicesOrThrow()',
+    'const rows = await repos.pluginConfigs\n  .findByIds(ids)',
+  ],
+  passes: [
+    "const row = await repos.pluginConfigs.findByPlugin('qtap-plugin-word-count')",
+    'const row = data.pluginConfigs.find((config) => config.enabled)',
+  ],
 });

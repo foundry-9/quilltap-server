@@ -69,7 +69,6 @@ defineFence({
   name: 'a read that decides about an upload kept in the database',
   door: '`withStrictRepositoryFailures(() => …)` around the read, so that a failure ends the operation',
   roots: ['lib', 'server'],
-  exclude: ['lib/database/repositories/'],
   sees: [
     'lib/mount-index/indexed-place.ts', 'lib/mount-index/file-ops.ts', 'lib/mount-index/scanner.ts', 'lib/documents/core/write.ts',
     'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',

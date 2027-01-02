@@ -30,7 +30,7 @@ defineFence({
   door: 'resolveFsAbsolute (lib/mount-index/resolve-fs-absolute.ts), or assertStoreMayBeRead before the path is made',
   roots: ['lib', 'server', 'packages/quilltap/lib'],
   extensions: ['.ts', '.js'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/, 'lib/file-storage/backends/', 'lib/file-storage/scanner.ts', 'lib/file-storage/manager.ts', 'lib/backup/restore/json-stream.ts'],
+  exclude: [/\.generated\.js$/, 'lib/file-storage/backends/'],
   sees: ['lib/mount-index/resolve-fs-absolute.ts', 'lib/pascal/custom-tools.ts', 'packages/quilltap/lib/docs-commands.js', 'server/routes/v1/mount-points/[id]/files/route.ts'],
   find: (file) => [...file.code.matchAll(/(?<!\bbasePath:\s*\w+)\??\.basePath\b|\[['"]basePath['"]\]|(?<=[{,]\s*)\bbasePath\b(?=(?:\s*:\s*\w+)?[^{}:;]*\}\s*=[^=>])|(?<=\(\s*\{[^{}()]*)\bbasePath\b(?=[^{}:]*\}\s*(?::[^)]*)?[),][^\n]*(?:=>|\{\s*$))/gm)]
     .map((match) => ({ ...hitAt(file, Math.max(0, match.index - 30), 80), within: enclosingFunction(file, match.index) })),

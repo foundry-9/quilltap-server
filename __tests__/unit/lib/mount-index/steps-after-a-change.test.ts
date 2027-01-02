@@ -135,7 +135,6 @@ defineFence({
   name: 'a step that follows a change already made',
   door: '`afterChange(…)` (`lib/mount-index/after-change.ts`) around the step, so that its failure is not taken for a failure of the change',
   roots: ['lib', 'server'],
-  exclude: ['lib/database/repositories/'],
   sees: [
     'lib/mount-index/file-ops.ts', 'lib/mount-index/folder-ops.ts', 'lib/mount-index/folder-store-index.ts',
     'lib/documents/core/move.ts', 'lib/files/delete-stored-file.ts', 'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',

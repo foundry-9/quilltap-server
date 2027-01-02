@@ -3,19 +3,19 @@
  * `childProcessEnv` (`lib/process/child-env.ts`), never by inheriting
  * `process.env` whole.
  *
- * - Every module in `lib/` and `server/` that imports
- *   `child_process` or `node-pty` must call `childProcessEnv(` at least as
- *   often as it starts a process, and must not spread `process.env`.
+ * - A module in `lib/` or `server/` that imports `child_process` or `node-pty`
+ *   takes an environment from the door as often as it starts a process, and does
+ *   not spread `process.env`.
  * - Two exceptions start a process that is the server's own: the background-job
  *   child (`processor-host.ts`), which opens the databases, and the development
  *   server that `npm run dev`'s supervisor (`server/dev-supervisor.ts`) starts,
  *   which is the server. Each gets the full environment on purpose.
- * - A module the npm CLI also runs (through the generated core bundle) cannot
- *   import this door, so it takes the environment as an argument. Each such
- *   module names its server caller, which must call `childProcessEnv(`.
- * - The Angular dev server's starter (`server/dev-angular.ts`) runs in that
- *   supervisor, which may not load the logger, so it calls the pure function
- *   under the door, `withoutWithheldEnv(`, instead.
+ * - A module that cannot import the door (the development supervisor's, which may
+ *   not load the logger, and one that the CLI's theme engine bundle carries) calls
+ *   the pure function under it, `withoutWithheldEnv`. Each is named below.
+ * - The instance lock's process probe is in the CLI's core bundle, which cannot
+ *   import the door, so it takes the environment as an argument. It hands on what
+ *   it was given, and each caller in the server gives it one from the door.
  * - The door itself drops the withheld variables, including when a caller
  *   tries to hand one on.
  */
@@ -27,83 +27,104 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { childProcessEnv, CHILD_ENV_WITHHELD_KEYS } from '@/lib/process/child-env'
-import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
+import { defineFence, enclosingFunction, hitAt, type FenceFile, type Hit } from '../../../helpers/fence'
 
-const SCAN_ROOTS = ['lib', 'server']
-
-/** Full environment on purpose: the job child opens the databases; the supervisor starts the server itself. */
-const EXEMPT = new Set(['lib/background-jobs/host/processor-host.ts', 'server/dev-supervisor.ts'])
-
-/**
- * Takes the environment as an argument (it is in the CLI's core bundle, which
- * may not import the logger `childProcessEnv` uses), mapped to the server
- * module that hands it `childProcessEnv()`.
- */
-const ENV_INJECTED = new Map([
-  ['lib/database/backends/sqlite/instance-lock-core.ts', 'lib/database/backends/sqlite/instance-lock.ts'],
-])
-
-/** Cannot load the logger, so it takes the withheld variables out with `withoutWithheldEnv(` itself. */
-const PURE_DOOR = new Set(['server/dev-angular.ts'])
+const DOOR = 'childProcessEnv() (lib/process/child-env.ts) as the `env` of the process'
+const LOCK_CORE = 'lib/database/backends/sqlite/instance-lock-core.ts'
 
 const PROCESS_IMPORT =
   /from\s+['"](node:)?child_process['"]|require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)|from\s+['"]node-pty['"]|import\(\s*['"]node-pty['"]\s*\)|require\(\s*['"]node-pty['"]\s*\)/
-/** A call that starts a process. `promisify(execFile)` is not a call. */
+/**
+ * A call that starts a process. `promisify(execFile)` is not a call, and a method
+ * named `spawn` (the PTY manager's own) is a declaration.
+ */
 const PROCESS_CALL =
-  /(?<![.\w])(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|ptySpawn|execAsync|execFileAsync)\s*\(/g
-const ENV_SPREAD = /\.\.\.\s*process\.env\b/
+  /(?<![.\w])(?<!\basync\s+)(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork|ptySpawn|execAsync|execFileAsync)\s*\(/g
+const FROM_THE_DOOR = /\b(?:childProcessEnv|withoutWithheldEnv)\s*\(/g
+/** A pair of parentheses inside an argument, with one more pair in it. */
+const NESTED = '\\((?:[^()]|\\([^()]*\\))*\\)'
+const ENV_SPREAD = /\.\.\.\s*process\.env\b/g
 
-/** Comments are stripped, so a mention in prose is not a call. */
-function sourceFiles() {
-  return readSourceFiles({
-    roots: SCAN_ROOTS,
-    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
-    includeTests: true,
-    exclude: [/(^|\/)(dist|build|__tests__)\//, /\.test\.tsx?$/],
-  }).map(({ rel, text }) => ({ rel, text: stripComments(text) }))
+/** The process starts a module has beyond its environments from the door, and each `...process.env`. */
+function wholeEnvironments(file: FenceFile): Hit[] {
+  if (!PROCESS_IMPORT.test(file.code)) return []
+  const starts = [...file.code.matchAll(PROCESS_CALL)]
+  const doors = file.code.match(FROM_THE_DOOR)?.length ?? 0
+  return [...starts.slice(doors), ...file.code.matchAll(ENV_SPREAD)]
+    .map((match) => ({ ...hitAt(file, match.index, 100), within: enclosingFunction(file, match.index) }))
 }
 
-describe('child process environment chokepoint', () => {
-  const starters = sourceFiles()
-    .filter(({ text }) => PROCESS_IMPORT.test(text))
+const TREE = { roots: ['lib', 'server'], extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'] } as const
+const IMPORT = "import { execFileSync, spawn } from 'node:child_process'\n"
 
-  it('finds the modules that start processes (the scan is not empty)', () => {
-    expect(starters.map((s) => s.rel)).toEqual(expect.arrayContaining(['lib/terminal/pty-manager.ts']))
-  })
+defineFence({
+  ...TREE,
+  name: 'a process started with the whole environment of the server',
+  door: DOOR,
+  sees: ['lib/terminal/pty-manager.ts', 'lib/backup/backup-service.ts', 'server/dev-angular.ts'],
+  find: wholeEnvironments,
+  allowed: {
+    'lib/background-jobs/host/processor-host.ts': { reason: 'the job child opens the databases', matches: 2 },
+    'server/dev-supervisor.ts': { reason: 'the process it starts is the server itself', matches: 5 },
+    [LOCK_CORE]: { reason: 'takes the environment as an argument, which the next two fences hold', matches: 2 },
+  },
+  catches: [
+    `${IMPORT}spawn('zip', args)`,
+    `${IMPORT}spawn('zip', args, { env: { ...process.env } })`,
+    `${IMPORT}execFileSync('ps', args, { env: childProcessEnv() })\nspawn('zip', args)`,
+    `${IMPORT}spawn('zip', args, { env: childProcessEnv({ ...process.env }) })`,
+  ],
+  passes: [
+    `${IMPORT}spawn('zip', args, { env: childProcessEnv() })`,
+    `${IMPORT}const run = promisify(execFile)`,
+    'const copy = { ...process.env }',
+  ],
+})
 
-  it('every module that starts a process builds its environment with childProcessEnv', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of starters) {
-      if (EXEMPT.has(rel) || ENV_INJECTED.has(rel)) continue
-      // A method named `spawn` (the PTY manager's own) is a declaration, not a call.
-      const calls = (text.match(PROCESS_CALL) ?? []).length - (text.match(/\basync\s+spawn\s*\(/g) ?? []).length
-      const door = PURE_DOOR.has(rel) ? /\bwithoutWithheldEnv\s*\(/g : /\bchildProcessEnv\s*\(/g
-      const doors = (text.match(door) ?? []).length
-      if (calls > 0 && doors < calls) offenders.push(`${rel}: ${calls} process start(s), ${doors} childProcessEnv() call(s)`)
-      if (ENV_SPREAD.test(text)) offenders.push(`${rel}: spreads process.env`)
-    }
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: "the instance lock's probe with an environment of its own",
+  door: '`{ ...options, env }`, with the environment that the caller gave',
+  roots: [LOCK_CORE],
+  sees: [LOCK_CORE],
+  // The options are the last argument of the call itself: its parentheses are counted.
+  find: new RegExp(`(?<![.\\w])(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)\\s*\\((?!(?:[^()]|${NESTED})*\\{\\s*\\.\\.\\.options,\\s*env\\s*\\}\\s*\\))`),
+  catches: [
+    "execFileSync('ps', ['-p', pid], options);",
+    "execFileSync('ps', ['-p', pid], { ...options, env: process.env });",
+    "const out = mac ? execFileSync('ps', ['-p', String(pid)], options) : execFileSync('tasklist', args, { ...options, env });",
+  ],
+  passes: ["execFileSync('ps', ['-p', String(pid)], { ...options, env }).trim();"],
+})
 
-  it('a module that takes its environment as an argument starts processes only with it, and its server caller builds it with childProcessEnv', () => {
-    const files = new Map(sourceFiles().map(({ rel, text }) => [rel, text]))
-    for (const [rel, caller] of ENV_INJECTED) {
-      const text = files.get(rel)
-      expect(text).toBeDefined()
-      expect(starters.map((s) => s.rel)).toContain(rel)
-      expect(ENV_SPREAD.test(text!)).toBe(false)
-      // Every process start passes the argument through: `{ ...options, env }`.
-      const calls = (text!.match(PROCESS_CALL) ?? []).length
-      expect((text!.match(/\{\s*\.\.\.options,\s*env\s*\}/g) ?? []).length).toBe(calls)
-      expect(files.get(caller)).toMatch(/\bchildProcessEnv\s*\(/)
-    }
-  })
+defineFence({
+  ...TREE,
+  name: "the instance lock's probe asked with the whole environment",
+  door: '`env: childProcessEnv()`',
+  sees: ['lib/database/backends/sqlite/instance-lock.ts', 'lib/files/staged-swap.ts'],
+  // Whatever the first argument is. The function's own declaration is no call.
+  find: new RegExp(`(?<!\\bfunction\\s+)\\b(?:pid|corePid)LooksLikeNode\\((?:[^(),]|${NESTED})+,(?!\\s*\\{\\s*env:\\s*(?:childProcessEnv|withoutWithheldEnv)\\()`),
+  catches: [
+    'const node = pidLooksLikeNode(pid, { env: process.env })',
+    'const node = corePidLooksLikeNode(lock.pid, { log })',
+    'const node = corePidLooksLikeNode(Number(pidOf(lock, 0)), { env: process.env })',
+  ],
+  passes: ['const node = corePidLooksLikeNode(pid, { env: childProcessEnv(), log })', 'const node = pidLooksLikeNode(pid)'],
+})
 
-  it('the exemption list holds only modules that still start processes', () => {
-    for (const rel of EXEMPT) {
-      expect(starters.map((s) => s.rel)).toContain(rel)
-    }
-  })
+defineFence({
+  ...TREE,
+  name: 'the pure function under the door, called past it',
+  door: DOOR,
+  sees: ['lib/process/child-env.ts', 'lib/process/withheld-env.ts', 'server/dev-angular.ts'],
+  find: /\bwithoutWithheldEnv\s*\(/,
+  allowed: {
+    'lib/process/withheld-env.ts': { reason: 'where the function is written', matches: 1 },
+    'lib/process/child-env.ts': { reason: 'the door itself, which adds the log line', matches: 1 },
+    'lib/files/staged-swap.ts': { reason: "carried by the CLI's theme engine bundle, so it imports little", matches: 1 },
+    'server/dev-angular.ts': { reason: "runs in the development supervisor, which may not load the logger", matches: 1 },
+  },
+  catches: ["spawn('zip', args, { env: withoutWithheldEnv(process.env) })"],
+  passes: ["spawn('zip', args, { env: childProcessEnv() })", "export { withoutWithheldEnv } from '@/lib/process/withheld-env'"],
 })
 
 describe('childProcessEnv', () => {

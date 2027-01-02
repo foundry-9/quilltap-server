@@ -15,81 +15,49 @@
  * So nothing updates a chunk row through the repository except
  * `updateEmbedding`, and no raw SQL sets `content` on `doc_mount_chunks`.
  * To change a file's text in the index, replace its link's chunks.
- *
- * Shipped migrations (`migrations/scripts/`) are history and exempt: they run
- * at start-up, before any job.
  */
 
-import fs from 'fs'
-import path from 'path'
-import { listSourceFiles } from '../../../helpers/source-tree'
+import { defineFence, hitAt } from '../../../helpers/fence'
 
-const ROOT = process.cwd()
+const CHUNKS_REPOSITORY = 'lib/database/repositories/doc-mount-chunks.repository.ts'
+const DOOR = "docMountChunks.replaceForLink, which writes a link's chunks under new ids"
 
-const CHUNKS_REPOSITORY = path.join('lib', 'database', 'repositories', 'doc-mount-chunks.repository.ts')
+const TREE = {
+  roots: ['lib', 'server', 'scripts', 'migrations', 'plugins'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+  sees: [CHUNKS_REPOSITORY, 'lib/mount-index/orphan-store-reaper.ts'],
+} as const
 
-const SCANNED_ROOTS = ['lib', 'server', 'scripts', 'migrations', 'plugins']
-const EXEMPT_DIRS = ['migrations/scripts']
+defineFence({
+  ...TREE,
+  name: 'a chunk row updated through the repository',
+  door: DOOR,
+  find: /docMountChunks\s*\.\s*(?:update|updateMany|upsert\w*)\s*\(/,
+  catches: ['await repos.docMountChunks.update(id, { content })', 'await repos.docMountChunks.upsertByKey(row)'],
+  passes: ['await repos.docMountChunks.updateEmbedding(id, vector)', "const byChunk = 'docMountChunks.update'"],
+})
 
-/** A repository call that rewrites an existing chunk row. */
-const REPOSITORY_UPDATE = /docMountChunks\s*\.\s*(?:update|updateMany|upsert\w*)\s*\(/
 /** What follows the SET of every raw `UPDATE doc_mount_chunks`. */
 const RAW_UPDATE = /UPDATE\s+["'`]?doc_mount_chunks["'`]?\s+SET\b([\s\S]{0,400})/gi
 
-/** The columns a raw update sets: the text between its SET and its first WHERE. */
-function setClause(afterSet: string): string {
-  return afterSet.split(/\bWHERE\b/i)[0]
-}
+defineFence({
+  ...TREE,
+  name: "a chunk's content set in SQL",
+  door: DOOR,
+  // The columns it sets are what stands between its SET and its first WHERE.
+  find: (file) => [...file.code.matchAll(RAW_UPDATE)]
+    .filter((match) => /\bcontent\b/.test(match[1].split(/\bWHERE\b/i)[0]))
+    .map((match) => hitAt(file, match.index, 120)),
+  catches: ["db.prepare('UPDATE doc_mount_chunks SET content = ? WHERE id = ?')"],
+  passes: [`db.prepare('UPDATE "doc_mount_chunks" SET embedding = NULL WHERE content = ?')`],
+})
 
-/** Every scanned source file, as an absolute path. */
-function sourceFiles(): string[] {
-  return listSourceFiles({
-    roots: SCANNED_ROOTS,
-    extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
-    includeTests: true,
-    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//],
-  }).map((rel) => path.join(ROOT, rel))
-}
-
-describe('a document-store chunk\'s text never changes under its id', () => {
-  const files = sourceFiles()
-
-  it('scans the source tree', () => {
-    expect(files.length).toBeGreaterThan(100)
-    expect(files).toContain(path.join(ROOT, CHUNKS_REPOSITORY))
-  })
-
-  it('no caller updates a chunk row through the repository', () => {
-    const offenders = files
-      .filter(file => REPOSITORY_UPDATE.test(fs.readFileSync(file, 'utf8')))
-      .map(file => path.relative(ROOT, file))
-    expect(offenders).toEqual([])
-  })
-
-  it('no raw SQL sets a chunk\'s content', () => {
-    const offenders: string[] = []
-    for (const file of files) {
-      const text = fs.readFileSync(file, 'utf8')
-      for (const match of text.matchAll(RAW_UPDATE)) {
-        if (/\bcontent\b/.test(setClause(match[1]))) offenders.push(path.relative(ROOT, file))
-      }
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('the patterns catch what they are for', () => {
-    expect(REPOSITORY_UPDATE.test('await repos.docMountChunks.update(id, { content })')).toBe(true)
-    expect(REPOSITORY_UPDATE.test('await repos.docMountChunks.updateEmbedding(id, vector)')).toBe(false)
-    const afterSet = (sql: string) => [...sql.matchAll(RAW_UPDATE)].map(m => setClause(m[1]))
-    expect(afterSet('UPDATE doc_mount_chunks SET content = ? WHERE id = ?').some(s => /\bcontent\b/.test(s))).toBe(true)
-    expect(afterSet('UPDATE "doc_mount_chunks" SET embedding = NULL WHERE content = ?').some(s => /\bcontent\b/.test(s))).toBe(false)
-  })
-
-  it('the repository itself rewrites a row only to set its vector', () => {
-    const text = fs.readFileSync(path.join(ROOT, CHUNKS_REPOSITORY), 'utf8')
-    const patches = [...text.matchAll(/this\._update\(\s*\w+\s*,\s*\{([\s\S]*?)\}/g)].map(m => m[1].trim())
-    expect(patches).toEqual(['embedding,'])
-    // New chunks are new rows: a replace mints an id for each.
-    expect(text).toMatch(/replaceForLink[\s\S]*?id: this\.generateId\(\)/)
-  })
+defineFence({
+  name: 'a chunk row rewritten by its own repository with more than its vector',
+  door: DOOR,
+  roots: [CHUNKS_REPOSITORY],
+  sees: [CHUNKS_REPOSITORY],
+  find: /this\._update\((?!\s*\w+\s*,\s*\{\s*embedding,?\s*\}\s*(?:as\s[^)]*)?\))/,
+  catches: ['await this._update(id, { content, embedding })', 'await this._update(id, patch)'],
+  passes: ['const updated = await this._update(id, {\n  embedding,\n} as Partial<DocMountChunk>)'],
 })

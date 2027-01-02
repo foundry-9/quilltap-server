@@ -131,7 +131,7 @@ defineFence({
   door: 'nothing: the guard has refused, and the refusal stands. Another reason is a decision (MAY_WRITE_WHEN_DISABLED, in this test)',
   roots: ['lib', 'server', 'migrations', 'scripts', 'packages/quilltap/lib'],
   extensions: ['.ts', '.tsx', '.js', '.mjs'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/],
+  exclude: [/\.generated\.js$/],
   sees: ['lib/mount-index/store-write-guard.ts', 'lib/mount-index/sync/apply-store.ts'],
   // By the module as well as by the name, so that no local name hides it; and in
   // the files that may, no second name and no export from there.
@@ -381,7 +381,7 @@ defineFence({
   door: 'storeMountFile, or runAlbumSave for a picture in an album; a writer of its own asks guardStoreWriteById first',
   roots: ['lib', 'server', 'migrations', 'scripts', 'packages/quilltap/lib'],
   extensions: ['.ts', '.tsx', '.js', '.mjs'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/],
+  exclude: [/\.generated\.js$/],
   sees: [
     'lib/mount-index/store-file.ts',
     'lib/photos/save-image-to-album.ts',
@@ -515,7 +515,7 @@ defineFence({
   door: 'the doc-mount repositories, behind a door that asks the guard',
   roots: ['lib', 'server', 'scripts', 'packages/quilltap/lib'],
   extensions: ['.ts', '.tsx', '.js', '.mjs'],
-  exclude: ['lib/database/', /(^|\/)dist\//, /\.generated\.js$/],
+  exclude: ['lib/database/', /\.generated\.js$/],
   sees: ['lib/mount-index/swap-store.ts', 'packages/quilltap/lib/maintenance-commands.js'],
   find: /\b(?:UPDATE|INSERT(?:\s+OR\s+\w+)?\s+INTO|DELETE\s+FROM)\s+["'`]?doc_mount_(?:file_links|files|documents|blobs|chunks|folders|link_\w+)\b/gi,
   allowed: SQL_WITHOUT_ASKING,
@@ -530,7 +530,6 @@ defineFence({
   name: "a stored file's record is changed only once its store was asked",
   door: 'guardLinkStore for what a person asked, linkStoreTakesWrites for Quilltap\'s own records (lib/files/link-store-guard.ts)',
   roots: ['lib', 'server'],
-  exclude: ['lib/database/repositories/'],
   sees: ['lib/chat-files.ts', 'server/routes/v1/images/[id]/route.ts', 'lib/services/lantern-notifications/writer.ts'],
   find: (file) => [...file.code.matchAll(/\bdocMountLinkMeta\s*\.\s*(?:add|remove|upsert|set)\w*\s*\(|\bdocMountFileLinks\s*\.\s*(?:removeSubject|updateReplacedFile|updateDescription)\w*\s*\(|\bdocMountBlobs\s*\.\s*update\w+\s*\(/g)]
     .filter((match) => !ASKS_FOR_LINK.some((asks) => asks.test(outermostFunction(file, match.index))))

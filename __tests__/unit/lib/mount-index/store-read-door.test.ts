@@ -62,7 +62,7 @@ defineFence({
   door: 'storeMayBeRead (lib/mount-index/capabilities.ts) or docMountPoints.findReadable for a reader; storeIsFrozen for a label; the guard for a writer',
   roots: ['lib', 'server', 'web/src/app', 'packages/quilltap/lib'],
   extensions: ['.ts', '.js'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/, /\.spec\.ts$/],
+  exclude: [/\.generated\.js$/],
   sees: ['lib/mount-index/scan-runner.ts', 'lib/mount-index/watcher.ts', 'lib/pascal/workbench.ts', 'lib/startup/reconcile-embedding-dimensions.ts'],
   find: (file) => [...file.code.matchAll(new RegExp(
     // Not a copy of the value into another record (`enabled: mp.enabled,`): nothing is decided by that.
@@ -124,7 +124,7 @@ defineFence({
   door: 'storeMayBeRead (lib/mount-index/capabilities.ts) or docMountPoints.findReadable, for a reader',
   roots: ['lib', 'server', 'web/src/app', 'packages/quilltap/lib'],
   extensions: ['.ts', '.js'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/, /\.spec\.ts$/],
+  exclude: [/\.generated\.js$/],
   sees: ['lib/mount-index/reach.ts', 'lib/pascal/tool-preset-pool.ts', 'packages/quilltap/lib/docs-commands.js'],
   find: (file) => [...file.code.matchAll(/(?<!function )\b(?:storeIsFrozen|deriveMountCapabilities)\(/g)]
     .map((match) => ({ ...hitAt(file, match.index, match[0].length + 30), within: enclosingFunction(file, match.index) })),

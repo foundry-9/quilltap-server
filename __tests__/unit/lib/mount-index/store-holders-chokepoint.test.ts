@@ -14,7 +14,6 @@ defineFence({
   door: DOOR,
   roots: ROOTS,
   extensions: ['.ts', '.mts', '.js', '.mjs'],
-  exclude: ['lib/cli-core/'],
   sees: ['lib/mount-index/reach.ts', 'lib/mount-index/store-admin.ts', 'lib/tools/handlers/doc-edit/shared.ts'],
   find: /\bfindByStorePointer\w*/,
   allowed: {
@@ -33,7 +32,6 @@ defineFence({
   door: DOOR,
   roots: ROOTS,
   extensions: ['.ts', '.mts', '.js', '.mjs'],
-  exclude: ['lib/cli-core/'],
   sees: ['lib/mount-index/reach.ts', 'lib/mount-index/deconvert-rule.ts', 'server/routes/v1/projects/[id]/actions/files.ts'],
   find: [/\bclassifyMount\s*\(/, /\bclassifyMount\s+as\b/, /=\s*classifyMount\b(?!\s*\()/, /[(,:]\s*classifyMount\s*[,)}]/],
   allowed: {
@@ -57,7 +55,6 @@ defineFence({
   door: DOOR,
   roots: ROOTS,
   extensions: ['.ts', '.mts', '.js', '.mjs'],
-  exclude: ['lib/cli-core/'],
   sees: ['lib/mount-index/store-holders.ts', 'lib/database/repositories/archived-vaults.ts'],
   find: [
     /\bfindHoldersOfStores\b/,
@@ -91,7 +88,6 @@ defineFence({
   door: DOOR,
   roots: ROOTS,
   extensions: ['.ts', '.mts', '.js', '.mjs'],
-  exclude: ['lib/cli-core/', 'lib/database/repositories/'],
   sees: ['lib/pascal/workbench.ts', 'lib/mount-index/store-admin.ts'],
   find: [
     /\.(?:characterDocumentMountPointId|officialMountPointId)\b\)?\s*[!=]==?(?![=\s]*(?:null|undefined)\b)/,
@@ -117,7 +113,6 @@ defineFence({
   name: 'the answer of the door replaced when it fails',
   door: 'let the failed read through: it refuses the act',
   roots: ['lib', 'server', 'migrations', 'scripts'],
-  exclude: ['lib/cli-core/'],
   sees: ['lib/mount-index/store-admin.ts', 'lib/mount-index/archived-owner.ts'],
   find: /\b(?:holdersOfStores?|classifyMountOrThrow)\((?:[^()]|\([^()]*\))*\)\s*\.catch\(/,
   catches: ['const holders = await holdersOfStore(id).catch(() => [])', 'const owner = await classifyMountOrThrow(idOf(store)).catch(() => null)'],

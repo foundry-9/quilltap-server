@@ -20,7 +20,7 @@ import { defineFence } from '../../../helpers/fence'
 const TREE = {
   roots: ['lib', 'server', 'web/src', 'scripts', 'packages/quilltap/lib'],
   extensions: ['.ts', '.mts', '.js', '.mjs'],
-  exclude: [/(^|\/)dist\//, /\.generated\.js$/],
+  exclude: [/\.generated\.js$/],
   sees: [
     'lib/mount-index/store-ref.ts',
     'lib/doc-edit/path-resolver.ts',
