@@ -56,7 +56,7 @@ function wantedIds(wanted: ReadonlySet<ReplaceTargetId>): MessageTargetId[] {
 }
 
 /**
- * The chats worth reading: those the index says hold the term, when the
+ * The chats worth reading: those whose text holds the term, when the
  * matcher has text a case-folding scan can narrow by; every chat otherwise.
  */
 async function candidateChats(run: ReplaceRun): Promise<ChatMetadata[]> {
@@ -66,7 +66,12 @@ async function candidateChats(run: ReplaceRun): Promise<ChatMetadata[]> {
     log.debug('No prefilter for this term; reading every chat', { chats: chats.length });
     return chats;
   }
-  const holding = new Set(await getRepositories().chats.findChatIdsWithMessageText(prefilter));
+  const holding = new Set(
+    await getRepositories().chats.findChatIdsWithMessageText(
+      prefilter,
+      chats.map((chat) => chat.id)
+    )
+  );
   const candidates = chats.filter((chat) => holding.has(chat.id));
   log.debug('Narrowed the chats to read', { chats: chats.length, candidates: candidates.length });
   return candidates;

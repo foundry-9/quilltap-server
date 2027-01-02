@@ -108,7 +108,7 @@ describe('messages', () => {
     repos.chats.findChatIdsWithMessageText.mockResolvedValue(['a', 'c']);
   });
 
-  it('reads only the chats the index says hold the term, and never a theme conversation', async () => {
+  it('reads only the chats that hold the term, and never looks in a theme conversation', async () => {
     repos.chats.getMessages.mockResolvedValue([
       line('m1', 'Old Town at night. Old Town at dawn.'),
       line('m2', 'Old Town welcomes you', { systemSender: 'host' }),
@@ -117,7 +117,7 @@ describe('messages', () => {
 
     const previews = await messagesHandler.scan(run, wanted('messages', 'staff-messages'));
 
-    expect(repos.chats.findChatIdsWithMessageText).toHaveBeenCalledWith('Old Town');
+    expect(repos.chats.findChatIdsWithMessageText).toHaveBeenCalledWith('Old Town', ['a', 'b']);
     expect(repos.chats.getMessages.mock.calls.map((call) => call[0])).toEqual(['a']);
     expect(previews.map((p) => [p.id, p.records, p.occurrences])).toEqual([
       ['messages', 1, 2],

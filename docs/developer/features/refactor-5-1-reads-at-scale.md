@@ -109,7 +109,7 @@ Also left out, with the reason:
 | L251 (#1186) | high | Global search loads every matching memory of every character, vectors included | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P6 |
 | L257 (#1361) | medium | Recall loads every memory that mentions an anchor name, on each turn | `lib/memory/recall/gather.ts` `gather`, `gatherText` | traced | S13.P7 |
 | L255 (#1363) | medium | A conversation search decompresses the text of every chunk to return about ten | `lib/scriptorium/conversation-search.ts` `searchConversationChunks` | traced | S13.P8 |
-| L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
+| L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 (#1651) |
 | L261 (#1445) | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
 | L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 (#1513) |
 | L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 (#1601) |
@@ -901,3 +901,11 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - The row was built from a brief meant for a coding tool outside the run, by two agents one after the other, and landed from the second build. It had one reader (D26).
 - Left: #1602.
 
+**S13.P9, 2027-01-01. The Conversations tab asks the index.** L253 is closed (#1651). Built outside the run from a brief written without building the row, returned as one commit, read by one reader and landed by the coordinator.
+
+- `chats.findChatIdsMatching(text, chatIds)` asks the message index through `buildFtsMatchExpression`, with the search bar's eligibility rule, so posts by the staff are not searched. Words match whole, the last by its beginning.
+- A term the index cannot serve (single letters, punctuation) and, by the owner's ruling of this date, a term holding any letter of a script written without spaces keep the scan by any part. The check is the file's own `UNSPACED_SCRIPT`, the one `findMessageIdsByPhrase` uses.
+- The scan, for this search and for Search & Replace, goes 20 chats to a statement inside `forEachRow`. `findChatIdsWithMessageText` stays for Search & Replace, now with a required list of chats.
+- Blank text, no chats and text over 1,000 characters answer none without a query. A failed index read throws; there is no fallback to the scan.
+- Departures: none. At the landing the help sentence about the search bar was narrowed to its **Messages** category, and the route's comment names the other reasons for the scan.
+- Left: #1652. The search bar's own gap for scripts without spaces is #1645.

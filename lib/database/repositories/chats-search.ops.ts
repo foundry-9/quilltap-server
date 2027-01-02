@@ -33,10 +33,19 @@ import {
   type MessageReplacement,
 } from '@/lib/search-replace/message-plan';
 import { getErrorMessage } from '@/lib/error-utils';
+import { chunkArray } from '@/lib/utils/chunk';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
+
+/**
+ * How many chats one text-scanning statement reads at a time: one statement
+ * decompresses every message of its chats, and nothing else is answered until
+ * it ends.
+ */
+const CHATS_PER_TEXT_SCAN = 20;
 
 /** What global search needs of a chat: its title, who is seated in it, and what a result shows. */
 const GLOBAL_SEARCH_CHAT_COLUMNS = ['id', 'title', 'participants', 'messageCount', 'createdAt', 'updatedAt'] as const;
@@ -201,12 +210,6 @@ function buildLikeSearchSql(
  */
 const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-/** Narrows {@link ChatSearchReplaceOps.findChatIdsWithMessageText}. */
-export interface FindChatIdsWithMessageTextOptions {
-  /** Scan only these chats. Omitted: every chat. */
-  chatIds?: readonly string[];
-}
-
 /** How a replace over a chat's messages matches, and which classes of row it rewrites. */
 export interface MessageReplaceOptions {
   /** Defaults to an exact, case-sensitive substring match. */
@@ -279,47 +282,129 @@ export class ChatSearchReplaceOps {
   }
 
   /**
-   * The chats that hold `likeText` in a message's text, as a case-folding
-   * substring scan: the candidates a replace across every chat needs to look
-   * at, so it does not read every conversation in the instance. The scan
-   * folds ASCII letter case only, so hand it a matcher's `prefilterText`,
-   * never a raw search term.
-   *
-   * `options.chatIds` narrows the scan to those chats (a character's
-   * Conversations tab searches only its own); an empty list answers `[]`
-   * without a query. Omitted, every chat in the instance is scanned.
-   *
-   * Rethrows: a failed scan must not look like "no chat holds the term",
-   * which would end a replace having silently skipped every message.
+   * Scan compressed message text across `chatIds` for those holding a message
+   * that meets `condition` (SQL over the alias `mm`), 20 chats at a time,
+   * giving the event loop its turns between statements.
    */
-  async findChatIdsWithMessageText(
-    likeText: string,
-    options: FindChatIdsWithMessageTextOptions = {}
+  private async scanChatIdsByMessageSql(
+    chatIds: readonly string[],
+    condition: string,
+    params: readonly unknown[]
   ): Promise<string[]> {
-    return safeQuery(async () => {
-      const { chatIds } = options;
-      if (chatIds && chatIds.length === 0) {
-        logger.debug('No chats to scan for message text');
-        return [];
-      }
-      const pattern = `%${escapeLikeLiteral(likeText)}%`;
-      const scope = chatIds ? sqlInList(chatIds) : null;
+    const found = new Set<string>();
+    await forEachRow(chunkArray(chatIds, CHATS_PER_TEXT_SCAN), async (group) => {
+      const scope = sqlInList(group);
       const rows = await rawQuery<Array<{ chatId: string }>>(
         `SELECT DISTINCT mm."chatId" AS chatId
            FROM "chat_messages" mm
-          WHERE mm."type" = 'message'
-            AND mm."role" IN ('USER','ASSISTANT')${scope ? `
-            AND mm."chatId" IN ${scope.sql}` : ''}
+          WHERE mm."chatId" IN ${scope.sql}
+            AND (${condition})`,
+        [...scope.params, ...params]
+      );
+      for (const row of rows) found.add(row.chatId);
+    });
+    return [...found];
+  }
+
+  /**
+   * A person's search for which of `chatIds` hold `text` in what was said
+   * (such as a character's Conversations tab). Distinct from
+   * {@link findChatIdsWithMessageText}, which serves Search & Replace and must
+   * scan substrings and staff lines: this method asks the FTS5 message index by
+   * whole words (with the last word as a prefix), over spoken messages only (no
+   * staff post, announcement, tool result or system note), and reads message
+   * text only for what the index cannot serve (single letters, punctuation
+   * alone, or any term containing a letter of a script written without spaces),
+   * 20 chats at a time.
+   *
+   * Throws on a failed read: a search that could not be read must never look
+   * like "no conversations found".
+   */
+  async findChatIdsMatching(text: string, chatIds: readonly string[]): Promise<string[]> {
+    if (chatIds.length === 0 || text.trim().length === 0) {
+      return [];
+    }
+    if (text.length > MAX_SEARCH_QUERY_LENGTH) {
+      logger.warn('Chat message search text exceeds maximum length', {
+        queryLength: text.length,
+        maxLength: MAX_SEARCH_QUERY_LENGTH,
+      });
+      return [];
+    }
+    const plan = buildFtsMatchExpression(text);
+    return safeQuery(async () => {
+      if (plan.kind === 'fts' && !UNSPACED_SCRIPT.test(text)) {
+        const scope = sqlInList(chatIds);
+        const rows = await rawQuery<Array<{ chatId: string }>>(
+          `SELECT DISTINCT mm."chatId" AS chatId
+             FROM "chat_messages_fts" f
+             JOIN "chat_messages_fts_map" x ON x."ftsId" = f.rowid
+             JOIN "chat_messages" mm        ON mm."id" = x."messageId"
+            WHERE "chat_messages_fts" MATCH ?
+              AND ${chatMessageFtsEligibilitySql('mm')}
+              AND mm."chatId" IN ${scope.sql}`,
+          [plan.match, ...scope.params]
+        );
+        const found = rows.map((row) => row.chatId);
+        logger.debug('Matched chats by message text', {
+          chatsAsked: chatIds.length,
+          found: found.length,
+          via: 'index',
+        });
+        return found;
+      }
+
+      const pattern = plan.kind === 'fallback' ? plan.likePattern : `%${escapeLikeLiteral(text)}%`;
+      const found = await this.scanChatIdsByMessageSql(
+        chatIds,
+        `${chatMessageFtsEligibilitySql('mm')} AND qt_text(mm."content") LIKE ? ESCAPE '\\'`,
+        [pattern]
+      );
+      logger.debug('Matched chats by message text', {
+        chatsAsked: chatIds.length,
+        found: found.length,
+        via: 'messages',
+      });
+      return found;
+    }, 'Failed to find chats matching message text', { chatsAsked: chatIds.length });
+  }
+
+  /**
+   * The Search & Replace substring scan: which of `chatIds` hold `likeText` in
+   * a USER or ASSISTANT message's `content` or `opaqueContent` (staff posts
+   * included), scanned 20 chats at a time. Distinct from
+   * {@link findChatIdsMatching}, which serves a person's search through the
+   * whole-word index over spoken lines only: a replace must find part of a word
+   * and both texts of a staff post. The scan folds ASCII letter case only, so
+   * hand it a matcher's `prefilterText`, never a raw search term.
+   *
+   * Throws on a failed read: a failed scan must not look like "no chat holds
+   * the term", which would end a replace having silently skipped every message.
+   */
+  async findChatIdsWithMessageText(
+    likeText: string,
+    chatIds: readonly string[]
+  ): Promise<string[]> {
+    return safeQuery(async () => {
+      if (chatIds.length === 0) {
+        logger.debug('Found chats holding message text', { chatsAsked: 0, found: 0 });
+        return [];
+      }
+      const pattern = `%${escapeLikeLiteral(likeText)}%`;
+      const found = await this.scanChatIdsByMessageSql(
+        chatIds,
+        `mm."type" = 'message'
+            AND mm."role" IN ('USER','ASSISTANT')
             AND (qt_text(mm."content") LIKE ? ESCAPE '\\'
                  OR qt_text(mm."opaqueContent") LIKE ? ESCAPE '\\')`,
-        [...(scope ? scope.params : []), pattern, pattern]
+        [pattern, pattern]
       );
       logger.debug('Found chats holding message text', {
-        chats: rows.length,
-        scopedTo: chatIds ? chatIds.length : 'all',
+        chatsAsked: chatIds.length,
+        found: found.length,
       });
-      return rows.map(row => row.chatId);
-    }, 'Failed to find chats holding message text');
+      return found;
+    }, 'Failed to find chats holding message text', { chatsAsked: chatIds.length });
   }
 
   /**

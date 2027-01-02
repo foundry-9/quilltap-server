@@ -6,8 +6,8 @@
  *
  * The page is now cut from the chat rows alone (sorted on stored activity),
  * and only the page's chats have their messages read. A search term matches
- * titles from the rows and message text through one scoped query, so a search
- * reads no transcript to decide what matches.
+ * titles from the rows and message text through `chats.findChatIdsMatching`, so
+ * a search reads no transcript to decide what matches.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
@@ -32,6 +32,8 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
   readStoredFileBytes: jest.fn(async () => null),
   storedFileUrl: (linkId: string) => `/api/v1/files/${linkId}`,
 }))
+
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const { handleGet } = require('@/server/routes/v1/characters/[id]/handlers/get')
 
@@ -133,41 +135,38 @@ function chatsRequest(query: string): any {
 describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
   let chats: FixtureChat[]
   let messagesOf: Map<string, FixtureMessage[]>
+  let repos: FakeRepositories
   let ctx: any
 
   beforeEach(() => {
     chats = buildChats()
     messagesOf = new Map(chats.map((c, i) => [c.id, buildMessages(c.id, i)]))
-    ctx = {
-      user: { id: 'user-1' },
-      repos: {
-        characters: {
-          findByIdRaw: jest.fn(async () => CHARACTER),
-          findById: jest.fn(async () => CHARACTER),
-        },
-        chats: {
-          findByCharacterId: jest.fn(async () => chats.map((c) => ({ ...c }))),
-          getMessages: jest.fn(async (chatId: string) => (messagesOf.get(chatId) ?? []).map((m) => ({ ...m }))),
-          findChatIdsWithMessageText: jest.fn(async () => [] as string[]),
-        },
-        projects: { findById: jest.fn(async () => null) },
-        conversationChunks: { countByChatIds: jest.fn(async () => new Map()) },
-        tags: { findById: jest.fn(async () => null) },
-        memories: { countByChatId: jest.fn(async () => 0) },
+    repos = useFakeRepositories({
+      characters: {
+        findByIdRaw: async () => CHARACTER as never,
+        findById: async () => CHARACTER as never,
       },
-    }
+      chats: {
+        findByCharacterId: async () => chats.map((c) => ({ ...c })) as never,
+        getMessages: async (chatId: string) => (messagesOf.get(chatId) ?? []).map((m) => ({ ...m })) as never,
+        findChatIdsMatching: async () => [],
+      },
+      conversationChunks: { countByChatIds: async () => new Map() },
+      memories: { countByChatId: async () => 0 },
+    })
+    ctx = { user: { id: 'user-1' }, repos: repos.container }
   })
 
   it('reads the messages of the page only: 50 chats, limit=10, at most 10 transcripts', async () => {
     const res = await handleGet(chatsRequest('&limit=10'), ctx, CHARACTER.id)
 
     expect(res.status).toBe(200)
-    expect(ctx.repos.chats.getMessages.mock.calls.length).toBeLessThanOrEqual(10)
+    expect(repos.mocks.chats.getMessages.mock.calls.length).toBeLessThanOrEqual(10)
   })
 
   it('serves the same page, in the same order, with the same counts as before', async () => {
     for (const [offset, limit] of [[0, 10], [10, 10], [40, 10], [5, 200]]) {
-      ctx.repos.chats.getMessages.mockClear()
+      repos.mocks.chats.getMessages.mockClear()
       const res = await handleGet(chatsRequest(`&limit=${limit}&offset=${offset}`), ctx, CHARACTER.id)
       const body = await res.json()
       const expected = oldPage(chats, messagesOf, offset, limit)
@@ -183,23 +182,23 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
         })),
       ).toEqual(expected.page)
       // Never a transcript outside the page.
-      const read = ctx.repos.chats.getMessages.mock.calls.map((call: any[]) => call[0]).sort()
+      const read = repos.mocks.chats.getMessages.mock.calls.map((call: any[]) => call[0]).sort()
       expect(read).toEqual(expected.page.map((p) => p.id).sort())
     }
   })
 
-  it('a search matches titles from the rows and message text through the scoped query, reading no transcript to search', async () => {
+  it('a search matches titles from the rows and message text through the index, reading no transcript to search', async () => {
     const userChatIds = chats.map((c) => c.id)
     // Two chats hold the term in a message; one of them also matches by title.
-    ctx.repos.chats.findChatIdsWithMessageText.mockResolvedValue(['chat-03', 'chat-18'])
+    repos.mocks.chats.findChatIdsMatching.mockResolvedValue(['chat-03', 'chat-18'])
 
     const res = await handleGet(chatsRequest('&search=LANTERN&limit=200'), ctx, CHARACTER.id)
     const body = await res.json()
 
-    expect(ctx.repos.chats.findChatIdsWithMessageText).toHaveBeenCalledTimes(1)
-    const [term, scope] = ctx.repos.chats.findChatIdsWithMessageText.mock.calls[0]
+    expect(repos.mocks.chats.findChatIdsMatching).toHaveBeenCalledTimes(1)
+    const [term, scope] = repos.mocks.chats.findChatIdsMatching.mock.calls[0]
     expect(term).toBe('LANTERN')
-    expect([...scope.chatIds].sort()).toEqual([...userChatIds].sort())
+    expect([...scope].sort()).toEqual([...userChatIds].sort())
 
     const titleMatches = chats.filter((c) => c.title.toLowerCase().includes('lantern'))
     const expectedIds = new Set([...titleMatches.map((c) => c.id), 'chat-03', 'chat-18'])
@@ -212,7 +211,7 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
     expect(body.total).toBe(expectedIds.size)
     expect(body.chats.map((c: any) => c.id)).toEqual(expectedOrder)
     // The only transcripts read are the matched page's own, for its counts.
-    const read = ctx.repos.chats.getMessages.mock.calls.map((call: any[]) => call[0]).sort()
+    const read = repos.mocks.chats.getMessages.mock.calls.map((call: any[]) => call[0]).sort()
     expect(read).toEqual([...expectedOrder].sort())
   })
 
@@ -221,7 +220,26 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
     const body = await res.json()
 
     expect(body).toEqual({ chats: [], total: 0 })
-    expect(ctx.repos.chats.getMessages).not.toHaveBeenCalled()
-    expect(ctx.repos.chats.findChatIdsWithMessageText).toHaveBeenCalledTimes(1)
+    expect(repos.mocks.chats.getMessages).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.findChatIdsMatching).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no notice of spaces around the term, and spaces alone are no search', async () => {
+    const padded = await (await handleGet(chatsRequest('&search=%20lantern%20&limit=200'), ctx, CHARACTER.id)).json()
+    expect(repos.mocks.chats.findChatIdsMatching.mock.calls.map(([term]) => term)).toEqual(['lantern'])
+    expect(padded.total).toBe(chats.filter((c) => c.title.includes('Lantern')).length)
+
+    const blank = await (await handleGet(chatsRequest('&search=%20%20'), ctx, CHARACTER.id)).json()
+    expect(repos.mocks.chats.findChatIdsMatching).toHaveBeenCalledTimes(1)
+    expect(blank.total).toBe(CHAT_COUNT)
+  })
+
+  it('answers an error, not an empty page, when the messages cannot be searched', async () => {
+    repos.failReads('chats', 'findChatIdsMatching')
+
+    const res = await handleGet(chatsRequest('&search=lantern'), ctx, CHARACTER.id)
+
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'Failed to fetch chats' })
   })
 })

@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 220 of 552 rows have landed; the last is S12.P12 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 221 of 552 rows have landed; the last is S13.P9 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -261,7 +261,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S13.P5 | The console and help lists count in SQL |  | B |  | #1349 (L256) | 2026-12-29 |
 | S13.P7 | Recall counts and scores by id |  | B | deferrable | #1361 (L257) | 2026-12-29 |
 | S13.P8 | A conversation search scores before it reads |  | B |  | #1363 (L255) | 2026-12-29 |
-| S13.P9 | The Conversations tab asks the index |  | B |  | L253 | |
+| S13.P9 | The Conversations tab asks the index |  | B |  | L253 (#1651) | 2027-01-01 |
 | S13.P10 | No request without a limit |  | B |  | #1445 (L261; fixed by a hand-off on 2026-12-30, and the row stays open for the `callHost` warning) | |
 
 ### Stage 6a: fixes in place: settings, the API, jobs and deletes
@@ -1146,3 +1146,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — The owner's ruling for S13.P9, before the row is built: on the Conversations tab a search that holds any letter of a script written without spaces keeps the scan that finds any part of the text, and every other search asks the index by whole words. The search bar has no such check; that is #1645. The row is out with a coding tool outside the run.
 - 2027-01-01 — S6.P2 landed after one rework round (a sentence of the restore help page was false for Import as New Data). Every full re-embed is asked for through `queueFullReembed`, which also marks the embedding status rows itself, so that nothing is marked when nothing is queued. Decided during the run: the door answers what it queued, and the callers' answers say so; a failed read of the vocabulary or of the memory count throws; `POST /api/v1/system/jobs` refuses the re-embed for a Built-in default with no vocabulary; the scope of mismatched sizes has a door of its own beside it. What it left is #1647.
 - 2027-01-01 — S12.P12 landed after one rework round. `openModelRoute` answers whether a chosen profile is ready to call (its provider, key and parameters, or a reason in one sentence); `resolveChatBackgroundModel` (S7.P10) chooses which profile. A key that is switched off is used by nothing (#1649), its card has a button to switch it on, and held embedding jobs are released when it is. Its reader showed that a Salon turn whose own key was off never reached its fallback: the turn's key is now settled inside the step that leads to the failover, and a turn with nobody to stand in is refused before it is recorded. Decided during the run: a key that could not be read is its own outcome and goes on to the stand-ins; the automatic stand-in checks the key of the profile it picks; model lists, probes and the key's own Test refuse a key that is off. The app has no control that switches a key off. What it left is #1650.
+- 2027-01-01 — S13.P9 landed: the fourth row built outside the run, from a brief written without building it. The returned commit held the brief's eleven files and its tests unchanged, and its reader found nothing blocking; two sentences the brief itself had given were narrowed at the landing (the help page's claim about the search bar, which is true of its Messages category only, and a comment). Searching a character's conversations asks the message index; the scan by any part stays for single letters, punctuation and scripts written without spaces, 20 chats to a statement. What it left is #1652.

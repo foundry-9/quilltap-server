@@ -62,7 +62,7 @@ import {
   type TranscriptInsertOptions,
   type TranscriptInsertReport,
 } from './chats-transcript.ops';
-import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
+import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions } from './chats-search.ops';
 import { countRowsByTagIds } from './tag-counts';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
@@ -1214,12 +1214,20 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.searchOps.countMessagesWithText(chatId, searchText, options);
   }
 
-  /** The chats holding `likeText` in a message (a case-folding scan), optionally among `chatIds`; see `ChatSearchReplaceOps`. */
+  /** The chats among `chatIds` whose spoken messages match a person's search (through the index, or a chunked scan where the index cannot serve it). Throws on a failed read. */
+  async findChatIdsMatching(
+    text: string,
+    chatIds: readonly string[]
+  ): Promise<string[]> {
+    return this.searchOps.findChatIdsMatching(text, chatIds);
+  }
+
+  /** The chats among `chatIds` whose messages (staff lines included) hold `likeText` as a substring, for Search & Replace. Throws on a failed read. */
   async findChatIdsWithMessageText(
     likeText: string,
-    options?: FindChatIdsWithMessageTextOptions
+    chatIds: readonly string[]
   ): Promise<string[]> {
-    return this.searchOps.findChatIdsWithMessageText(likeText, options);
+    return this.searchOps.findChatIdsWithMessageText(likeText, chatIds);
   }
 
   async replaceInMessages(

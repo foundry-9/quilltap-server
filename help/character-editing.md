@@ -352,7 +352,14 @@ The default system prompt and default scenario are not set here. Use the stars o
 
 Conversations and Memories start collapsed, with counts beside the headings. Click a heading to open it. Lists are paged (10 conversations or 30 memories at a time) with **← Previous** and **Next →**. A search or filter takes you back to page one.
 
-The **Search conversations** box on **Conversations** finds chats whose title contains your words, or whose messages do. It searches what you and the characters said, including messages Quilltap's system staff posted in the chat; it does not search tool results or system notes. Upper and lower case count as the same for the plain letters A to Z only, so an accented letter such as "É" matches only "É", not "é".
+The **Search conversations** box on **Conversations** finds a chat by its title or by what was said in it:
+
+- **Titles** match any part of the title. Capitals make no difference.
+- **Messages** match whole words, and the last word you type can be just the beginning of one: `arb` finds "arbour" but not "harbour". Several words are searched together, in the order you typed them. Capitals, accents and punctuation make no difference.
+- **Single letters or punctuation**, such as `C++`, are looked for exactly as you typed them, except that capitals A to Z make no difference. This is slower.
+- **Languages written without spaces between words**, such as Japanese, Chinese and Thai, match any part of a message. If your search contains any text in such a language, all of it is looked for exactly as you typed it, except that capitals A to Z make no difference. This is slower too.
+
+Only messages from you and the characters are searched. Messages posted by Quilltap's system staff, announcements, tool results and system notes are not. The **Messages** category of the search bar at the top of the screen treats words the same way, but in languages written without spaces it can miss text in the middle of a sentence; see [Search Bar](search.md).
 
 ## Bulk edits
 

@@ -223,7 +223,7 @@ function hydratedGetHandlers(
     chats: async () => {
       try {
         const { searchParams } = requestUrl(req);
-        const search = searchParams.get('search') || '';
+        const search = (searchParams.get('search') || '').trim();
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
         const allChats = await withStrictRepositoryFailures(() => repos.chats.findByCharacterId(id));
@@ -237,13 +237,15 @@ function hydratedGetHandlers(
 
         let filteredChats = sortedChats;
         if (search) {
-          // Titles match from the rows; message text through one scoped query
-          // that matches user and character lines and folds ASCII case only.
+          // Titles match by any part, from the rows; messages match by whole
+          // words, through the index, or by any part where the index cannot serve
+          // the term (single letters, punctuation, a script without spaces).
           const lowered = search.toLowerCase();
           const withText = new Set(
-            await repos.chats.findChatIdsWithMessageText(search, {
-              chatIds: sortedChats.map((chat) => chat.id),
-            })
+            await repos.chats.findChatIdsMatching(
+              search,
+              sortedChats.map((chat) => chat.id)
+            )
           );
           filteredChats = sortedChats.filter(
             (chat) => chat.title?.toLowerCase().includes(lowered) || withText.has(chat.id)
