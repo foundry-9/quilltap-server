@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 236 of 554 rows have landed; the last is S17.P8 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 236 of 555 rows have landed; the last is S17.P8 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -855,6 +855,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P33 | Switching a store off freezes it *(parts)* | S9.P32 | B W C ! | may not be deferred | #1512, #1527, #1529 | 2026-12-31 |
 | S9.P34 | A private fix | S9.P30 | B |  | private |  |
 | S4.P36 | A chat returned to Moderated ends its unfinished danger checks | S4.P6 | B |  | #1665 (item 1) |  |
+| S15.P22 | A missing mount index stops the start |  | B W ! |  | #1690 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
@@ -1044,17 +1045,22 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 
 Two more faults came out of these passes, each with a follow-up row: a backup leaves out wear records that have no wearer and reports itself complete (S3.P27), and a result the job child sends just before it is stopped may not be read (S4.P33, to be confirmed).
 
+**Done on 2027-01-01**, in a browser on the scratch instance, at the owner's request:
+
+- **S12.P12** — Passed. A key that is switched off shows its badge and **Switch on** on both cards, and the chat says so.
+- **S6.P7** — Passed for a theme, a color mode, an uninstall and an overwriting import, with two windows and no reload. A restore was not run; it sends the same topic.
+- **S6.P5** — Passed. The edited personality is in the next request, and the first system message is byte-identical across a switch of voice.
+- **S10.P7** — Passed: the notice for a Latin-1 file, and the refusal to save it back.
+- **S13.P29** — Passed: `100+`, and the end of the list says there are more.
+- **S5.P6** — Passed for the tile, the viewer and the download's address (fetched; the button was not pressed).
+- **S13.P7** — Passed. `quilltap recall-replay` before and after the row, over ten turns of five chats: the same memories in the same order, scores within 0.001.
+- **S14.P14** — Passed: an export of every type, and one chat imported back.
+- **S1.P17** — Passed for a chat turn, an autonomous turn, a document edit and delete, and a settings save. The start with the mount index moved aside found a fault: the start goes on with a new empty index and shows an instance with no characters and no warning (#1690, row S15.P22). Nothing is lost if the file is put back before anything is written.
+- Also looked at and passed: the delete and regenerate questions of S7.P1, the leftover files of S8.P12, a vault frozen in mid-run (S9.P33), the refusal over a spent daily budget (S7.P4), and a scene closed "not without a hitch" (S1.P7). Two smaller faults were filed from the looks and have no row: #1691 (the memory questions open scrolled past their warning) and #1692 (key cards overflow their provider's card in a split pane).
+
 **Still waiting:**
 
-- **S12.P12** — On the scratch instance, look at an API key that is switched off (it can only be switched off through the API): the badge and the **Switch on** button on both key cards, and the sentence a chat shows when its profile's key is off and it has no fallback.
-- **S6.P7** — On the scratch instance, with two windows open: choose a theme and a color mode in one and see the other follow; uninstall a theme in one and see it leave the other's list; run an import or a restore in one and see the other's lists and an open chat read again without a reload. Checked by tests only so far.
-- **S6.P5** — On the scratch instance: in a running chat, edit a character's personality and wait for the save chip; send a line or regenerate; the newest chat request in the LLM log must have the new personality in its first system message. In a chat where you play two characters, switch the voice and send again: the first system message must be identical to the one before, unless the tools offered changed.
-- **S10.P7** — On the scratch instance, put a text file saved as Latin-1 into a folder store and open it in the Scriptorium's viewer: the notice that some characters could not be read is there, and a save from Pascal's Workbench of such a tool file is refused with its reason.
-- **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
-- **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
-- **S13.P7** — Run `quilltap recall-replay` on the scratch instance over the same turns, at the commit before this row and after it; the delivered memories should be the same, or each difference explained in section 9.
-- **S1.P17** — A pass on the scratch instance is still owed: a chat turn, an autonomous turn, a document edit and delete, a settings save, and a start with the mount index moved aside.
-- **S14.P14** — On the scratch instance, make a `.qtap` export of each type and import one back.
+- Nothing.
 
 ## 8. Log
 
@@ -1169,3 +1175,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — The owner's rulings of the evening, on the list of choices the rows had made for them: the refusal over a spent daily budget (S7.P4), never adopting another owner's store (S1.P4), and the follow-up choices of S9.P30 and S7.P1 all stand. Two rows are added, which makes 554. S4.P36: returning a chat to Moderated ends that chat's unfinished danger checks, so a check still running cannot store a verdict afterwards and move the chat back (#1665, item 1; the spec had not decided it, because it drops queued work). S9.P34: a private fix, approved as a row.
 - 2027-01-01 — S13.P10 landed with no rework: the `callHost` warning that the hand-off of 2026-12-30 left. A call from the job child to the server still has no time limit; after 60 seconds without an answer it logs one warning that names the request, and a second with the whole wait when the answer or the failure comes. Everything else the entry asks was already in the tree, and the spec's unverified item (a failed npm search read as "no plugins found") was shown to have been real and fixed with L261. No new issue.
 - 2027-01-01 — S17.P8 landed after one rework round; test files only. Six more gates are on `defineFence`, and stale allowances and stale `exclude` entries are gone from the gates for the server, document stores, plugins, processes, pages and the CLI. Its reader found that three allowances removed as stale were still needed: the fence searched for one method name and the files read every row by another. The rework made the search go by the shape of the name, put the three back, and found one more of the kind in the CLI's gate (the download manager's own `https` request, whose allowance the hand-off of 2026-12-31 had removed). What it left is #1689; it proposes a check for a stale `exclude` to S17.P42.
+- 2027-01-01 — Row S15.P22 is added, which makes 555: a start with the mount index database missing must stop and say so, where it now makes a new empty one and shows an instance with no characters (#1690, found in the looks on the scratch instance). The owner asked for it to be built next, ahead of the queue, after S12.P9 and S4.P36. It is flagged high-risk, because a mistake in it keeps a sound instance from starting. The looks that were waiting on the owner are done and recorded in section 7.

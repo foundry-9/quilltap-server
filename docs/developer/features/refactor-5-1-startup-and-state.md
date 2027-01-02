@@ -644,6 +644,21 @@ A gate that reads source uses `defineFence` (S17.P5), with a line it must catch 
 
 Each phase leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and integration suites green. P2, P8 and P10 rebuild `theme-engine.generated.js`; lint fails on a stale one. Phases with W run the Angular suite. No phase changes the schema, so no migration runs and `DDL.md` changes only in its account of the keys.
 
+### S15.P22 — A missing mount index stops the start
+
+- **Why.** #1690, found on the scratch instance on 2027-01-01: with the mount index database moved aside, the start opens it with a call that makes a missing file, goes on, makes new built-in stores, points the instance settings at them, and every character is dropped from the lists with no word on the screen. Put back before anything is written, the file brings everything back.
+- **Changes.** Nothing creates the mount index by opening it. Before anything would create it, the start asks the main database whether this instance should have one (characters with a vault id, the built-in store ids in the instance settings). If it should and the file is missing, or is there and empty, the start stops in a state of its own, and the page names the file and its folder and says to put it back or restore a backup.
+- **A missing file that is right.** A new instance has none. An instance from a version older than the mount index has none either, and its migrations create and fill it: such an upgrade must still start.
+- **Everybody who opens it.** The migrations, the daily optimize, the job child, the CLI with the server down, a restore. None of them may create the file by opening it.
+- **The page.** S15.P12 (a key file that cannot be used is its own state; not built yet) makes a stop of the same kind. This phase builds the shape both share, and P12 uses it.
+- **The LLM logs database.** A new file there loses only logs: a warning at most.
+- **Needs.** Nothing.
+- **Closes.** #1690.
+- **Failing test first.** On a real instance: the file moved aside and the server started; the start stops, nothing is created, no setting is rewritten, and a second start with the file put back shows every character. The same with an empty file in its place. A new instance starts. An instance whose main database says it never had a mount index starts and gets one from its migrations. Worth a test before the design is fixed: what becomes of work saved in the empty state when the old file comes back.
+- **Live.** May not be deferred: a start with the file moved aside, then put back, looked at in a browser before landing.
+- **Docs.** `rules/platform.md` (start-up phases), `rules/document-stores.md`, `DDL.md` if it names how the file is made, `help/` (the page a person sees, and the backup and restore page), CHANGELOG.
+- **Flags.** B W !. Size medium, risk high: a mistake here keeps a sound instance from starting.
+
 ## 8. Decisions
 
 **Owner decisions that bind this spec** (2026-12-28): D1 (P12 stops for the owner), D2 (the CLI is in scope), D3 (an issue for each item), D4 (change the defaults), D6 (a failed read is not an answer), D12 (phases run in order, and only a row that needs the owner stops).
