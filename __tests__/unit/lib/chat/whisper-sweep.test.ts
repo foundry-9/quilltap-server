@@ -60,7 +60,7 @@ describe('sweepPriorWhispers', () => {
       chatId: 'chat',
       keepId: 'new-p1',
       targetParticipantId: 'p1',
-      isSameKind: m => m.systemKind !== 'relevant-conversations',
+      kind: 'recall',
       logTag: '[Test]',
     })
 
@@ -81,7 +81,7 @@ describe('sweepPriorWhispers', () => {
       chatId: 'chat',
       keepId: 'new-p1',
       targetParticipantId: 'p1',
-      isSameKind: m => m.systemKind !== 'relevant-conversations',
+      kind: 'recall',
       logTag: '[Test]',
     })
 
@@ -96,7 +96,7 @@ describe('sweepPriorWhispers', () => {
       chatId: 'chat',
       keepId: 'new-p1',
       targetParticipantId: 'p1',
-      isSameKind: () => true,
+      kind: 'recall',
       logTag: '[Test]',
     })).resolves.toBe(0)
     expect(chats.deleteMessagesByIds).not.toHaveBeenCalled()

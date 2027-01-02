@@ -23,6 +23,7 @@ import {
 } from '@/lib/memory/cheap-llm-tasks'
 import { logger } from '@/lib/logger'
 import { toError } from '@/lib/error-utils'
+import { sha256OfString } from '@/lib/utils/sha256'
 import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
@@ -105,7 +106,70 @@ export interface ContextCompressionResult {
 /**
  * Messages to compress - simplified format
  */
-export type CompressibleMessage = Pick<ChatMessage, 'role' | 'content' | 'participantId' | 'createdAt' | 'speaker'>
+export type CompressibleMessage = Pick<ChatMessage, 'role' | 'content' | 'participantId' | 'createdAt' | 'speaker'> & {
+  /**
+   * The whole text of a tool result that `content` holds cut short because of its
+   * age. Only {@link coveredDigestOf} reads it: growing old is not a change.
+   */
+  unelidedContent?: string
+  /** A Staff line that a fresher copy replaces (`isSnapshotRow`); {@link coverageOf} looks past it. */
+  isSnapshot?: boolean
+}
+
+/** A stored summary that a turn may use. */
+export interface UsableCompression {
+  result: ContextCompressionResult
+  /** How many lines of the seat's conversation as it stands it covers: the window is every line after them. */
+  coveredCount: number
+}
+
+/** Which lines a summary was made from, kept beside it. */
+export interface CompressionCoverage {
+  /** How many lines from the start it covers, snapshots not counted. */
+  coveredCount: number
+  /** {@link coveredDigestOf} those lines. */
+  coveredDigest: string
+}
+
+const lastingLines = (messages: readonly CompressibleMessage[]) => messages.filter(m => !m.isSnapshot)
+
+/**
+ * A fingerprint of the first `count` lines, snapshots not counted: the role, the seat
+ * and the text of each. The seat is part of it because the summarising model is given
+ * each line under its speaker's name, and a re-attribution changes only the seat. The
+ * name itself is not: a speaker's new name alone does not cost a new summary.
+ */
+export function coveredDigestOf(messages: readonly CompressibleMessage[], count: number): string {
+  return sha256OfString(JSON.stringify(
+    lastingLines(messages).slice(0, count).map(m => [m.role, m.participantId ?? null, m.unelidedContent ?? m.content]),
+  ))
+}
+
+/** What a summary of `messages` covers when the last `windowSize` of them stay word for word. */
+export function coverageOf(messages: readonly CompressibleMessage[], windowSize: number): CompressionCoverage {
+  const coveredCount = lastingLines(messages.slice(0, Math.max(0, messages.length - windowSize))).length
+  return { coveredCount, coveredDigest: coveredDigestOf(messages, coveredCount) }
+}
+
+/**
+ * Where the lines a summary covers end in `messages` as they stand now, or null when
+ * they do not read as they did, or when nothing would follow them. A snapshot that
+ * stood between the covered lines and the window counts as after them, so it is sent
+ * beside the summary rather than lost.
+ */
+export function endOfCovered(
+  messages: readonly CompressibleMessage[],
+  { coveredCount, coveredDigest }: Partial<CompressionCoverage>,
+): number | null {
+  if (!coveredCount || !coveredDigest) return null
+  let end = 0
+  for (let found = 0; found < coveredCount; end++) {
+    if (end >= messages.length) return null
+    if (!messages[end].isSnapshot) found++
+  }
+  if (end >= messages.length || coveredDigestOf(messages, coveredCount) !== coveredDigest) return null
+  return end
+}
 
 /**
  * Determines if budget-driven compression should be applied.

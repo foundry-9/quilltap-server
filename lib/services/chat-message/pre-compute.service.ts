@@ -4,7 +4,7 @@
  * Runs the two pre-context-build tasks the orchestrator needs in parallel:
  *
  *   1. Compression cache check — see if the cheap LLM already produced a
- *      compressed history for this chat at the current message count.
+ *      compressed history of the lines this chat still holds.
  *   2. Proactive memory recall — extract keywords from messages since the
  *      character last spoke, then semantic-search this character's memories.
  *
@@ -28,11 +28,9 @@ import {
   type CachedCompressionResponse,
 } from './compression-cache.service'
 import { extractMemorySearchKeywords, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
-import { buildSeatConversation, establishedFactRowIds, normalizeWhisperRoles, seatReadableRows } from './context-builder.service'
+import { buildSeatConversation, readSeat, type SeatConversation } from './context-builder.service'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
-import { frameOwnWhispers } from '@/lib/chat/context/whisper-privacy'
-import { filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
-import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
+import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
@@ -64,6 +62,8 @@ export interface RunPreContextPreComputeOptions {
   character: Character
   characterParticipant: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'>
   isMultiCharacter: boolean
+  /** The characters of the chat by id, as the turn has them: they decide how Staff lines are worded. */
+  participantCharacters: Map<string, Character> | undefined
   /**
    * IDs of the characters present in the room this turn (responding character +
    * other character participants). Threaded into the recall context so the
@@ -143,7 +143,7 @@ async function compressionTask(
   opts: RunPreContextPreComputeOptions
 ): Promise<CachedCompressionResponse | undefined> {
   const {
-    chatId, chat, character, characterParticipant, isMultiCharacter,
+    chatId, chat, character, characterParticipant, isMultiCharacter, participantCharacters,
     existingMessages, compressionEnabled, bypassCompression,
     controller, encoder,
   } = opts
@@ -156,22 +156,22 @@ async function compressionTask(
       characterId: character.id,
     }))
 
-    // Counted over the seat's own conversation, as the finalizer counts it for
-    // triggerAsyncCompression: a count over other rows would put the start of
-    // the word-for-word window in the wrong place.
-    const historyCut = isMultiCharacter ? historyCutFor(characterParticipant, existingMessages) : null
-    const { rows: readable } = withoutSummaryPastCut(
-      seatReadableRows(existingMessages.filter((m): m is MessageEvent => m.type === 'message'), characterParticipant.id),
-      historyCut,
-      chat.summaryAnchorMessageIds,
-      { chatId, participantId: characterParticipant.id, via: 'compression-lookup' },
-    )
-    // As the turn hands them over; only how many lines there are is asked here, so no names.
-    const { rows: asCounted } = frameOwnWhispers(readable, characterParticipant.id, new Map())
-    const { messages: seatMessages, scope } = buildSeatConversation(normalizeWhisperRoles(asCounted, false), {
-      historyCut,
-      factRowIds: establishedFactRowIds(readable),
-    })
+    // Read as the turn reads it, word for word: the stored summary is used only
+    // while the lines it covers are as the finalizer handed them over.
+    let conversation: SeatConversation
+    try {
+      conversation = buildSeatConversation(
+        await readSeat(existingMessages, { chat, character, characterParticipant, isMultiCharacter, participantCharacters }, 'compression-lookup'),
+      )
+    } catch (error) {
+      logger.warn('Could not read the seat\'s conversation to look for its stored compression; the turn goes on without it', {
+        chatId,
+        participantId: characterParticipant.id,
+        error: getErrorMessage(error),
+      })
+      return undefined
+    }
+    const { messages: seatMessages, scope } = conversation
     const actualMessageCount = seatMessages.length
     const participantIdForCache = isMultiCharacter ? characterParticipant.id : undefined
     logger.debug('Looking for a stored compression of what the seat may read', {
@@ -181,12 +181,13 @@ async function compressionTask(
       messageCount: actualMessageCount,
       scope,
     })
-    const result = await getCachedCompression(chatId, actualMessageCount, scope, participantIdForCache)
+    const result = await getCachedCompression(chatId, seatMessages, scope, participantIdForCache)
     if (result) {
       logger.info('Using cached compression from async pre-computation', {
         chatId,
         messageCount: actualMessageCount,
         cachedMessageCount: result.cachedMessageCount,
+        coveredCount: result.coveredCount,
         isFallback: result.isFallback,
         savings: result.result.compressionDetails?.totalSavings,
       })

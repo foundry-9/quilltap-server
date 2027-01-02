@@ -24,10 +24,11 @@ import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { learnContextWindow } from '@/lib/llm/model-context-data'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
-import type { ContextCompressionResult } from '@/lib/chat/context/compression'
+import type { CompressibleMessage, UsableCompression } from '@/lib/chat/context/compression'
+import { isSnapshotRow } from '@/lib/chat/snapshot-whispers'
 import type { PreRecall } from '@/lib/memory/recall/assemble'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
-import { extractVisibleConversation, type ChatMessage, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
+import { toVisibleConversationMessage, type UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import { formatMessagesForProvider } from '@/lib/llm/message-formatter'
 import { profileUsesNamePrefill } from '@/lib/llm/multi-character-prefill'
@@ -112,13 +113,8 @@ export interface BuildMessageContextOptions {
   cheapLLMSelection?: CheapLLMSelection | null
   /** Whether to bypass compression for this request */
   bypassCompression?: boolean
-  /** Pre-computed compression result from async cache (avoids blocking on compression) */
-  cachedCompressionResult?: ContextCompressionResult | null
-  /**
-   * Message count when the cached compression was computed.
-   * Used to calculate dynamic window size when using a fallback cache.
-   */
-  cachedCompressionMessageCount?: number
+  /** Pre-computed compression from the async cache (avoids blocking on compression) */
+  cachedCompression?: UsableCompression | null
   /**
    * The proactive recall: its query (distilled and embedded once) and what it
    * found. buildContext's recall reuses both rather than distilling or
@@ -1110,7 +1106,7 @@ export function seatReadableRows<T extends StoredRow>(
 
 /** A seat's conversation, as compression counts and summarises it. */
 export interface SeatConversation {
-  messages: ChatMessage[]
+  messages: CompressibleMessage[]
   /**
    * What the seat could read when this was taken. A stored summary made under
    * another scope is not this seat's to read, or was counted over other rows.
@@ -1122,30 +1118,32 @@ export interface SeatConversation {
 const SEAT_CONVERSATION_RULE = 6
 
 /**
- * The visible conversation of {@link seatReadableRows}, from the seat's history
- * cut on. The background compression pass is given this, and the look-up of
- * its stored summary counts this: with two different counts, lines fall
- * between the summary and the window kept word for word.
+ * The visible conversation of a {@link readSeat}, from the seat's history cut on. The
+ * background compression pass is given this, and the look-up of its stored summary
+ * compares this: read in two ways, no summary would ever be found as it was left.
  */
-export function buildSeatConversation(
-  readable: Array<StoredRow & { type: string; role?: string; content?: string; createdAt?: string; isEstablishedFact?: boolean | null; speaker?: string }>,
-  options: {
-    historyCut: string | null
-    /** Rows that are established facts: a history cut keeps them. */
-    factRowIds: ReadonlySet<string>
-    toolResultVerbatimTurns?: number
-  },
-): SeatConversation {
-  const { historyCut, factRowIds } = options
+export function buildSeatConversation(seat: SeatReading, toolResultVerbatimTurns?: number): SeatConversation {
+  const { historyCut, factRowIds, snapshotRowIds } = seat
   const rows = filterMessagesByHistoryAccess(
-    readable.map(m => ({ ...m, isEstablishedFact: !!m.id && factRowIds.has(m.id) })),
+    seat.rows.map(m => ({ ...m, isEstablishedFact: !!m.id && factRowIds.has(m.id) })),
     historyCut,
   )
-  const { conversationMessages } = buildConversationMessages(rows, false, options.toolResultVerbatimTurns)
-  return {
-    messages: extractVisibleConversation(conversationMessages),
-    scope: `${SEAT_CONVERSATION_RULE}:${historyCut ?? 'all'}`,
-  }
+  const { conversationMessages } = buildConversationMessages(rows, false, toolResultVerbatimTurns)
+  // A result is cut short as the chat goes on, and the row it is of has not changed.
+  const unelided = conversationMessages.some(m => m.speaker === TOOL_RESULT_SPEAKER)
+    ? buildConversationMessages(rows, false, 0).conversationMessages
+    : conversationMessages
+  const messages: CompressibleMessage[] = []
+  conversationMessages.forEach((m, i) => {
+    const line = toVisibleConversationMessage(m)
+    if (!line) return
+    messages.push({
+      ...line,
+      ...(unelided[i].content === m.content ? {} : { unelidedContent: unelided[i].content }),
+      ...(m.id && snapshotRowIds.has(m.id) ? { isSnapshot: true } : {}),
+    })
+  })
+  return { messages, scope: `${SEAT_CONVERSATION_RULE}:${historyCut ?? 'all'}` }
 }
 
 /** The ids of the rows that are established facts, read before roles are normalized. */
@@ -1153,37 +1151,49 @@ export function establishedFactRowIds(rows: ReadonlyArray<StoredRow & { isEstabl
   return new Set(rows.filter(m => m.id && isEstablishedFact(m)).map(m => m.id as string))
 }
 
+/** A stored row as a turn reads it. */
+type StoredTurnRow = { type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; swipeGroupId?: string | null; swipeIndex?: number | null; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null; drewOnClosedFile?: boolean | null }
+
+/** The seat whose reading is asked for, and the cast that decides how Staff lines are worded. */
+export interface SeatReader {
+  chat: ChatMetadataBase
+  character: Character
+  characterParticipant: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'> | undefined
+  isMultiCharacter: boolean
+  participantCharacters?: Map<string, Character>
+}
+
+/** A chat's stored rows as one seat reads them. */
+export interface SeatReading {
+  /** The stored rows, of a regenerated reply the newest version only. */
+  existingMessages: StoredTurnRow[]
+  historyCut: string | null
+  summaryWithheld: boolean
+  /** The rows the seat may read, worded and marked as stored but for the announcer's name. */
+  messagesAfterWhisperFilter: StoredTurnRow[]
+  isOpaqueAnywhere: boolean
+  /** The same rows as the model is given them: facts framed, whispers marked, Staff lines re-roled. */
+  rows: Array<StoredTurnRow & { speaker?: string }>
+  /** Rows that are established facts: a history cut keeps them. */
+  factRowIds: ReadonlySet<string>
+  /** Staff lines that a fresher copy replaces (`isSnapshotRow`). */
+  snapshotRowIds: ReadonlySet<string>
+}
+
 /**
- * Build the full message context for the LLM
+ * Read a chat's rows as one seat does: which ones, and in what words. The turn and the
+ * look-up of its stored compression (`runPreContextPreCompute`) both read through here,
+ * because the look-up compares the covered lines word for word.
+ *
+ * @throws RepositoryReadError when the seat sent a whisper and the names of its
+ *   recipients cannot be read
  */
-export async function buildMessageContext(
-  options: BuildMessageContextOptions,
-  storedMessages: Array<{ type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; swipeGroupId?: string | null; swipeIndex?: number | null; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null; drewOnClosedFile?: boolean | null }>,
-  attachmentsToSend: unknown[]
-): Promise<MessageContextResult> {
-  const {
-    userId,
-    chat,
-    character,
-    characterParticipant,
-    connectionProfile,
-    userCharacter,
-    isMultiCharacter,
-    participantCharacters,
-    roleplayTemplate,
-    chatSettings,
-    toolInstructions,
-    newUserMessage,
-    activeUserParticipantId,
-    contextCompressionSettings,
-    cheapLLMSelection,
-    bypassCompression,
-    cachedCompressionResult,
-    cachedCompressionMessageCount,
-    preRecall,
-    generateMemoryRecap: requestMemoryRecap,
-    uncensoredFallbackOptions,
-  } = options
+export async function readSeat(
+  storedMessages: StoredTurnRow[],
+  reader: SeatReader,
+  via: 'context' | 'compression-lookup',
+): Promise<SeatReading> {
+  const { chat, character, characterParticipant, isMultiCharacter, participantCharacters } = reader
 
   // Of a regenerated reply only the newest version is what was said; the ones it
   // replaced never reach a model (`lib/chat/swipe-variants.ts`).
@@ -1191,6 +1201,7 @@ export async function buildMessageContext(
   if (existingMessages.length < storedMessages.length) {
     logger.debug('[Context] Left replaced reply versions out of LLM history', {
       chatId: chat.id,
+      via,
       supersededCount: storedMessages.length - existingMessages.length,
     })
   }
@@ -1203,6 +1214,7 @@ export async function buildMessageContext(
   if (heardRows.length < existingMessages.length) {
     logger.debug('[Context] Left rows the seat may not read out of LLM history', {
       chatId: chat.id,
+      via,
       participantId: respondingParticipantId,
       leftOut: existingMessages.length - heardRows.length,
     })
@@ -1215,7 +1227,7 @@ export async function buildMessageContext(
     heardRows,
     historyCut,
     chat.summaryAnchorMessageIds,
-    { chatId: chat.id, participantId: respondingParticipantId, via: 'context' },
+    { chatId: chat.id, participantId: respondingParticipantId, via },
   )
 
   // Name the speaker on ad-hoc announcements. `customAnnouncer` is a rendering
@@ -1283,6 +1295,7 @@ export async function buildMessageContext(
   if (factCounts.seat + factCounts.announcement > 0) {
     logger.debug('[Context] Framed established facts', {
       chatId: chat.id,
+      via,
       seatLines: factCounts.seat,
       machineFacts: factCounts.announcement,
       voice: factVoice,
@@ -1298,6 +1311,7 @@ export async function buildMessageContext(
   if (whispersMarked.framed > 0) {
     logger.debug('[Context] Marked incoming whispers as private', {
       chatId: chat.id,
+      via,
       participantId: respondingParticipantId,
       framed: whispersMarked.framed,
     })
@@ -1311,6 +1325,7 @@ export async function buildMessageContext(
   if (ownWhispersMarked.framed > 0) {
     logger.debug('[Context] Marked the seat\'s own whispers as private', {
       chatId: chat.id,
+      via,
       participantId: respondingParticipantId,
       framed: ownWhispersMarked.framed,
     })
@@ -1319,7 +1334,54 @@ export async function buildMessageContext(
   // Whisper-role normalization (re-role Staff whispers to USER, preserve
   // attachment-bearing whispers as ASSISTANT, apply opaque body swap). See
   // `normalizeWhisperRoles` for the full rationale.
-  const filteredExistingMessages = normalizeWhisperRoles(ownWhispersMarked.rows, isOpaqueAnywhere)
+  const rows = normalizeWhisperRoles(ownWhispersMarked.rows, isOpaqueAnywhere)
+
+  return {
+    existingMessages,
+    historyCut,
+    summaryWithheld,
+    messagesAfterWhisperFilter,
+    isOpaqueAnywhere,
+    rows,
+    factRowIds: establishedFactRowIds(messagesAfterWhisperFilter),
+    snapshotRowIds: new Set(messagesAfterWhisperFilter.filter(m => m.id && isSnapshotRow(m)).map(m => m.id as string)),
+  }
+}
+
+/**
+ * Build the full message context for the LLM
+ */
+export async function buildMessageContext(
+  options: BuildMessageContextOptions,
+  storedMessages: StoredTurnRow[],
+  attachmentsToSend: unknown[]
+): Promise<MessageContextResult> {
+  const {
+    userId,
+    chat,
+    character,
+    characterParticipant,
+    connectionProfile,
+    userCharacter,
+    isMultiCharacter,
+    participantCharacters,
+    roleplayTemplate,
+    chatSettings,
+    toolInstructions,
+    newUserMessage,
+    activeUserParticipantId,
+    contextCompressionSettings,
+    cheapLLMSelection,
+    bypassCompression,
+    cachedCompression,
+    preRecall,
+    generateMemoryRecap: requestMemoryRecap,
+    uncensoredFallbackOptions,
+  } = options
+
+  const respondingParticipantId = characterParticipant?.id
+  const seat = await readSeat(storedMessages, { chat, character, characterParticipant, isMultiCharacter, participantCharacters }, 'context')
+  const { existingMessages, historyCut, summaryWithheld, messagesAfterWhisperFilter, isOpaqueAnywhere, rows: filteredExistingMessages } = seat
 
   // Row ids of the *human's* own turns, captured before normalization erases
   // the distinction. Staff whispers are re-roled to USER above, so after this
@@ -1437,10 +1499,10 @@ export async function buildMessageContext(
   // established fact, so the history-access cut must not hide one from a seat
   // that joined after it was posted. Ids are taken before normalization erases
   // the Host row's `systemSender`.
-  const factRowIds = establishedFactRowIds(messagesAfterWhisperFilter)
+  const { factRowIds } = seat
   // For the background compression pass: the rows as the seat reads them, with
-  // no attached document inlined (the look-up counts them from the stored rows).
-  const seatConversation = buildSeatConversation(filteredExistingMessages, { historyCut, factRowIds, toolResultVerbatimTurns })
+  // no attached document inlined (the look-up reads them from the stored rows).
+  const seatConversation = buildSeatConversation(seat, toolResultVerbatimTurns)
   const messagesWithParticipants = factRowIds.size > 0 && builtWithParticipants
     ? builtWithParticipants.map(m => (m.id && factRowIds.has(m.id) ? { ...m, isEstablishedFact: true } : m))
     : builtWithParticipants
@@ -1529,8 +1591,7 @@ export async function buildMessageContext(
     contextCompressionSettings,
     cheapLLMSelection,
     bypassCompression,
-    cachedCompressionResult,
-    cachedCompressionMessageCount,
+    cachedCompression,
     // Proactive memory recall
     preRecall,
     // Memory recap (chat start or character join)

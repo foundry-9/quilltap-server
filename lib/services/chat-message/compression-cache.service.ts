@@ -6,11 +6,14 @@
  * After an LLM response is received, compression is triggered asynchronously
  * and cached for the next message. When the next message is sent:
  * - If compression is ready in memory, use it immediately
- * - If compression is in-flight, wait for it
+ * - If compression is in-flight, use the stored one before it
  * - If no in-memory cache, try to load from database
  * - If no database cache, fall back to synchronous compression
  *
  * Cache is persisted to the database so it survives server restarts.
+ *
+ * An entry is used only while the lines it covers read as they did when it was
+ * made (`endOfCovered`), so no writer of chat lines has to withdraw one.
  */
 
 import { logger } from '@/lib/logger'
@@ -21,6 +24,10 @@ import {
   ContextCompressionOptions,
   applyContextCompression,
   CompressibleMessage,
+  coverageOf,
+  endOfCovered,
+  type CompressionCoverage,
+  type UsableCompression,
 } from '@/lib/chat/context/compression'
 import { loadSpeakerNames, seatNamesLabel } from '@/lib/chat/speaker-names'
 import { toError } from '@/lib/error-utils'
@@ -42,7 +49,7 @@ function cacheKey(chatId: string, participantId?: string): string {
  * Persisted cache entry stored in database
  * Excludes promises since they can't be serialized
  */
-export interface PersistedCompressionCache {
+export interface PersistedCompressionCache extends CompressionCoverage {
   /** The compression result */
   result: ContextCompressionResult
   /** Message count when compression was computed */
@@ -59,10 +66,13 @@ export interface PersistedCompressionCache {
   scope?: string
 }
 
+/** An entry as the column holds it: one stored before 5.1 does not say what it covers. */
+type StoredCompressionCache = Omit<PersistedCompressionCache, keyof CompressionCoverage> & Partial<CompressionCoverage>
+
 /**
  * In-memory cache entry (includes promise for in-flight compression)
  */
-interface CompressionCacheEntry {
+interface CompressionCacheEntry extends CompressionCoverage {
   /** The compression result (if completed) */
   result?: ContextCompressionResult
   /** Promise for in-flight compression */
@@ -176,54 +186,48 @@ export function hashString(str: string): string {
 }
 
 /**
- * Check if a cache entry is valid for the current context
- * No TTL - cache is only invalidated by system prompt change or if too stale
+ * Where the lines an entry covers end in the seat's conversation as it stands, or
+ * null when the entry is not to be used. There is no TTL, and lines added since do
+ * not matter: they are sent word for word after the summary.
  *
- * The cached compression summarizes messages UP TO a certain point. If new messages
- * were added since caching, the compression is still valid - those new messages
- * will be included in the "window" (recent messages sent verbatim). The cached
- * history summary covers the OLD messages accurately.
- *
- * We invalidate if:
- * - System prompt changed (character settings, etc.)
- * - Cache is way too old (more than 50 messages behind - would mean a very small summary)
- * - Cache has MORE messages than current (data was deleted)
- * - It was made when the seat could read other rows than it can now (`scope`)
+ * An entry is not used when:
+ * - it was made when the seat could read other rows than it can now (`scope`)
+ * - the system prompt changed (only when the caller gives a hash)
+ * - it is more than 50 messages behind, so that its summary would be a small part
+ * - a line it covers was edited, replaced, deleted, added or given to another speaker,
+ *   or no line would be left to send after it (`endOfCovered`)
  */
-function isCacheValid(
-  entry: { messageCount: number; systemPromptHash: string; scope?: string },
-  currentMessageCount: number,
+function coveredEndOf(
+  entry: Pick<StoredCompressionCache, 'messageCount' | 'systemPromptHash' | 'scope' | keyof CompressionCoverage>,
+  messages: readonly CompressibleMessage[],
   currentScope: string,
   currentSystemPromptHash?: string
-): boolean {
+): number | null {
   if (entry.scope !== currentScope) {
     logger.debug('[CompressionCache] Stored compression was made under another reading of the chat; not used', {
       storedScope: entry.scope ?? null,
       currentScope,
     })
-    return false
+    return null
   }
 
-  // Check if system prompt changed (only if hash provided)
-  // This is the primary validation - character/settings changes invalidate cache
   if (currentSystemPromptHash && entry.systemPromptHash !== currentSystemPromptHash) {
-    return false
+    return null
   }
 
-  // Cache must have been computed with fewer or equal messages
-  // If cache has MORE messages, data was deleted and cache is invalid
-  if (entry.messageCount > currentMessageCount) {
-    return false
+  if (messages.length - entry.messageCount > 50) {
+    return null
   }
 
-  // Allow cache to be up to 50 messages behind
-  // Beyond that, the compressed history would be too small relative to current context
-  const messageDiff = currentMessageCount - entry.messageCount
-  if (messageDiff > 50) {
-    return false
+  const end = endOfCovered(messages, entry)
+  if (end === null) {
+    logger.debug('[CompressionCache] The lines a compression covers are not as they were; not used', {
+      messageCount: messages.length,
+      cachedMessageCount: entry.messageCount,
+      coveredCount: entry.coveredCount ?? null,
+    })
   }
-
-  return true
+  return end
 }
 
 /**
@@ -275,13 +279,13 @@ async function persistToDatabase(
  * The entry a chat's stored `compressionCache` holds for this seat, or null when
  * it has none that is well formed.
  */
-function storedEntryOf(stored: unknown, participantId?: string): PersistedCompressionCache | null {
+function storedEntryOf(stored: unknown, participantId?: string): StoredCompressionCache | null {
   if (!stored) {
     return null
   }
 
-  const record = stored as Record<string, PersistedCompressionCache | undefined>
-  let entry: PersistedCompressionCache | undefined
+  const record = stored as Record<string, StoredCompressionCache | undefined>
+  let entry: StoredCompressionCache | undefined
   if (participantId) {
     // Multi-character chat: read from Record<participantId, cache>
     entry = record[participantId]
@@ -290,7 +294,7 @@ function storedEntryOf(stored: unknown, participantId?: string): PersistedCompre
     entry = record['_default']
   } else {
     // Single-character chat, stored directly
-    entry = stored as PersistedCompressionCache
+    entry = stored as StoredCompressionCache
   }
 
   // Validate the structure
@@ -305,17 +309,18 @@ function storedEntryOf(stored: unknown, participantId?: string): PersistedCompre
  * Are these two reads of the same stored summary? Each read of the chat parses
  * a new object, so they are compared by what they were made from.
  */
-function isSameStoredEntry(a: PersistedCompressionCache, b: PersistedCompressionCache): boolean {
+function isSameStoredEntry(a: StoredCompressionCache, b: StoredCompressionCache): boolean {
   return a.createdAt === b.createdAt
     && a.messageCount === b.messageCount
     && a.systemPromptHash === b.systemPromptHash
     && a.scope === b.scope
+    && a.coveredDigest === b.coveredDigest
 }
 
 /**
  * Load compression result from database
  */
-async function loadFromDatabase(chatId: string, participantId?: string): Promise<PersistedCompressionCache | null> {
+async function loadFromDatabase(chatId: string, participantId?: string): Promise<StoredCompressionCache | null> {
   try {
     // Dynamic import to avoid circular dependencies. See persistToDatabase
     // above for why this must be the factory, not the raw module.
@@ -343,7 +348,7 @@ async function loadFromDatabase(chatId: string, participantId?: string): Promise
 async function clearFromDatabase(
   chatId: string,
   participantId?: string,
-  onlyIf?: PersistedCompressionCache
+  onlyIf?: StoredCompressionCache
 ): Promise<void> {
   // Share the persist lock so a clear can't slip between a persist's read and
   // write (or vice versa). Otherwise a clear can wipe the field after a
@@ -435,7 +440,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
 
   // Check if we already have a valid cache entry
   const existingEntry = compressionCache.get(key)
-  const existingIsValid = !!existingEntry && isCacheValid(existingEntry, messages.length, scope, systemPromptHash)
+  const existingIsValid = !!existingEntry && coveredEndOf(existingEntry, messages, scope, systemPromptHash) !== null
   if (existingIsValid) {
     // Even if cache structure is valid, re-compress when enough new messages
     // have accumulated. Without this, the "dynamic window" grows unbounded
@@ -454,10 +459,24 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
     })
   }
 
+  // Taken from the lines the pass is given, before it runs: a line changed
+  // meanwhile leaves the finished summary behind.
+  const coverage = coverageOf(messages, compressionOptions.windowSize)
+  if (coverage.coveredCount === 0) {
+    // A summary of nothing that lasts could never be used (`endOfCovered`)
+    logger.debug('[CompressionCache] Only lines that a fresher copy replaces stand before the window; no pass started', {
+      chatId,
+      participantId,
+      messageCount: messages.length,
+    })
+    return
+  }
+
   logger.info('[CompressionCache] Starting async pre-compression', {
     chatId,
     participantId,
     messageCount: messages.length,
+    coveredCount: coverage.coveredCount,
     windowSize: compressionOptions.windowSize,
   })
 
@@ -469,6 +488,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
     createdAt: Date.now(),
     systemPromptHash,
     scope,
+    ...coverage,
   }
   if (existingIsValid) {
     // Set on a finished pass too: a failed one must not hide this pass from an
@@ -540,6 +560,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
           createdAt: Date.now(),
           systemPromptHash,
           scope,
+          ...coverage,
         }
         await persistToDatabase(chatId, participantId, persistedEntry).catch(() => {
           // Already logged in persistToDatabase
@@ -582,9 +603,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
 /**
  * Result from getCachedCompression with metadata
  */
-export interface CachedCompressionResponse {
-  /** The compression result */
-  result: ContextCompressionResult
+export interface CachedCompressionResponse extends UsableCompression {
   /** Message count when this compression was computed */
   cachedMessageCount: number
   /** Whether this is a fallback to older cache (async wasn't ready) */
@@ -604,7 +623,7 @@ export interface CachedCompressionResponse {
  * This trades more tokens (larger effective window) for faster response time.
  *
  * @param chatId - The chat ID
- * @param currentMessageCount - Current number of messages (excluding new user message)
+ * @param messages - The seat's conversation as it stands (`SeatConversation.messages`, excluding the new user message)
  * @param scope - What the seat may read of the chat now (`SeatConversation.scope`)
  * @param participantId - Participant ID for multi-character chats (optional)
  * @param currentSystemPromptHash - Hash of the current system prompt (optional, for validation)
@@ -612,7 +631,7 @@ export interface CachedCompressionResponse {
  */
 export async function getCachedCompression(
   chatId: string,
-  currentMessageCount: number,
+  messages: readonly CompressibleMessage[],
   scope: string,
   participantId?: string,
   currentSystemPromptHash?: string
@@ -622,19 +641,22 @@ export async function getCachedCompression(
   const memoryEntry = compressionCache.get(key)
 
   if (memoryEntry) {
-    if (!isCacheValid(memoryEntry, currentMessageCount, scope, currentSystemPromptHash)) {
+    const coveredCount = coveredEndOf(memoryEntry, messages, scope, currentSystemPromptHash)
+    if (coveredCount === null) {
       compressionCache.delete(key)
     } else {
       // In-memory entry is valid
       if (memoryEntry.result) {
         logger.info('[CompressionCache] Using in-memory cached compression result', {
           chatId,
-          messageCount: currentMessageCount,
+          messageCount: messages.length,
           cachedMessageCount: memoryEntry.messageCount,
+          coveredCount,
         })
         return {
           result: memoryEntry.result,
           cachedMessageCount: memoryEntry.messageCount,
+          coveredCount,
           isFallback: false,
         }
       }
@@ -655,14 +677,16 @@ export async function getCachedCompression(
 
   if (dbEntry) {
     // Validate the database entry
-    if (isCacheValid(dbEntry, currentMessageCount, scope, currentSystemPromptHash)) {
+    const coveredCount = coveredEndOf(dbEntry, messages, scope, currentSystemPromptHash)
+    if (coveredCount !== null) {
       // Determine if this is a fallback (async was in-flight but we're using older cache)
       const isFallback = !!(memoryEntry?.promise && !memoryEntry.result)
 
       logger.info('[CompressionCache] Using database cached compression result', {
         chatId,
-        messageCount: currentMessageCount,
+        messageCount: messages.length,
         cachedMessageCount: dbEntry.messageCount,
+        coveredCount,
         cacheAge: Date.now() - dbEntry.createdAt,
         isFallback,
       })
@@ -676,12 +700,16 @@ export async function getCachedCompression(
           createdAt: dbEntry.createdAt,
           systemPromptHash: dbEntry.systemPromptHash,
           scope,
+          // `endOfCovered` answers only for an entry that has both
+          coveredCount: dbEntry.coveredCount!,
+          coveredDigest: dbEntry.coveredDigest!,
         })
       }
 
       return {
         result: dbEntry.result,
         cachedMessageCount: dbEntry.messageCount,
+        coveredCount,
         isFallback,
       }
     } else {

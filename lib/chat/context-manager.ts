@@ -57,7 +57,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { buildInformBlock } from './context/inform-block'
 import { findUserParticipantName, historyCutFor, type MessageWithParticipant } from './context/message-attribution'
 import { buildUserNarrationAnchor } from './context/user-narration-anchor'
-import type { ContextCompressionResult } from './context/compression'
+import type { ContextCompressionResult, UsableCompression } from './context/compression'
 import { buildTurnSystemPrompt } from './context/turn-system-prompt'
 import { compressTurnHistory, compressTurnMemories, resolveTurnBudgetInfo } from './context/turn-compression'
 import { buildTurnSceneState } from './context/turn-scene-state'
@@ -353,16 +353,8 @@ export interface BuildContextOptions {
   cheapLLMSelection?: CheapLLMSelection | null
   /** Whether to bypass compression for this request (e.g., requestFullContextOnNextMessage flag) */
   bypassCompression?: boolean
-  /** Pre-computed compression result from async cache (avoids blocking on compression) */
-  cachedCompressionResult?: ContextCompressionResult | null
-  /**
-   * Message count when the cached compression was computed.
-   * Used to calculate dynamic window size when using a fallback cache.
-   * If the cache was computed for fewer messages than we currently have,
-   * the effective window must be larger to include all messages since
-   * the compression point.
-   */
-  cachedCompressionMessageCount?: number
+  /** Pre-computed compression from the async cache (avoids blocking on compression) */
+  cachedCompression?: UsableCompression | null
 
   // ============================================================================
   // Memory Recall
@@ -670,8 +662,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     settings: options.contextCompressionSettings,
     selection: cheapLLMSelection,
     bypass: options.bypassCompression ?? false,
-    cachedResult: options.cachedCompressionResult,
-    cachedMessageCount: options.cachedCompressionMessageCount,
+    cached: options.cachedCompression,
     onStatusChange,
     warnings,
   })

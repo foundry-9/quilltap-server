@@ -128,7 +128,7 @@ export async function refreshRelevantConversationsOnFold(
           chatId,
           keepId: posted.id,
           targetParticipantId,
-          isSameKind: m => m.systemSender === 'commonplaceBook' && m.systemKind === 'relevant-conversations',
+          kind: 'relevant-conversations',
           logTag: '[RelevantConversationsRefresh]',
         });
       } catch (perCharacterError) {

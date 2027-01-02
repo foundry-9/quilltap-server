@@ -1004,6 +1004,7 @@ async function buildAndRunTurn(
     character,
     characterParticipant,
     isMultiCharacter,
+    participantCharacters,
     presentAboutCharacterIds,
     presentParticipantNames,
     isContinueMode,
@@ -1098,8 +1099,7 @@ async function buildAndRunTurn(
       // trails everything else.
       purpose: isBid ? 'bid' : isOpening ? 'opening' : 'turn',
       storytellerSection,
-      cachedCompressionResult: cachedCompressionResponse?.result,
-      cachedCompressionMessageCount: cachedCompressionResponse?.cachedMessageCount,
+      cachedCompression: cachedCompressionResponse,
       preRecall,
       // Memory recap: uncensored fallback for Unmoderated chats. The policy
       // routes direct only when the Concierge is on duty and the chat is

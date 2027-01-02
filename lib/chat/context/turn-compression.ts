@@ -34,6 +34,7 @@ import {
   shouldApplyBudgetCompression,
   splitMessagesForCompression,
   type ContextCompressionResult,
+  type UsableCompression,
 } from './compression'
 import type { SpeakerNames } from '@/lib/chat/speaker-names'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -102,8 +103,8 @@ export interface TurnHistoryCompressionInput {
   settings?: ContextCompressionSettings | null
   selection?: CheapLLMSelection | null
   bypass: boolean
-  cachedResult?: ContextCompressionResult | null
-  cachedMessageCount?: number
+  /** The stored summary the look-up found usable, if any. */
+  cached?: UsableCompression | null
   onStatusChange?: (stage: string, message: string) => void
   warnings: string[]
 }
@@ -183,11 +184,11 @@ export async function compressTurnHistory(input: TurnHistoryCompressionInput): P
   if (!result?.compressionApplied) return { ...none, enabled, result }
 
   const block = buildCompressedHistoryBlock(result.compressedHistory)
+  // A pass made on the spot covers all but the standard window.
   const windowSize = effectiveWindowSize(
     settings.windowSize,
     visible.length,
-    input.cachedMessageCount,
-    result.compressionDetails?.compressedMessageCount,
+    result === input.cached?.result ? input.cached.coveredCount : undefined,
   )
   const { windowMessages } = splitMessagesForCompression(visible, windowSize)
   return {
@@ -207,7 +208,8 @@ async function summaryForTurn(
   selection: CheapLLMSelection,
   contextHistoryBudget: number,
 ): Promise<ContextCompressionResult | undefined> {
-  const { cachedResult, warnings } = input
+  const { warnings } = input
+  const cachedResult = input.cached?.result
   const noteWarnings = (r: ContextCompressionResult) => {
     warnings.push(...r.warnings.map(w => `[Compression] ${w}`))
   }
@@ -255,41 +257,28 @@ async function summaryForTurn(
 }
 
 /**
- * How many visible messages stay verbatim. When the summary in force says how
- * many lines it covers, the window is every visible line after those so none
- * is dropped and none is sent twice if the window setting has changed. The
- * older calculation from `cachedMessageCount` is used only for a summary that
- * does not say what it covers.
+ * How many visible messages stay verbatim: every line after the `coveredCount` that a
+ * stored summary covers, so that none is dropped and none is sent twice when lines
+ * were added or deleted since or the window setting has changed. Without a stored
+ * summary, the setting.
  */
 export function effectiveWindowSize(
   standardWindowSize: number | undefined,
   visibleCount: number,
-  cachedMessageCount: number | undefined,
-  coveredCount?: number,
+  coveredCount: number | undefined,
 ): number {
   const standard = standardWindowSize || DEFAULT_WINDOW_SIZE
-  if (coveredCount !== undefined && coveredCount > 0 && coveredCount < visibleCount) {
-    const windowSize = visibleCount - coveredCount
-    if (windowSize !== standard) {
-      logger.debug('[ContextManager] Placing verbatim window after covered messages', {
-        standardWindowSize: standard,
-        coveredCount,
-        currentVisibleMessageCount: visibleCount,
-        effectiveWindowSize: windowSize,
-      })
-    }
-    return windowSize
+  if (!coveredCount || coveredCount >= visibleCount) return standard
+  const windowSize = visibleCount - coveredCount
+  if (windowSize !== standard) {
+    logger.debug('[ContextManager] Placing verbatim window after covered messages', {
+      standardWindowSize: standard,
+      coveredCount,
+      currentVisibleMessageCount: visibleCount,
+      effectiveWindowSize: windowSize,
+    })
   }
-  if (cachedMessageCount === undefined || cachedMessageCount >= visibleCount) return standard
-  const messagesSinceCache = visibleCount - cachedMessageCount
-  logger.info('[ContextManager] Using dynamic window size for fallback cache', {
-    standardWindowSize: standard,
-    cachedMessageCount,
-    currentVisibleMessageCount: visibleCount,
-    messagesSinceCache,
-    effectiveWindowSize: standard + messagesSinceCache,
-  })
-  return standard + messagesSinceCache
+  return windowSize
 }
 
 /**

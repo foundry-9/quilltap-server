@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { isInWhisperScope } from '@/lib/schemas/chat.types'
 import type { MessageEvent } from '@/lib/schemas/types'
+import { SNAPSHOT_WHISPERS, type SnapshotWhisperKind } from '@/lib/chat/snapshot-whispers'
 
 export interface SweepPriorWhispersParams {
   chatId: string
@@ -30,8 +31,8 @@ export interface SweepPriorWhispersParams {
   keepId: string
   /** The scope it was posted to — participant id, or null for untargeted. */
   targetParticipantId: string | null
-  /** Which whispers count as the same kind as the one kept. */
-  isSameKind: (message: MessageEvent) => boolean
+  /** The kind of the one kept (`lib/chat/snapshot-whispers.ts`). */
+  kind: SnapshotWhisperKind
   /** Log prefix of the writer doing the sweeping, e.g. `[CoreWhisper]`. */
   logTag: string
 }
@@ -41,7 +42,8 @@ export interface SweepPriorWhispersParams {
  * untargeted one, except the kept one. Returns how many were removed (0 on failure).
  */
 export async function sweepPriorWhispers(params: SweepPriorWhispersParams): Promise<number> {
-  const { chatId, keepId, targetParticipantId, isSameKind, logTag } = params
+  const { chatId, keepId, targetParticipantId, kind, logTag } = params
+  const isSameKind = SNAPSHOT_WHISPERS[kind]
   try {
     const repos = getRepositories()
     // Read after the post, not from a snapshot taken before it: a build for

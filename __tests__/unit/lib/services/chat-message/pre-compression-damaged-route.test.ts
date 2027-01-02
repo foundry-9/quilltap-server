@@ -98,7 +98,7 @@ async function reply(lines = 12, meanwhile: () => void = () => {}): Promise<void
       attachmentResults: null, rawResponse: null, hasStartedStreaming: true, routeFailures: [], routeVia: 'primary',
     } as never,
     compression: {
-      seatConversation: { messages: Array.from({ length: lines }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Line ${i}` })), scope: '1:all' } as never,
+      seatConversation: { messages: Array.from({ length: lines }, (_, i) => line(i)), scope: '1:all' } as never,
       content: 'Go on.',
       builtContext: { originalSystemPrompt: 'You are Alice.', informRowIds: [] } as never,
       compressionEnabled: true, cheapLLMSelection, allProfiles,
@@ -110,7 +110,8 @@ async function reply(lines = 12, meanwhile: () => void = () => {}): Promise<void
 }
 
 const sentTo = () => jest.mocked(compressConversationHistory).mock.calls.map((call) => (call[4] as { modelName: string }).modelName)
-const cached = (count: number) => getCachedCompression(CHAT, count, '1:all')
+const line = (i: number) => ({ role: i % 2 ? 'assistant' as const : 'user' as const, content: `Line ${i}` })
+const cached = (count: number) => getCachedCompression(CHAT, Array.from({ length: count }, (_, i) => line(i)), '1:all')
 
 describe.each(DAMAGED)('while %s is damaged', (key, value) => {
   it('a saved reply sends the conversation to no model, and the log says why', async () => {

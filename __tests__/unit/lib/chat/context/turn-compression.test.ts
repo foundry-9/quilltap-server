@@ -72,12 +72,8 @@ describe('verbatimWindowStart', () => {
 })
 
 describe('effectiveWindowSize', () => {
-  it('is the standard size without a fallback cache', () => {
+  it('is the standard size without a stored summary', () => {
     expect(effectiveWindowSize(5, 20, undefined)).toBe(5)
-  })
-
-  it('widens by the messages a stale cache has not seen', () => {
-    expect(effectiveWindowSize(5, 20, 17)).toBe(8)
   })
 
   it('defaults when the settings carry no size', () => {
@@ -85,12 +81,12 @@ describe('effectiveWindowSize', () => {
   })
 
   it('places the window after the messages the summary covers', () => {
-    expect(effectiveWindowSize(3, 12, 12, 7)).toBe(5)
+    expect(effectiveWindowSize(3, 12, 7)).toBe(5)
   })
 
   it('falls back to the standard rule when coveredCount is 0 or reaches the whole conversation', () => {
-    expect(effectiveWindowSize(3, 12, 12, 0)).toBe(3)
-    expect(effectiveWindowSize(3, 12, 12, 12)).toBe(3)
+    expect(effectiveWindowSize(3, 12, 0)).toBe(3)
+    expect(effectiveWindowSize(3, 12, 12)).toBe(3)
   })
 })
 
@@ -142,7 +138,7 @@ describe('compressTurnHistory', () => {
   it('uses the cached pre-compression and cuts history to the window', async () => {
     const result = await compressTurnHistory({
       ...base,
-      cachedResult: { compressionApplied: true, compressedHistory: 'They met.', warnings: [] },
+      cached: { result: { compressionApplied: true, compressedHistory: 'They met.', warnings: [] }, coveredCount: 10 },
     })
     expect(mockedApplyContextCompression).not.toHaveBeenCalled()
     expect(result.applied).toBe(true)
@@ -150,69 +146,24 @@ describe('compressTurnHistory', () => {
     expect(result.windowStart).toBe(10)
   })
 
-  const cachedWithCoverage = (originalMessageCount: number, compressedMessageCount: number) => ({
-    compressionApplied: true,
-    compressedHistory: 'They met.',
-    warnings: [],
-    compressionDetails: {
-      originalMessageCount,
-      compressedMessageCount,
-      windowMessageCount: originalMessageCount - compressedMessageCount,
-      originalHistoryTokens: 1000,
-      compressedHistoryTokens: 100,
-      originalSystemPromptTokens: 0,
-      compressedSystemPromptTokens: 0,
-      totalSavings: 900,
-    },
-  })
+  const cachedResult = { compressionApplied: true, compressedHistory: 'They met.', warnings: [] as string[] }
 
-  it('keeps every message after what the summary covers when the window setting was lowered', async () => {
-    const result = await compressTurnHistory({
-      ...base,
-      cachedResult: cachedWithCoverage(12, 7),
-      cachedMessageCount: 12,
-    })
+  it.each([
+    ['the window setting was lowered', { windowSize: 2 }, 7],
+    ['the window setting was raised', { windowSize: 5 }, 10],
+    ['a line of the window was deleted', { windowSize: 5 }, 11],
+  ])('starts the window after the last covered message when %s', async (_name, change, covered) => {
+    const result = await compressTurnHistory({ ...base, settings: { ...settings, ...change }, cached: { result: cachedResult, coveredCount: covered } })
     expect(mockedApplyContextCompression).not.toHaveBeenCalled()
     expect(result.applied).toBe(true)
     expect(result.block).toContain('They met.')
-    expect(result.windowStart).toBe(7)
+    expect(result.windowStart).toBe(covered)
   })
 
-  it('keeps every message after what the summary covers when the setting was lowered and the chat has grown', async () => {
-    const result = await compressTurnHistory({
-      ...base,
-      cachedResult: cachedWithCoverage(10, 5),
-      cachedMessageCount: 10,
-    })
-    expect(mockedApplyContextCompression).not.toHaveBeenCalled()
-    expect(result.applied).toBe(true)
-    expect(result.block).toContain('They met.')
-    expect(result.windowStart).toBe(5)
-  })
-
-  it('does not repeat covered messages in the window when the window setting was raised', async () => {
-    const result = await compressTurnHistory({
-      ...base,
-      settings: { ...settings, windowSize: 5 },
-      cachedResult: cachedWithCoverage(12, 10),
-      cachedMessageCount: 12,
-    })
-    expect(mockedApplyContextCompression).not.toHaveBeenCalled()
-    expect(result.applied).toBe(true)
-    expect(result.block).toContain('They met.')
+  it('places the window of a summary made on the spot by the setting, whatever a stored one covered', async () => {
+    mockedApplyContextCompression.mockResolvedValueOnce({ compressionApplied: true, compressedHistory: 'They met.', warnings: [] })
+    const result = await compressTurnHistory({ ...base, cached: { result: { compressionApplied: false, warnings: [] }, coveredCount: 4 } })
     expect(result.windowStart).toBe(10)
-  })
-
-  it('starts the window at the same message when the setting has not changed', async () => {
-    const result = await compressTurnHistory({
-      ...base,
-      cachedResult: cachedWithCoverage(10, 8),
-      cachedMessageCount: 10,
-    })
-    expect(mockedApplyContextCompression).not.toHaveBeenCalled()
-    expect(result.applied).toBe(true)
-    expect(result.block).toContain('They met.')
-    expect(result.windowStart).toBe(8)
   })
 
   it('compresses synchronously on a cache miss, and degrades to no summary on failure', async () => {

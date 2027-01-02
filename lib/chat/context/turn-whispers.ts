@@ -108,7 +108,7 @@ export async function offerCoreWhisper(input: {
         chatId: chat.id,
         keepId: posted.id,
         targetParticipantId: respondingParticipant.id,
-        isSameKind: m => m.systemSender === 'aurora' && m.systemKind === 'core-whisper',
+        kind: 'core',
         logTag: '[CoreWhisper]',
       })
     }
@@ -153,7 +153,7 @@ export async function postCommonplaceWhispers(input: {
         chatId,
         keepId: posted.id,
         targetParticipantId,
-        isSameKind: m => m.systemSender === 'commonplaceBook' && m.systemKind !== 'relevant-conversations',
+        kind: 'recall',
         logTag: '[CommonplaceWhisper]',
       })
     }

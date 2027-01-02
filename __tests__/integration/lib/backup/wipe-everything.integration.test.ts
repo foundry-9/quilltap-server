@@ -46,6 +46,7 @@ import { previewDeleteAllUserData } from '@/lib/backup/restore/delete-service';
 import { resumeIntervalSchedulers, suspendIntervalSchedulers } from '@/lib/background-jobs/interval-scheduler';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { coverageOf } from '@/lib/chat/context/compression';
 import { getCachedCompression } from '@/lib/services/chat-message/compression-cache.service';
 import { runWipe } from '@/lib/backup/restore/wipe';
 import { WIPE_PLAN } from '@/lib/backup/restore/wipe-plan';
@@ -383,6 +384,7 @@ it('leaves nothing of a wiped memory in the index in memory', async () => {
 
 it('forgets the summaries kept in memory when it wipes', async () => {
   const { chatId } = await seed();
+  const lines = Array.from({ length: 6 }, (_, i) => ({ role: 'user' as const, content: `Line ${i}` }));
   await repos().chats.update(chatId, {
     compressionCache: {
       result: { compressionApplied: true, compressedHistory: 'The clock was slow.', warnings: [] },
@@ -390,11 +392,12 @@ it('forgets the summaries kept in memory when it wipes', async () => {
       createdAt: 1,
       systemPromptHash: 'h',
       scope: '2:all',
+      ...coverageOf(lines, 3),
     },
   } as never);
-  expect((await getCachedCompression(chatId, 6, '2:all'))?.result.compressedHistory).toBe('The clock was slow.');
+  expect((await getCachedCompression(chatId, lines, '2:all'))?.result.compressedHistory).toBe('The clock was slow.');
   await deleteUserData();
-  expect(await getCachedCompression(chatId, 6, '2:all')).toBeUndefined();
+  expect(await getCachedCompression(chatId, lines, '2:all')).toBeUndefined();
 }, 240_000);
 
 it('still finds a message written after a wipe', async () => {

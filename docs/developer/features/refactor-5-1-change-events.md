@@ -85,7 +85,7 @@ Also left out:
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L096 | medium | A character's or project's own file edited as a document does not refresh its open page | `lib/mount-index/realtime.ts` `publishMountChange`; `lib/mount-index/db-store-events.ts` | traced | S6.P14 |
-| L097 | medium | The stored history compression keeps the old words after a line is edited, regenerated, re-attributed or deleted | `lib/services/chat-message/compression-cache.service.ts` `isCacheValid` | traced | S6.P4 |
+| L097 | medium | The stored history compression keeps the old words after a line is edited, regenerated, re-attributed or deleted | `lib/services/chat-message/compression-cache.service.ts` `isCacheValid` | traced | S6.P4 (#1686) |
 | L098 | medium | Editing a character's personality, prompt or other identity field does not reach chats already under way | `server/routes/v1/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `lib/services/system-prompt-compiler/compiler.ts` `getCompiledIdentityStack` | traced | S6.P5 (#1679) |
 | L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 (#1662) |
 | L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
@@ -355,11 +355,11 @@ Like `transcriptVersion`, the column is not in the entity schema (S3's registry 
 
 **Arrival.** A restored or imported chat gets new counters. `ChatsRepository.stampArrivedCopies(chatId, { chunksArrived, verdictCovered })` sets `renderedLinesVersion` when the archive brought the chunks, and `dangerLinesVersion` when the archive's own `dangerClassifiedAtMessageCount` covered its `messageCount`. That count stays in the schema and is still written: it is the form in which the fact travels, and nothing else reads it. The replay door (S7.P11, S7.P12) calls it for the verdict. A restore calls it for the chunks after they are in. S14.P22's arrival entry for a chat keeps both calls.
 
-**History compression.** `applyContextCompression` summarises `messages.slice(0, n - windowSize)`. The stored entry records how many lines that was and a sha256 over their role and content, made by one function, `coveredDigestOf(messages, count)`, in `lib/chat/context/compression.ts`. The lookup computes the digest of the first `coveredCount` lines of the seat's conversation as it stands. Equal means valid. This needs no event: whatever changed a covered line, the digest differs. A change inside the window kept word for word leaves it valid, so a regenerated last reply does not cost a new summary.
+**History compression.** `applyContextCompression` summarises `messages.slice(0, n - windowSize)`. The stored entry records how many lines that was and a sha256 over their role, seat and content, made by one function, `coveredDigestOf(messages, count)`, in `lib/chat/context/compression.ts`. The lookup computes the digest of the first `coveredCount` lines of the seat's conversation as it stands. Equal means valid. This needs no event: whatever changed a covered line, the digest differs. A change inside the window kept word for word leaves it valid, so a regenerated last reply does not cost a new summary.
 
 The window is then `visible.length - coveredCount` in `turn-compression.ts`. It is placed by what the summary covers, not by how many lines were counted when it was made, so a deleted line leaves no gap. The rules on the seat's `scope` and on an entry too far behind stay. An entry without a digest (stored before this change) is not used.
 
-The digest covers exactly what the summarising model was given, which is role and text without the speaker's name. A re-attribution that changes neither leaves the entry valid, and rightly: the model would be given the same input again.
+The digest covers what the summarising model was given: each line's text, its role, and the seat (`participantId`) whose name labels it. A re-attribution changes only the seat, and the entry is then not used, because its summary credits the line to the old speaker. (Amended 2027-01-01. Until #1587 the input held no names, and this paragraph left the seat out.) The name itself is no part of the digest: a speaker's new name alone does not cost a new summary.
 
 ### 5.6 The identity stack is built, not stored
 
@@ -466,7 +466,7 @@ Every phase leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and i
 **S6.P4 — The stored compression is checked against the lines it covers.** Flags: B. Size medium, risk medium. Closes L097.
 - What: §5.5 "History compression". Files: `lib/chat/context/compression.ts` (`coveredDigestOf`), `compression-cache.service.ts` (entry shape, `isCacheValid`, `getCachedCompression` takes the seat's messages in place of a count), `pre-compute.service.ts`, `turn-compression.ts` (`effectiveWindowSize` takes `coveredCount`), `context-builder.service.ts`, `context-manager.ts`.
 - Needs: nothing.
-- Test first: `__tests__/unit/lib/services/chat-message/compression-covered-lines.test.ts`. A stored entry is not used after a covered line is edited, after one is replaced by a newer version, and after one is deleted. It is still used after a line in the window is regenerated. After a delete in the window, every line is in the summary or in the window. A re-attribution that changes a covered line's role drops it; one that changes neither role nor text does not. The digest the finalizer stores equals the one the lookup computes from the same rows.
+- Test first: `__tests__/unit/lib/services/chat-message/compression-covered-lines.test.ts`. A stored entry is not used after a covered line is edited, after one is replaced by a newer version, and after one is deleted. It is still used after a line in the window is regenerated. After a delete in the window, every line is in the summary or in the window. A re-attribution of a covered line drops it, although it changes neither role nor text. The digest the finalizer stores equals the one the lookup computes from the same rows.
 - Gate: these tests. The entry's `coveredDigest` is required by type.
 - Docs: `PROMPT_ARCHITECTURE.md` (compression); CHANGELOG.
 
@@ -925,3 +925,31 @@ Left:
 - The `prompt` section of `self_inventory` builds its own copy of the prompt. It leaves out the subprompts and names the operator's first seat even when that seat is away.
 - The Rebuild System Prompt button and its comment stay until S6.P23.
 - Left: #1680.
+
+### S6.P4 — 2027-01-01
+
+The rest of the phase. L097 was reproduced and is fixed: on the base commit a stored summary, in memory and in the database alike, was used after a covered line was edited, replaced by a newer version, deleted (once the chat had grown again), inserted or re-attributed, and after every line was replaced under the same chat id. Nothing was struck.
+
+Landed as planned: an entry holds `coveredCount` and `coveredDigest`, both required by type. `coverageOf` makes them from the lines a pass is given, before it runs, and `endOfCovered` compares them at each look-up and each time a reply asks whether a new pass is due. An entry without them is not used, and is cleared. The rules on `scope` and on an entry more than 50 messages behind stay. The rule that an entry may not count more messages than the chat has is gone, so a delete in the window keeps the summary.
+
+What a turn does when the check fails: it drops the entry, in memory and in the database (only if it is still the stored one), and goes on as with no summary. If its prompt is over the budget it compresses on the spot, with the short time limit: one cheap-model call that the operator waits for, and a prompt-cache miss from system block 3 on. If that call fails, the lines are sent without a summary and packed into the budget, as before. The saved reply then starts the next background pass. A failed pass stores nothing. An answer cut off at the output limit is still taken for a whole one: that is L244, which S12.P17 closes at the door that all background calls share.
+
+Departures:
+
+- **The digest holds each line's seat.** §5.5 left it out, because the summarising model was given no names when it was written. Since #1587 it is. A re-attribution writes `participantId` and nothing else, so without the seat no re-attribution would have been noticed. §5.5 and the phase's test line are amended.
+- **The turn and the look-up read a seat's rows through one function, `readSeat`.** The look-up only counted lines, so it left out the announcers' names, the frame of an established fact, the whisper marks with their names and the opaque wording. Compared word for word, no summary in a chat with any of these would have been found again. It moved out of `buildMessageContext` unchanged.
+- **A tool result is compared by its whole text.** A result is cut short once enough replies follow it. By the letter of §5.5 (exactly what the model was given) each one that grows old would have dropped the summary.
+- **Staff lines that a fresher copy replaces are not counted**: the running summary, the recalled conversations and Aurora's Core whisper. Every fold, about every five turns, deletes the first two and posts new ones, and each would have cost a compression that the operator waits for. `coveredCount` is therefore a count without them, and the look-up answers where the covered lines end in the chat as it stands. Which lines these are is one table, `lib/chat/snapshot-whispers.ts`, from which `sweepPriorWhispers` now takes its kinds. A snapshot that stood just before the window can be sent beside the summary that has absorbed it.
+- **The stored summary and how far it reaches travel as one value**, `cachedCompression`, from the look-up to `compressTurnHistory`. The older placing by the message count, which the first part kept for a summary that does not say what it covers, is gone.
+- An entry after which no line would be left to send word for word is not used. No pass is started while only replaceable Staff lines stand before the window, because its summary could not be used.
+
+An ordinary request: a turn reads the seat's rows twice, and hashes the covered text once or twice. A chat whose Staff wording changes (a character joins who may not hear the Staff by name), or whose character is renamed while it has whispers in the covered part, makes its summary anew once.
+
+Where else it runs: no job stores a compression. The pass is started by a saved reply in the server process, and never in an autonomous room. A room's turn in the job child does look one up. It reads the committed row with its own read-only connection and compares it in the same way; if it drops one, that write is buffered and the parent makes it when the turn lands. A disguise ledger that cannot be read costs that turn its stored summary, and nothing is cleared.
+
+Left:
+
+- L244, above.
+- A character record that cannot be read for a moment leaves an announcer or a whisper's recipient unnamed for that reading, so the summary is made again once.
+- A renamed character keeps its old name in a stored summary until the next pass, unless the chat makes it anew for another reason (above). A rename does not withdraw the running summary either.
+- Left: #1687.

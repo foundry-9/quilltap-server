@@ -76,6 +76,7 @@ function baseOptions(overrides: Partial<Parameters<typeof runPreContextPreComput
     character: baseCharacter,
     characterParticipant: { id: 'p-char', hasHistoryAccess: true, createdAt: '2026-11-01T00:00:00.000Z' },
     isMultiCharacter: false,
+    participantCharacters: undefined,
     isContinueMode: false,
     content: '',
     existingMessages: [],
@@ -112,7 +113,7 @@ describe('pre-compute.service', () => {
         existingMessages: [line('x', 'USER', 'p-user'), line('y', 'ASSISTANT', 'p-char')],
       }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 2, '6:all', undefined)
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', [expect.objectContaining({ role: 'user', content: 'x' }), expect.objectContaining({ role: 'assistant' })], '6:all', undefined)
       expect(result.cachedCompressionResponse).toBe(cached)
     })
 
@@ -124,7 +125,7 @@ describe('pre-compute.service', () => {
         isMultiCharacter: true,
       }))
 
-      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', 0, '6:all', 'p-char')
+      expect(mockGetCachedCompression).toHaveBeenCalledWith('chat-1', [], '6:all', 'p-char')
     })
 
     it('invalidates the cache and returns undefined when bypassCompression is true', async () => {

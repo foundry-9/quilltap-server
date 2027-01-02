@@ -2,7 +2,7 @@
  * Compression reads what the seat it is for may read, and no more: both the
  * pass made on the spot and the one made in the background after a reply, whose
  * summary comes back in the seat's prompt as it stands. The look-up of a stored
- * summary counts the same rows, or lines would fall between the summary and the
+ * summary reads the same lines, or none would be found as it was left, and lines would fall between the summary and the
  * window kept word for word.
  */
 
@@ -82,13 +82,16 @@ const emptyRepo = () => new Proxy({}, {
 })
 
 
+const CAST = new Map([
+  ['char-a', createMockCharacter({ id: 'char-a', name: 'Mara' })],
+  ['char-b', createMockCharacter({ id: 'char-b', name: 'Olin' })],
+  ['char-u', createMockCharacter({ id: 'char-u', name: 'Pell' })],
+])
+const seats = (mara: object) => [seat(MARA, 'char-a', 'llm', mara), seat(OLIN, 'char-b', 'llm'), seat(PELL, 'char-u', 'user')]
+
 async function build(rows: object[], mara: object = {}, options: object = {}, chat: object = {}) {
-  const character = createMockCharacter({ id: 'char-a', name: 'Mara' })
-  const all = new Map<string, unknown>([
-    ['char-a', character],
-    ['char-b', createMockCharacter({ id: 'char-b', name: 'Olin' })],
-    ['char-u', createMockCharacter({ id: 'char-u', name: 'Pell' })],
-  ])
+  const character = CAST.get('char-a')!
+  const all = CAST
   const special: Record<string, unknown> = {
     characters: {
       findById: async (c: string) => all.get(c) ?? null,
@@ -100,7 +103,7 @@ async function build(rows: object[], mara: object = {}, options: object = {}, ch
   }
   const repos = new Proxy(special, { get: (target, name) => target[name as string] ?? (target[name as string] = emptyRepo()) })
   jest.mocked(getRepositories).mockReturnValue(repos as never)
-  const participants = [seat(MARA, 'char-a', 'llm', mara), seat(OLIN, 'char-b', 'llm'), seat(PELL, 'char-u', 'user')]
+  const participants = seats(mara)
   return buildMessageContext({
     repos, userId: 'u', character, characterParticipant: participants[0],
     chat: createMockChat({ id: id(50), participants: participants as never, contextSummary: null, messageCount: rows.length, ...chat }),
@@ -115,17 +118,17 @@ async function build(rows: object[], mara: object = {}, options: object = {}, ch
 
 const textOf = (messages: ReadonlyArray<{ content: string }>) => messages.map(m => m.content).join('\n')
 
-/** The count and the scope the turn looks a stored summary up by. */
+/** The lines and the scope the turn looks a stored summary up by. */
 async function lookedUpBy(rows: object[], mara: object = {}, chat: object = {}) {
   await runPreContextPreCompute({
-    chatId: id(50), userId: 'u', chat, character: { id: 'char-a', name: 'Mara' },
+    chatId: id(50), userId: 'u', chat: createMockChat({ id: id(50), participants: seats(mara) as never, ...chat }), character: CAST.get('char-a'),
     characterParticipant: seat(MARA, 'char-a', 'llm', mara), isMultiCharacter: true, isContinueMode: true, content: '',
-    existingMessages: rows, compressionEnabled: true, bypassCompression: false, cheapLLMSelection: null,
+    participantCharacters: CAST, existingMessages: rows, compressionEnabled: true, bypassCompression: false, cheapLLMSelection: null,
     allProfiles: [], controller: { enqueue: jest.fn() }, encoder: new TextEncoder(),
   } as never).then(r => r.stopKeepAlive())
-  const [, count, scope, participantId] = jest.mocked(getCachedCompression).mock.calls.at(-1)!
+  const [, messages, scope, participantId] = jest.mocked(getCachedCompression).mock.calls.at(-1)!
   expect(participantId).toBe(MARA)
-  return { count, scope }
+  return { messages, scope }
 }
 
 beforeEach(() => {
@@ -148,13 +151,14 @@ describe('the background pass', () => {
     expect(given).toContain('LATER-0')
   })
 
-  it.each([['a seat that reads everything', {}], ['a newcomer', newcomer]])('is looked up by the count it was made with: %s', async (_name, mara) => {
+  it.each([['a seat that reads everything', {}], ['a newcomer', newcomer]])('is looked up by the lines it was made with: %s', async (_name, mara) => {
     const { seatConversation } = await build(ROWS, mara)
-    expect(await lookedUpBy(ROWS, mara)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
+    expect(await lookedUpBy(ROWS, mara)).toEqual({ messages: seatConversation.messages, scope: seatConversation.scope })
   })
 
   it('leaves no recent line out of both the summary and the window', async () => {
-    const madeWith = (await build(ROWS)).seatConversation.messages.length
+    // All but the window of three.
+    const covered = (await build(ROWS)).seatConversation.messages.length - 3
     // More hidden rows build up, and three lines everyone hears.
     const later = [
       ...ROWS,
@@ -162,8 +166,7 @@ describe('the background pass', () => {
       ...[32, 33, 34].map(n => row(n, 'USER', `NEW-${n}`, PELL)),
     ]
     const { formattedMessages } = await build(later, {}, {
-      cachedCompressionResult: { compressionApplied: true, compressedHistory: 'SUMMARY', warnings: [] },
-      cachedCompressionMessageCount: madeWith,
+      cachedCompression: { result: { compressionApplied: true, compressedHistory: 'SUMMARY', warnings: [] }, coveredCount: covered },
       connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 8000, parameters: { max_tokens: 1000 } },
     })
     const sent = textOf(formattedMessages)
@@ -254,10 +257,10 @@ describe('the running summary', () => {
     expect(sent).not.toContain('LATER-0')
   })
 
-  it('is counted the same way when a stored compression is looked up', async () => {
+  it('is read the same way when a stored compression is looked up', async () => {
     const chat = { summaryAnchorMessageIds: folded }
     const { seatConversation } = await build(rows, newcomer, {}, chat)
-    expect(await lookedUpBy(rows, newcomer, chat)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
+    expect(await lookedUpBy(rows, newcomer, chat)).toEqual({ messages: seatConversation.messages, scope: seatConversation.scope })
   })
 })
 
@@ -320,9 +323,9 @@ describe('the seat\'s own whispers', () => {
     for (const m of formattedMessages) if (m.role === 'assistant') expect(m.content).not.toContain('whispered this privately')
   })
 
-  it('are counted the same when a stored compression is looked up, one of only tool markup included', async () => {
+  it('are read the same when a stored compression is looked up, one of only tool markup included', async () => {
     const rows = [...ROWS, ALOUD, WHISPERED, { ...WHISPERED, id: id(54), createdAt: at(54), content: '[[WHISPER to="Olin"]]psst[[/WHISPER]]' }]
     const { seatConversation } = await build(rows)
-    expect(await lookedUpBy(rows)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
+    expect(await lookedUpBy(rows)).toEqual({ messages: seatConversation.messages, scope: seatConversation.scope })
   })
 })
