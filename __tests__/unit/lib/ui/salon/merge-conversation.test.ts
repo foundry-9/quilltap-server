@@ -32,20 +32,21 @@ describe('presentCharacters', () => {
 describe('mergeCandidates', () => {
   const rows = [
     row('here', 'This one'),
-    row('auto', 'Harbour room', [], 'autonomous'),
+    row('auto', 'Harbour room', [seat('3', 'Nora Crane')], 'autonomous'),
     row('a', 'Harbour talk'),
     row('b', 'Tea', [seat('1', 'Ida Marsh')]),
     row('c', 'Gone', [seat('2', 'Ida Vane', { status: 'removed' })]),
   ]
   const ids = (search: string) => mergeCandidates(rows, 'here', search).map((c) => c.id)
 
-  it('leaves out this chat and autonomous rooms', () => {
-    expect(ids('')).toEqual(['a', 'b', 'c'])
-    expect(ids('   ')).toEqual(['a', 'b', 'c'])
+  it('includes autonomous rooms and leaves out only this chat', () => {
+    expect(ids('')).toEqual(['auto', 'a', 'b', 'c'])
+    expect(ids('   ')).toEqual(['auto', 'a', 'b', 'c'])
   })
 
-  it('searches titles and the names of those present, in any capitals', () => {
-    expect(ids(' HARBOUR ')).toEqual(['a'])
+  it('searches titles and the names of those present, including autonomous rooms, in any capitals', () => {
+    expect(ids(' HARBOUR ')).toEqual(['auto', 'a'])
+    expect(ids('nora')).toEqual(['auto'])
     expect(ids('ida')).toEqual(['b'])
     expect(ids('nothing')).toEqual([])
   })

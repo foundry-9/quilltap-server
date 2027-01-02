@@ -1,4 +1,8 @@
+import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
@@ -141,38 +145,68 @@ describe('merging a conversation in', () => {
     ...more,
   });
   const answers = {
-    'GET /api/v1/chats': {
+    'GET /api/v1/chats?includeAutonomous=true': {
       chats: [
         row(CHAT_ID, 'Tea at Four', []),
         row('c-2', 'The Regatta', ['seat-percival', 'Lucasta', 'Orlando']),
         row('c-3', 'Only us', ['seat-ada']),
-        row('c-4', 'A room', ['Lucasta'], { chatType: 'autonomous' }),
+        row('c-4', 'A room', ['Nora'], { chatType: 'autonomous', runState: 'paused' }),
+        row('c-5', 'Busy room', ['Bram'], { chatType: 'autonomous', runState: 'running' }),
       ],
     },
     'GET /api/v1/chats/c-2?action=outfit-summary': { summary: {} },
+    'GET /api/v1/chats/c-4?action=outfit-summary': { summary: {} },
     [`POST ${CHAT}?action=merge-conversation`]: { merge: { mergedCharacterIds: ['character-Lucasta'] } },
   };
-  const rows = () => [...dialog()!.querySelectorAll<HTMLElement>('button.w-full')].map((one) => words(one.querySelector('.font-semibold')));
+  const buttons = () => [...dialog()!.querySelectorAll<HTMLButtonElement>('button.w-full')];
+  const rows = () => buttons().map((one) => words(one.querySelector('.font-semibold')));
 
   async function open() {
     const server = new SalonServer([], {}, answers);
     const salon = await openKeptSalon();
     void salon.host.dialogs.open('merge');
-    await salon.until(() => expect(rows()).toEqual(['The Regatta', 'Only us']));
+    await salon.until(() => expect(rows()).toEqual(['The Regatta', 'Only us', 'A room', 'Busy room']));
     return { ...salon, server };
   }
 
-  it('finds a conversation by its title or its company', async () => {
+  it('finds a conversation or autonomous room by its title or its company', async () => {
     const { until } = await open();
     type(field(dialog()!, 'Search conversations'), 'orlan');
     await until(() => expect(rows()).toEqual(['The Regatta']));
+    type(field(dialog()!, 'Search conversations'), 'nora');
+    await until(() => expect(rows()).toEqual(['A room']));
     type(field(dialog()!, 'Search conversations'), 'nobody');
     await until(() => expect(words(dialog())).toContain('No matching conversations.'));
   });
 
+  it('badges autonomous rooms, disables running ones, and leaves the default Salon list cache untouched', async () => {
+    const { until } = await open();
+    const listButtons = buttons();
+    expect(words(listButtons[0])).not.toContain('Autonomous');
+    expect(words(listButtons[2])).toContain('Autonomous');
+    expect(listButtons[2].disabled).toBe(false);
+    expect(words(listButtons[3])).toContain('Autonomous');
+    expect(words(listButtons[3])).toContain('Running');
+    expect(words(listButtons[3])).toContain('Pause or stop this room before merging it in.');
+    expect(listButtons[3].disabled).toBe(true);
+
+    const queryClient = TestBed.inject(QueryClient);
+    expect(queryClient.getQueryData(queryKeys.chats.list({ includeAutonomous: true }))).toBeDefined();
+    expect(queryClient.getQueryData(queryKeys.chats.list({ includeAutonomous: false }))).toBeUndefined();
+
+    // A non-running room can be picked and configured just like an ordinary chat.
+    listButtons[2].click();
+    await until(() => expect(button(dialog()!, 'Merge In').disabled).toBe(false));
+    expect(words(dialog())).toContain('Nora');
+  });
+
   it('says when the conversations could not be read, and does not say there are none', async () => {
     let shut = true;
-    new SalonServer([], {}, { ...answers, 'GET /api/v1/chats': () => (shut ? jsonResponse({ error: 'The ledger is shut.' }, 500) : answers['GET /api/v1/chats']) });
+    new SalonServer([], {}, {
+      ...answers,
+      'GET /api/v1/chats?includeAutonomous=true': () =>
+        (shut ? jsonResponse({ error: 'The ledger is shut.' }, 500) : answers['GET /api/v1/chats?includeAutonomous=true']),
+    });
     const { host, until } = await openKeptSalon();
     void host.dialogs.open('merge');
     await until(() => expect(words(dialog()!.querySelector('.qt-alert-error p'))).toBe('The ledger is shut.'));
@@ -180,7 +214,7 @@ describe('merging a conversation in', () => {
 
     shut = false;
     press('Retry');
-    await until(() => expect(rows()).toEqual(['The Regatta', 'Only us']));
+    await until(() => expect(rows()).toEqual(['The Regatta', 'Only us', 'A room', 'Busy room']));
   });
 
   it('brings only those who are not here, and only those chosen', async () => {
@@ -219,7 +253,7 @@ describe('merging a conversation in', () => {
     await until(() => expect(words(dialog())).toContain('Everyone from that conversation is already here — nothing to merge.'));
     expect(button(dialog()!, 'Merge In').disabled).toBe(true);
     press('← Back');
-    await until(() => expect(rows()).toHaveLength(2));
+    await until(() => expect(rows()).toHaveLength(4));
   });
 });
 

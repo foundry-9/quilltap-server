@@ -143,7 +143,9 @@ describe('RealtimeService', () => {
 
       socket.receive(hint('autonomousRooms'));
       socket.receive(hint('autonomousRooms'));
-      expect(keysFrom(invalidate)).toEqual([queryKeys.system.autonomousRooms, queryKeys.system.autonomousRooms]);
+      // The topic refreshes the rooms' readout and the chat lists that show which rooms are running.
+      const perHint = [queryKeys.system.autonomousRooms, queryKeys.chats.list({ includeAutonomous: true })];
+      expect(keysFrom(invalidate)).toEqual([...perHint, ...perHint]);
     });
   });
 

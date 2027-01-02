@@ -32,6 +32,13 @@ describe('queryKeysForTopic', () => {
     expect(keys).toContainEqual(queryKeys.system.tasksQueue);
   });
 
+  it('refreshes the lists that show whether a room is running on the autonomousRooms topic', () => {
+    // Merge In reads `runState` from the chat list, so a Pause or a Stop has to reach it (#1234).
+    const keys = queryKeysForTopic('autonomousRooms');
+    expect(keys).toContainEqual(queryKeys.system.autonomousRooms);
+    expect(keys).toContainEqual(queryKeys.chats.list({ includeAutonomous: true }));
+  });
+
   it('scopes a document store change to that store, plus the store lists', () => {
     expect(queryKeysForTopic('mountPoints', 'mp-1')).toEqual([
       queryKeys.mountPoints.store('mp-1'),

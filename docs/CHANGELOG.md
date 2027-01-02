@@ -6,6 +6,7 @@
 
 #### Features
 
+- **Merge In…** now lists autonomous rooms alongside ordinary chats, regardless of their visibility setting, with an **Autonomous** badge and search by title or character name. A room that is running cannot be merged until it is paused or stopped: the dialog shows it disabled with a **Running** badge, and the API answers `409`. Right after a pause or a stop the API may answer `409` once more, while the room's last turn is still being written. (#1234)
 - The Scriptorium page of a store that reads a folder now lists the hidden files (`.qtwrite`, `.qtkeep`) that interrupted saves left there. Each can be kept as a visible file, which overwrites nothing, or removed for good. Quilltap still deletes none of them by itself. New routes: `GET /api/v1/mount-points/[id]?action=leftovers`, `POST ?action=remove-leftover` and `POST ?action=keep-leftover`.
 - Regenerating a reply, or using **Try uncensored**, now asks what to do with the turn's memories before anything is generated, as deleting a message does. The default is **Ask every time**; it was **Always delete**. For a regenerate the choices are **Delete and regenerate** and **Keep**.
 

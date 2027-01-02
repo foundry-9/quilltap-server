@@ -99,7 +99,7 @@ You can use these controls at any time (see the later section on where they are)
 - **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget. If a character is still writing when you click **Stop** and then **Start**, the new run's first turn begins when that line is finished.
 - **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
-A turn that is in progress when you click **Pause** or **Stop** can take a while to finish. Until it has, you cannot change a character's disguise or use **Rebuild Summary…** in that room. A message says "The room is still finishing a turn. Try again in a moment.", and nothing is changed.
+A turn that is in progress when you click **Pause** or **Stop** can take a while to finish. Until it has, you cannot change a character's disguise, use **Rebuild Summary…** in that room, or merge the room into another chat. A message says "The room is still finishing a turn. Try again in a moment.", and nothing is changed.
 
 If Quilltap shuts down or crashes during a run, the room is set to **Paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. What the run had used before still counts toward its limits. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
 
@@ -155,6 +155,18 @@ Before it happens, Quilltap asks you to confirm with **Make it an ordinary chat*
 - The Host posts a message in the chat saying the room is now an ordinary chat and which character you play. If that character is in a [disguise](disguises.md), the message gives the disguise's name.
 
 There is no way to turn it back into an autonomous room in place. To have a room that runs by itself again, open the chat sidebar's **Organize** section, press **Continue Elsewhere**, and choose **Autonomous room** in the dialog.
+
+## Merging a room into a chat
+
+You can bring an autonomous room's characters and running summary into an ordinary chat without starting a new chat.
+
+1. Pause or stop the room if it is running, and wait for any turn in progress to finish.
+2. Open the chat you want to bring the room into.
+3. In the Chat Sidebar, expand **Organize** and press **Merge In…**.
+4. Choose the room from the list. Every autonomous room appears there with an **Autonomous** badge, whatever its visibility setting, and can be searched by title or character name.
+5. Untick any characters you do not want to bring over, check their outfits and disguises, and press **Merge In**.
+
+The characters join the chat as AI-controlled participants wearing their outfits and disguises from the room, the Host posts a recap with a link and the room's summary, and a matching notice appears in the room. If the room runs again later, its characters read that notice like any other message. No messages are copied over. You cannot merge another conversation into an autonomous room. See the **Merging another conversation in** section of [Chats Overview](chats.md).
 
 ## Where you control your rooms
 

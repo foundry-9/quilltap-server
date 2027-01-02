@@ -11,7 +11,7 @@
  * Data layer: types only, over the entities in `lib/schemas/`.
  */
 
-import type { ConciergeMode, ConciergeModeReason, ConciergeModeSetBy } from '@/lib/schemas/chat.types';
+import type { AutonomousRunState, ConciergeMode, ConciergeModeReason, ConciergeModeSetBy } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/types';
 
 // ---------------------------------------------------------------------------
@@ -162,6 +162,8 @@ export interface EnrichedChatSummary {
   /** The classifier's categories, for the mark's tooltip. `[]` when none. */
   dangerCategories: string[];
   chatType: 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope';
+  /** Run state of an autonomous room; null/omitted for other chats. */
+  runState?: AutonomousRunState | null;
   /** Scriptorium status, derived from chunk embeddings (`lib/scriptorium/status.ts`). */
   scriptoriumStatus: 'none' | 'rendered' | 'embedded';
   _count: { messages: number; memories: number };

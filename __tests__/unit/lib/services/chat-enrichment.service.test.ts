@@ -699,6 +699,17 @@ describe('chat-enrichment.service', () => {
       expect(repos.mocks.chats.countMessagesByChatIds).toHaveBeenCalledTimes(1)
       expect(repos.mocks.chats.getMessageCount).toHaveBeenCalledTimes(1)
     })
+
+    it('includes runState for autonomous rooms and null for ordinary chats', async () => {
+      const salon = createMockChat({ id: 'chat-salon', chatType: 'salon', participants: [], tags: [] })
+      const room = createMockChat({ id: 'chat-room', chatType: 'autonomous', runState: 'running', participants: [], tags: [] })
+      jest.mocked(mockRepos.tags.findByIds).mockResolvedValue([])
+
+      const result = await enrichChatsForList([salon, room], mockRepos)
+      const byId = Object.fromEntries(result.map((c) => [c.id, c.runState]))
+
+      expect(byId).toEqual({ 'chat-salon': null, 'chat-room': 'running' })
+    })
   })
 
   describe('filterChatsByExcludedTags', () => {

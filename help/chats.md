@@ -353,7 +353,7 @@ To continue as an autonomous room instead, choose **Autonomous room** under **Yo
 **Merge In…** is the reverse: it brings another chat's characters and history into this one.
 
 1. In the Chat Sidebar, expand **Organize** and press **Merge In…**. It is not offered in autonomous rooms.
-2. Choose a conversation from the list of your recent chats.
+2. Choose a conversation from the list. Autonomous rooms appear alongside ordinary chats with an **Autonomous** badge, whatever their visibility setting, and you can search them by title or character name. A room that is currently running is marked **Running** and cannot be chosen until you pause or stop it; if a turn is still finishing after you pause or stop, a message asks you to try again in a moment.
 3. In the dialog, untick any characters you do not want to bring over. Characters already in this chat are not listed. Choose a wardrobe option for each, which defaults to **Same as last conversation**. A character who is disguised in the other chat arrives in the same disguise by default (the **Arrives as** row); nobody here is in on it unless you tick **The company knows who it is**.
 4. Press **Merge In**.
 

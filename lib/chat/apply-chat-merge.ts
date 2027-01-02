@@ -15,6 +15,12 @@
  *      operator and the characters pick up the newcomers' thread.
  *   3. Post a reciprocal Host back-link bubble in the source chat.
  *
+ * When the source is an autonomous room that is currently running or still
+ * finishing a turn (`whatKeepsRoomBusy`), the merge is refused with HTTP 409.
+ * The question is asked once, before the source is read. A run that starts
+ * while the characters are being seated is not seen, and the back-link is then
+ * posted into a running room (`lib/chat/room-busy.ts` says why; S7.P26).
+ *
  * Unlike a continuation (which replays the source tail into a fresh chat), a
  * merge does NOT replay turns and does NOT touch the target's turn state — the
  * recap stands in for the history, and new participants slot into the turn
@@ -40,6 +46,7 @@ import { prepareArrival, saveArrivingSeat, seatArrival } from '@/lib/chat/openin
 import { liveProfileOrDefault, loadJoiningCharacter } from '@/lib/chat/seats/joining';
 import { stillThere } from '@/lib/database/repository-errors';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { ROOM_FINISHING_MESSAGE, whatKeepsRoomBusy } from '@/lib/chat/room-busy';
 import { DomainError, NotFoundError } from '@/lib/domain-error';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -103,6 +110,25 @@ export async function applyChatMerge(
   if (targetChatId === sourceChatId) {
     logger.warn('[ChatMerge] Refusing to merge a chat into itself', { targetChatId });
     return result;
+  }
+
+  // Ask before reading the source chat: an autonomous room that is running or
+  // finishing a turn cannot be merged mid-flight, and `whatKeepsRoomBusy`
+  // serialises with a finishing turn's replay so the read that follows sees
+  // committed state.
+  const busy = await whatKeepsRoomBusy(sourceChatId);
+  if (busy) {
+    logger.info('[ChatMerge] Refusing merge: source autonomous room is busy', {
+      targetChatId,
+      sourceChatId,
+      busy,
+    });
+    throw new DomainError(
+      busy === 'running'
+        ? 'Pause or stop the autonomous room before merging it in.'
+        : ROOM_FINISHING_MESSAGE,
+      { status: 409, code: busy === 'running' ? 'RUN_IN_PROGRESS' : 'TURN_IN_PROGRESS' },
+    );
   }
 
   const sourceChat = await withStrictRepositoryFailures(() => repos.chats.findById(sourceChatId));

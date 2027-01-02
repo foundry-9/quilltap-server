@@ -468,6 +468,7 @@ export async function enrichChatForList(
     conciergeReason: getConciergeReason(chat),
     dangerCategories: chat.dangerCategories ?? [],
     chatType: (chat.chatType ?? 'salon') as 'salon' | 'help' | 'autonomous' | 'brahma' | 'calliope',
+    runState: chat.chatType === 'autonomous' ? (chat.runState ?? null) : null,
     scriptoriumStatus,
     _count: { messages: messageCount, memories: memoryCount },
     _allTagIds: allTagIds,

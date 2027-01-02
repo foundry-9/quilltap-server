@@ -24,6 +24,7 @@ jest.mock('@/lib/chat/apply-chat-merge', () => ({
 
 import { handleMergeConversation } from '@/server/routes/v1/chats/[id]/actions/merge';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
+import { DomainError } from '@/lib/domain-error';
 
 const applyMerge = applyChatMerge as jest.MockedFunction<typeof applyChatMerge>;
 
@@ -211,6 +212,19 @@ describe('handleMergeConversation', () => {
 
     const body = await res.json();
     expect(body.chat).toEqual({ id: TARGET_ID, title: 'Target' });
+  });
+
+  it('rethrows a 409 DomainError when the source autonomous room is running or finishing a turn', async () => {
+    const refusal = new DomainError('Pause or stop the autonomous room before merging it in.', {
+      status: 409,
+      code: 'RUN_IN_PROGRESS',
+    });
+    applyMerge.mockRejectedValue(refusal);
+    const { ctx } = makeCtx();
+
+    await expect(
+      handleMergeConversation(req({ sourceChatId: SOURCE_ID }), TARGET_ID, TARGET_CHAT, ctx)
+    ).rejects.toBe(refusal);
   });
 
   it('500s when the merge itself throws', async () => {

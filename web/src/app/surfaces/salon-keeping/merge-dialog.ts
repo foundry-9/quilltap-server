@@ -123,14 +123,32 @@ import { OutfitSelector } from '../wardrobe/outfit-selector';
               @for (row of candidates(); track row.chat.id) {
                 <button
                   type="button"
-                  class="w-full rounded-lg border qt-border-default p-3 text-left transition hover:qt-border-primary/50 hover:qt-bg-muted/50"
+                  class="w-full rounded-lg border qt-border-default p-3 text-left transition"
+                  [class]="row.isRunning ? 'cursor-not-allowed' : 'hover:qt-border-primary/50 hover:qt-bg-muted/50'"
+                  [disabled]="row.isRunning"
                   (click)="pick(row.chat)"
                 >
                   <div class="flex items-baseline justify-between gap-3">
-                    <span class="font-semibold qt-text-primary truncate">{{ row.chat.title || 'Untitled conversation' }}</span>
+                    <span class="flex items-center gap-2 min-w-0">
+                      <span class="font-semibold truncate" [class]="row.isRunning ? 'qt-text-secondary' : 'qt-text-primary'">{{ row.chat.title || 'Untitled conversation' }}</span>
+                      @if (row.isAutonomous) {
+                        <span class="inline-flex items-center gap-1 rounded-full qt-bg-muted qt-text-secondary px-2 py-0.5 text-xs font-semibold shrink-0">
+                          <qt-icon name="clock" class="w-3 h-3" />
+                          Autonomous
+                        </span>
+                      }
+                      @if (row.isRunning) {
+                        <span class="inline-flex items-center rounded-full qt-badge-autonomous-running px-2 py-0.5 text-xs font-semibold shrink-0">
+                          Running
+                        </span>
+                      }
+                    </span>
                     <span class="text-xs qt-text-secondary shrink-0">{{ when(row.at) }}</span>
                   </div>
                   <div class="mt-1 text-xs qt-text-secondary truncate">{{ row.company || 'No characters' }}</div>
+                  @if (row.isRunning) {
+                    <div class="mt-1 text-xs qt-text-warning">Pause or stop this room before merging it in.</div>
+                  }
                 </button>
               }
             </div>
@@ -174,8 +192,9 @@ export class MergeDialog {
   protected readonly merging = signal(false);
 
   protected readonly chats = injectQuery(() => ({
-    queryKey: queryKeys.chats.list({ includeAutonomous: false }),
-    queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<ChatListResponse>('/api/v1/chats', { signal: abort }),
+    queryKey: queryKeys.chats.list({ includeAutonomous: true }),
+    queryFn: ({ signal: abort }: { signal: AbortSignal }) =>
+      apiFetch<ChatListResponse>('/api/v1/chats?includeAutonomous=true', { signal: abort }),
   }));
   protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of conversations', 'The conversations could not be read.');
   protected readonly candidates = computed(() =>
@@ -183,6 +202,8 @@ export class MergeDialog {
       chat,
       at: chatActivityAt(chat),
       company: presentCharacters(chat).map(({ name }) => name).join(', '),
+      isAutonomous: chat.chatType === 'autonomous',
+      isRunning: chat.chatType === 'autonomous' && chat.runState === 'running',
     })),
   );
 
@@ -214,6 +235,7 @@ export class MergeDialog {
   }
 
   protected pick(chat: ChatListRow): void {
+    if (chat.chatType === 'autonomous' && chat.runState === 'running') return;
     this.outfitSelections.set([]);
     this.disguiseSelections.set([]);
     this.left.set(new Set());

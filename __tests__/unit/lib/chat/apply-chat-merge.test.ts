@@ -3,9 +3,16 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 const mockPostHostMergeFromAnnouncement = jest.fn()
 const mockPostHostMergeToAnnouncement = jest.fn()
 const mockSeatArrival = jest.fn()
+const mockPrepareArrival = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ row: null, ledger: 'as the seat is saved with it', sourceChat: null }))
+const mockWhatKeepsRoomBusy = jest.fn<(...args: unknown[]) => Promise<'running' | 'finishing' | null>>(async () => null)
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}))
+
+jest.mock('@/lib/chat/room-busy', () => ({
+  ROOM_FINISHING_MESSAGE: 'The room is still finishing a turn. Try again in a moment.',
+  whatKeepsRoomBusy: (...args: unknown[]) => mockWhatKeepsRoomBusy(...(args as [])),
 }))
 
 jest.mock('@/lib/services/host-notifications/writer', () => ({
@@ -16,7 +23,7 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
 // The one arrival (dressing, packing, the welcome, the whisper, the avatar)
 // is tested on its own in __tests__/unit/lib/chat/opening/arrival.test.ts.
 jest.mock('@/lib/chat/opening/arrival', () => ({
-  prepareArrival: jest.fn(async () => ({ row: null, ledger: 'as the seat is saved with it', sourceChat: null })),
+  prepareArrival: (...args: unknown[]) => mockPrepareArrival(...(args as [])),
   saveArrivingSeat: (_chatId: unknown, _prepared: unknown, save: () => unknown) => save(),
   seatArrival: (...args: unknown[]) => mockSeatArrival(...args),
 }))
@@ -87,6 +94,7 @@ describe('applyChatMerge', () => {
     mockPostHostMergeFromAnnouncement.mockResolvedValue({ id: 'recap' })
     mockPostHostMergeToAnnouncement.mockResolvedValue({ id: 'backlink' })
     mockSeatArrival.mockResolvedValue(undefined)
+    mockWhatKeepsRoomBusy.mockResolvedValue(null)
   })
 
   it('merges missing characters, excludes already-present, converts user-controlled to LLM', async () => {
@@ -268,5 +276,106 @@ describe('applyChatMerge', () => {
 
     expect(result.mergedCharacterIds).toEqual([])
     expect(addParticipant).not.toHaveBeenCalled()
+    expect(mockWhatKeepsRoomBusy).not.toHaveBeenCalled()
+  })
+
+  it('merges an autonomous room that is not running, carrying outfits, disguises, recap and back-link', async () => {
+    const { repos, sourceChat, addParticipant } = buildRepos()
+    sourceChat.chatType = 'autonomous'
+    sourceChat.runState = 'paused'
+    sourceChat.title = 'Harbour Room'
+    sourceChat.contextSummary = 'The two negotiated at the pier.'
+    sourceChat.participants = [
+      { id: 'sp-llm', type: 'CHARACTER', characterId: 'char-llm', controlledBy: 'llm', status: 'active', connectionProfileId: 'prof-1' },
+      { id: 'sp-dup', type: 'CHARACTER', characterId: 'char-dup', controlledBy: 'llm', status: 'active', connectionProfileId: 'prof-1' },
+    ]
+    const outfitSelections = [{ characterId: 'char-llm', mode: 'previous_chat' as const }]
+    const disguiseSelections = [{ characterId: 'char-llm', mode: 'previous_chat' as const }]
+
+    const result = await applyChatMerge({
+      targetChatId: TARGET_ID,
+      sourceChatId: SOURCE_ID,
+      userId: 'user-1',
+      outfitSelections,
+      disguiseSelections,
+      repos,
+    })
+
+    expect(mockWhatKeepsRoomBusy).toHaveBeenCalledWith(SOURCE_ID)
+    expect(result.mergedCharacterIds).toEqual(['char-llm'])
+    expect(result.skippedAlreadyPresentCharacterIds).toEqual(['char-dup'])
+    expect(addParticipant).toHaveBeenCalledTimes(1)
+    expect(mockPrepareArrival).toHaveBeenCalledWith(
+      repos,
+      TARGET_ID,
+      expect.objectContaining({
+        disguiseSelection: disguiseSelections[0],
+      }),
+      { source: 'merge', sourceChatId: SOURCE_ID },
+    )
+    expect(mockSeatArrival).toHaveBeenCalledWith(
+      repos,
+      TARGET_ID,
+      expect.objectContaining({ characterId: 'char-llm', outfitSelection: outfitSelections[0], redress: true }),
+      expect.objectContaining({ source: 'merge', sourceChatId: SOURCE_ID, userId: 'user-1' }),
+    )
+    expect(mockPostHostMergeFromAnnouncement).toHaveBeenCalledWith({
+      chatId: TARGET_ID,
+      sourceChatId: SOURCE_ID,
+      sourceTitle: 'Harbour Room',
+      summaryText: 'The two negotiated at the pier.',
+    })
+    expect(mockPostHostMergeToAnnouncement).toHaveBeenCalledWith({
+      chatId: SOURCE_ID,
+      targetChatId: TARGET_ID,
+      targetTitle: 'Target Tale',
+    })
+    expect(result.postedRecap).toBe(true)
+    expect(result.postedSourceBackLink).toBe(true)
+  })
+
+  it('posts a recap with null summary when an autonomous room has no summary yet', async () => {
+    const { repos, sourceChat } = buildRepos()
+    sourceChat.chatType = 'autonomous'
+    sourceChat.runState = 'stopped'
+    sourceChat.contextSummary = null
+
+    const result = await applyChatMerge({
+      targetChatId: TARGET_ID,
+      sourceChatId: SOURCE_ID,
+      userId: 'user-1',
+      repos,
+    })
+
+    expect(mockPostHostMergeFromAnnouncement).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: TARGET_ID, sourceChatId: SOURCE_ID, summaryText: null }),
+    )
+    expect(result.postedRecap).toBe(true)
+  })
+
+  it.each([
+    ['running' as const, 'RUN_IN_PROGRESS', 'Pause or stop the autonomous room before merging it in.'],
+    ['finishing' as const, 'TURN_IN_PROGRESS', 'The room is still finishing a turn. Try again in a moment.'],
+  ])('refuses with 409 when the source autonomous room is %s', async (busy, code, message) => {
+    mockWhatKeepsRoomBusy.mockResolvedValue(busy)
+    const { repos, addParticipant } = buildRepos()
+
+    await expect(
+      applyChatMerge({
+        targetChatId: TARGET_ID,
+        sourceChatId: SOURCE_ID,
+        userId: 'user-1',
+        repos,
+      }),
+    ).rejects.toMatchObject({
+      name: 'DomainError',
+      message,
+      refusal: { status: 409, code },
+    })
+
+    expect(repos.chats.findById).not.toHaveBeenCalled()
+    expect(addParticipant).not.toHaveBeenCalled()
+    expect(mockPostHostMergeFromAnnouncement).not.toHaveBeenCalled()
+    expect(mockPostHostMergeToAnnouncement).not.toHaveBeenCalled()
   })
 })

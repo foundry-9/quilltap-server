@@ -126,7 +126,10 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       return [queryKeys.system.jobs, queryKeys.system.tasksQueue]
 
     case 'autonomousRooms':
-      return [queryKeys.system.autonomousRooms]
+      // The chat lists that include rooms carry each room's `runState` (Merge In
+      // goes by it, #1234), so a Pause, a Stop or a start has to reach them too.
+      // The key matches every such list, a searched one included.
+      return [queryKeys.system.autonomousRooms, queryKeys.chats.list({ includeAutonomous: true })]
 
     case 'chats':
       return id

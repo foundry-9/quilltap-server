@@ -22,9 +22,9 @@ export function presentCharacters(chat: ChatListRow): { id: string; name: string
   return out
 }
 
-/** The conversations that may be merged in: not this chat, not an autonomous room, and matching the search. */
+/** The conversations that may be merged in: anything except this chat, matching the search. */
 export function mergeCandidates(rows: readonly ChatListRow[], targetChatId: string, search: string): ChatListRow[] {
-  const filtered = rows.filter((c) => c.id !== targetChatId && c.chatType !== 'autonomous')
+  const filtered = rows.filter((c) => c.id !== targetChatId)
   if (!search.trim()) return filtered
   const needle = search.trim().toLowerCase()
   return filtered.filter((c) => {

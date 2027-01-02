@@ -1,6 +1,7 @@
 /**
  * Is an autonomous room busy? The one question for a change that no turn of the
- * room may straddle: a change of face, and the rebuild of its summary.
+ * room may straddle: a change of face, the rebuild of its summary, and merging
+ * the room into another chat.
  *
  * The run state alone does not answer it. A turn runs in the job child, and all
  * it writes lands together when it ends. Pause, Stop and the operator taking a

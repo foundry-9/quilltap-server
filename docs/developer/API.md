@@ -447,6 +447,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 - An archived character is left out. The answer's `merge` lists `mergedCharacterIds`, `skippedAlreadyPresentCharacterIds`, `skippedArchivedCharacterIds` and `notSeated` (`{ characterId, reason }` for each who was not brought in, except those already present; when nobody came across because of one, the answer is that error).
 - Posts a Host recap (`systemKind: "merge-from"`) in the target with the source's summary and a link, and a back-link (`systemKind: "merge-to"`) in the source. Turns are not replayed and the target's turn state is untouched.
 - `400` when `sourceChatId` equals `[id]`, or when nobody is left to bring in, because each is already present or archived (no side effects).
+- `409` when the source is an autonomous room that is running (`RUN_IN_PROGRESS`) or whose last turn is still being written (`TURN_IN_PROGRESS`); nothing is written. A room that is paused, stopped, finished or idle merges as a chat does.
 
 #### Scenario changes
 

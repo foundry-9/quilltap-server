@@ -10,7 +10,7 @@ defineFence({
   door: 'whatKeepsRoomBusy (lib/chat/room-busy.ts), for a change that no turn of the room may straddle',
   roots: ['lib', 'server'],
   exclude: ['lib/cli-core/'],
-  sees: ['lib/chat/room-busy.ts', 'lib/disguises/wear.ts', 'server/routes/v1/chats/[id]/actions/rebuild-summary.ts'],
+  sees: ['lib/chat/room-busy.ts', 'lib/chat/apply-chat-merge.ts', 'lib/disguises/wear.ts', 'server/routes/v1/chats/[id]/actions/rebuild-summary.ts'],
   find: [/runState\s*[!=]==?\s*['"]running['"]/, /['"]running['"]\s*[!=]==?\s*[\w.?!]*runState\b/],
   allowed: {
     'lib/chat/room-busy.ts': 'the door itself',
