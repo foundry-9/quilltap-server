@@ -33,6 +33,7 @@ import {
 } from '../ipc-types';
 import { callHost, handleHostRpcResponse } from './host-rpc-client';
 import { runWithJobClaim } from '../job-claim';
+import { handleInvalidate } from './cache-invalidation';
 import { buildJobResultMessage } from './job-result-message';
 import { reloadPluginsBehindGate, startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
@@ -298,25 +299,6 @@ function sendJobResult(
 // ============================================================================
 // Cache invalidation
 // ============================================================================
-
-async function handleInvalidate(target: 'vectorStore' | 'mountPoint', key: string): Promise<void> {
-  // Lazy import so the parent doesn't pay the cost.
-  if (target === 'vectorStore') {
-    const { memoryIndex } = await import('@/lib/memory/index-store');
-    memoryIndex.reload(key);
-  } else if (target === 'mountPoint') {
-    // The parent's `invalidateMountPoint` / `invalidateAll`, forwarded by its
-    // dispatcher. Nothing is registered to listen here, so the drop stops in
-    // this process.
-    const mod = await import('@/lib/mount-index/mount-chunk-cache');
-    if (key === mod.ALL_MOUNT_POINTS) {
-      mod.invalidateAll();
-    } else {
-      mod.invalidateMountPoint(key);
-    }
-    log.debug('Dropped cached mount chunks on the parent\'s word', { mountPointId: key });
-  }
-}
 
 async function handleMemoryIndexPatch(
   characterId: string,

@@ -44,6 +44,18 @@ export const VECTOR_STORE_WRITE_SHAPES: Readonly<Record<string, CharacterKeyShap
   'memories.update': 'memoryIdArg',
 };
 
+/** The one buffered write that deletes memories. */
+const MEMORY_DELETE = 'memories.bulkDeleteUnsafe';
+
+/**
+ * The characters a batch deletes memories of. Their frozen archives may hold
+ * the deleted rows, whichever job asked; a batch's other memory writes leave
+ * the archives alone (`lib/memory/recall/archive.ts`).
+ */
+export function charactersLosingMemories(writes: readonly ChildWritePayload[]): Set<string> {
+  return vectorStoreKeysForWrites(writes.filter((w) => w.method === MEMORY_DELETE));
+}
+
 function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }

@@ -27,13 +27,17 @@ export interface ParentJobMessage {
 }
 
 /**
- * Tell the child to evict a cache entry the parent just wrote.
- * `target` selects which cache layer; `key` is the per-target identifier
- * (characterId for vectorStore, mountPointId for mountPoint).
+ * The child's caches the parent can have an entry dropped from, and what names
+ * the entry: `vectorStore` (the memory index) and `frozenArchive` (the frozen
+ * memory archives, of every chat) a character id, `mountPoint` (a document
+ * store's chunks) a mount point id.
  */
+export type ChildCacheTarget = 'vectorStore' | 'mountPoint' | 'frozenArchive';
+
+/** Tell the child to drop a cache entry whose rows the parent just wrote. */
 export interface ParentInvalidateMessage {
   type: 'invalidate';
-  target: 'vectorStore' | 'mountPoint';
+  target: ChildCacheTarget;
   key: string;
 }
 

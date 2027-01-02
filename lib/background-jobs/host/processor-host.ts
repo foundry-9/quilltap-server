@@ -35,6 +35,7 @@ import path from 'path';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import {
+  ChildCacheTarget,
   ChildToParentMessage,
   ParentToChildMessage,
   isChildToParentMessage,
@@ -884,9 +885,9 @@ export function wakeProcessor(): void {
 /**
  * Forward a cache invalidation to the child, if alive. Used by parent-side
  * code that mutates state the child caches (vector store, mount-chunk
- * cache).
+ * cache, frozen memory archives).
  */
-export function notifyChild(target: 'vectorStore' | 'mountPoint', key: string): void {
+export function notifyChild(target: ChildCacheTarget, key: string): void {
   sendToChild({ type: 'invalidate', target, key });
 }
 

@@ -1,8 +1,8 @@
 /**
- * The parent's job-completion hook drops the frozen memory archive cache after
- * a housekeeping sweep that ran in the job child
- * (memory-recall-and-housekeeping-fixes F5). The cache lives in the parent;
- * the child's own invalidation is a no-op on the parent's map.
+ * The parent's job-completion hook drops a character's frozen memory archives
+ * after a maintenance run in the job child
+ * (memory-recall-and-housekeeping-fixes F5). That the child's own copy goes
+ * too is held by frozen-archive-reaches-child.integration.test.ts.
  */
 
 import { invalidateFrozenArchivesForCompletedJob } from '../job-dispatcher';

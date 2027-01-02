@@ -29,14 +29,18 @@
  * chat whatever generation-0 archive an earlier chat had cached. Within one
  * chat and generation the archive is byte-stable.
  *
- * Eviction: LRU-bounded at {@link FROZEN_ARCHIVE_CACHE_MAX_ENTRIES}. Corpus-
- * wide edits — housekeeping sweeps, deduplication, consolidation — call
- * {@link invalidateFrozenArchive}, which drops every chat's entry for that
+ * Eviction: LRU-bounded at {@link FROZEN_ARCHIVE_CACHE_MAX_ENTRIES}. A
+ * deletion, a hand edit, a memory that a newer one overtook and maintenance
+ * call {@link invalidateFrozenArchive}, which drops every chat's entry for that
  * character. Ordinary per-turn memory writes deliberately do NOT invalidate:
  * that would rebuild the archive every turn and defeat the prefix cache.
- * The cache is process-local and lives in the parent (the context builder runs
- * there); a sweep in the job child is announced from the parent's
- * job-completion hook. After a restart the next turn rebuilds on miss.
+ *
+ * Each process has a cache of its own: the parent for the turns it runs, the
+ * job child for an autonomous room's. `invalidateFrozenArchive` is called in
+ * the parent, once the change has committed, and tells the child to drop its
+ * copy too (`./child-archive.ts`). What a job in the child deleted, or its
+ * maintenance run changed, is announced by the dispatcher after the commit.
+ * After a restart the next turn rebuilds on miss.
  *
  * Why an in-memory cache rather than a persisted message: re-posting a
  * message would either grow history per turn or require dedup logic. The
@@ -51,6 +55,8 @@ import { logger } from '@/lib/logger'
 import type { Memory } from '@/lib/schemas/types'
 import { sortBySalience } from '../scoring'
 import { createCache } from '@/lib/utils/cache'
+import { processSingleton } from '@/lib/utils/process-singleton'
+import { dropChildFrozenArchive } from './child-archive'
 import { INNER_CIRCLE_ALLOWANCE, INNER_CIRCLE_ARCHIVE_SHARE } from './tags'
 import {
   innerCircleAllowanceFor,
@@ -108,6 +114,22 @@ interface CacheEntry {
 
 const cache = createCache<CacheEntry>('memory.frozenArchive', { maxEntries: FROZEN_ARCHIVE_CACHE_MAX_ENTRIES })
 
+/**
+ * How often each character's archives have been dropped since the last drop of
+ * them all, and how often that was. A computation notes both when it starts
+ * reading: if either has moved by the time it is done, its rows may predate the
+ * change, and the archive is not kept.
+ */
+const drops = processSingleton('memory.frozenArchiveDrops', () => ({
+  ofCharacter: new Map<string, number>(),
+  ofAll: 0,
+}))
+
+/** Identifies the state a computation for `characterId` started from. */
+function dropMark(characterId: string): string {
+  return `${drops.ofAll}:${drops.ofCharacter.get(characterId) ?? 0}`
+}
+
 function cacheKey(characterId: string, chatId: string): string {
   return `${characterId}\u0000${chatId}`
 }
@@ -159,7 +181,12 @@ export async function getOrComputeFrozenArchive(
     return cached.archive
   }
 
+  const startedFrom = dropMark(characterId)
   const archive = await computeFrozenArchive(characterId, size, present, members, knobs)
+  if (dropMark(characterId) !== startedFrom) {
+    logger.debug('[FrozenArchive] A memory changed while the archive was read; not kept', { characterId, chatId })
+    return archive
+  }
   cache.set(key, { characterId, generation: compactionGeneration, size, presence, circle, archive })
 
   logger.debug('[FrozenArchive] Computed archive', {
@@ -177,11 +204,13 @@ export async function getOrComputeFrozenArchive(
 }
 
 /**
- * Drop every chat's cached archive for a character. Call after corpus-wide
- * edits (housekeeping deletes, deduplication, consolidation) — never after an
- * ordinary per-turn write.
+ * Drop every chat's cached archive for a character, in this process and, from
+ * the parent, in the job child. Call it in the parent, once the change has
+ * committed: a deletion, a hand edit, a memory overtaken, maintenance. Never
+ * call it after an ordinary per-turn write.
  */
 export function invalidateFrozenArchive(characterId: string): void {
+  drops.ofCharacter.set(characterId, (drops.ofCharacter.get(characterId) ?? 0) + 1)
   let dropped = 0
   for (const key of cache.keys()) {
     if (cache.peek(key)?.characterId === characterId) {
@@ -192,10 +221,17 @@ export function invalidateFrozenArchive(characterId: string): void {
   if (dropped > 0) {
     logger.debug('[FrozenArchive] Invalidated archives for character', { characterId, dropped })
   }
+  // Whatever this process held: the child's turns are not this one's.
+  dropChildFrozenArchive(characterId)
 }
 
-/** Drop every cached archive (a sweep across all of a user's characters). */
+/**
+ * Drop every cached archive of this process. Only the wipe calls it, and the
+ * job child is stopped for a wipe, so there is no copy there to drop.
+ */
 export function invalidateAllFrozenArchives(): void {
+  drops.ofAll += 1
+  drops.ofCharacter.clear()
   const dropped = cache.size
   cache.clear()
   if (dropped > 0) {

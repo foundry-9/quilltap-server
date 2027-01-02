@@ -384,7 +384,7 @@ function digestBucketsOf(rows: Iterable<RetireRow>): Map<string, Set<string>> {
 
 /**
  * The parent-side effects of a retirement. In the job child every one of these
- * is the dispatcher's, after the batch commits (the archive and mirror hooks,
+ * is the dispatcher's, after the batch commits (`followUpCommit` and
  * `topicsForCompletedJob`), so this does nothing there.
  */
 async function announceRetirement(characterIds: Iterable<string>, digestRows: Iterable<RetireRow>): Promise<void> {

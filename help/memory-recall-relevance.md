@@ -100,7 +100,7 @@ What this means for your three controls:
 
 Each turn the character receives two lists:
 
-- **A standing list** of the most firmly established memories. It stays the same from turn to turn, so the provider can cache it. Each conversation has its own list. When maintenance changes a character's memories, the lists are rebuilt on the next turn.
+- **A standing list** of the most firmly established memories. It stays the same from turn to turn, so the provider can cache it. Each conversation has its own list. When maintenance changes a character's memories, or you edit or delete one, that character's lists are rebuilt on the next turn, in autonomous rooms too.
 - **A short list of memories that fit this moment.**
 
 Both lists grow with the model's context window. A model with a small window gets about five memories for the moment and twenty-five on the standing list. A model with a large window gets up to fifteen (up to thirty when the conversation reaches back into shared history) and up to sixty. The standing list is ordered by how well established a memory is: its importance together with how often it has been observed again, with the most recently reinforced winning ties.

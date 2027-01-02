@@ -46,7 +46,7 @@ import { claimRules } from '../claim-rules';
 import { definitionOf, JOB_DEFINITIONS, type AfterCommitHookName, type TerminalFailureHookName } from '../definitions';
 import { sendToChild, notifyChild } from './processor-host';
 import { beginServerClaim, claimableServerTypes, serverJobs, startServerJob, type ServerJobEnd, type ServerJobQueue } from './server-runner';
-import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
+import { charactersLosingMemories, memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
 import {
   classifyWriteTarget,
   partitionWrites,
@@ -60,6 +60,7 @@ import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
 import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
+import { setFrozenArchiveChildListener } from '@/lib/memory/recall/child-archive';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import type { DeletedLink, MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -252,6 +253,8 @@ export function startDispatcher(childIsThere?: () => boolean): void {
   setMountChunkInvalidationListener(forwardMountInvalidationToChild);
   // Likewise for a memory edited or deleted in the parent (`dropChildMemoryIndex`).
   setMemoryIndexChildListener((characterId) => notifyChild('vectorStore', characterId));
+  // And for the frozen archives of its autonomous rooms (`invalidateFrozenArchive`).
+  setFrozenArchiveChildListener((characterId) => notifyChild('frozenArchive', characterId));
   if (state.running) return;
   state.running = true;
 
@@ -895,6 +898,7 @@ async function followUpCommit(
   // batch. They are idempotent and safe even when a best-effort secondary
   // partition was dropped.
   dispatchInvalidations(writes, memoryOwners);
+  await dropArchivesOfDeletedMemories(writes, jobId);
   trackPostCommit('digest mirror', () => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
   // Whether a dangerous verdict moves its chat is decided here, on the chat as
@@ -2864,10 +2868,26 @@ async function mirrorDeletedDigestsAfterCommit(
 }
 
 /**
+ * A memory that a job in the child deleted (a chat's memories made again, the
+ * episodes a closed scene replaced) leaves the frozen archives, here and in the
+ * child. `retireMemories` does it for a deletion made in the parent.
+ */
+async function dropArchivesOfDeletedMemories(writes: readonly ChildWritePayload[], jobId: string): Promise<void> {
+  const characterIds = charactersLosingMemories(writes);
+  if (characterIds.size === 0) return;
+  try {
+    const { invalidateFrozenArchive } = await import('@/lib/memory/recall/archive');
+    for (const characterId of characterIds) invalidateFrozenArchive(characterId);
+    log.debug('Dropped the frozen memory archives of characters that lost memories', { jobId, characters: characterIds.size });
+  } catch (err) {
+    log.warn('Could not drop the frozen memory archives after a deletion', { jobId, error: getErrorMessage(err) });
+  }
+}
+
+/**
  * Corpus-wide memory jobs change what a character's frozen memory archive
- * should hold. The archive cache lives here in the parent (the context builder
- * runs here), so a sweep that ran in the child is announced at this, its
- * commit moment. Ordinary per-turn memory writes deliberately do NOT
+ * should hold, in this process and in the child. A sweep that ran in the child
+ * is announced at this, its commit moment. Ordinary per-turn memory writes deliberately do NOT
  * invalidate — that would rebuild the archive every turn and defeat the
  * prefix cache it exists for — and neither does any type whose definition does
  * not name this hook.

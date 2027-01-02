@@ -87,7 +87,7 @@ Also left out:
 | L096 | medium | A character's or project's own file edited as a document does not refresh its open page | `lib/mount-index/realtime.ts` `publishMountChange`; `lib/mount-index/db-store-events.ts` | traced | S6.P14 |
 | L097 | medium | The stored history compression keeps the old words after a line is edited, regenerated, re-attributed or deleted | `lib/services/chat-message/compression-cache.service.ts` `isCacheValid` | traced | S6.P4 |
 | L098 | medium | Editing a character's personality, prompt or other identity field does not reach chats already under way | `server/routes/v1/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `lib/services/system-prompt-compiler/compiler.ts` `getCompiledIdentityStack` | traced | S6.P5 |
-| L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 |
+| L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 (#1662) |
 | L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
 | L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | traced | S6.P5 |
 | L102 (#1646) | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
@@ -832,3 +832,25 @@ Left:
 - A compact backup restored with Import as New Data keeps a Built-in default's vocabulary, as before, and no refit follows by itself: the restored memories keep their dates, so the drift rule does not count the older ones. The help pages say to click Refit Vocabulary. Passing `refitBuiltin` at step 24a would do it without the click.
 - The embedding profile editor shows its notice that re-embedding has begun for every new default, and not by the server's answer. With a Built-in profile and no memories it is wrong, as it was before. A create does not answer `reembeddingTriggered`; the notice needs that and a change under `web/` (D2). The help page says so.
 - S5.P27 moves the callers in the profile routes into `saveProfile`.
+
+### S6.P6 — 2027-01-01
+
+L099 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `ParentInvalidateMessage` has the target `frozenArchive`. `invalidateFrozenArchive` tells the child through `dropChildFrozenArchive` (`lib/memory/recall/child-archive.ts`), whose one listener `startDispatcher` registers, and the child's `handleInvalidate` drops its copy.
+
+Departures:
+
+- **A deletion made by a job in the child was announced in neither process.** The entry says that `retireMemories` calls the door in the parent. In the child it buffers the delete and leaves the announcing to the dispatcher, whose hook ran for maintenance only. So the memories removed by Re-extract Memories, or by the pass that replaces automatic episodes after a scene close, stayed in the Memory Anchors of ordinary chats too. The dispatcher now drops the archives of every character a batch deletes memories of, once it has committed (`charactersLosingMemories`).
+- **An archive read while its character's were being dropped is not kept.** The computation waits between its reads, and it stored what it had read before the change, after the drop. Its caller still gets it; the next turn reads again.
+- `handleInvalidate` moved from `child-entry.ts` to `lib/background-jobs/child/cache-invalidation.ts`, because a test cannot load the entry. The targets have one type, `ChildCacheTarget`.
+- The test is `__tests__/integration/lib/memory/frozen-archive-reaches-child.integration.test.ts`, on a real instance, and not a unit test beside the dispatcher.
+- `invalidateAllFrozenArchives` does not tell the child. Only the wipe calls it, and the child is stopped then.
+
+What the drop does to an ordinary request: the next turn of that character, in each of its chats, reads its archive again and misses the provider's prompt cache once. A turn's own memory writes drop nothing, as before.
+
+Left, all as they were before:
+
+- Three writes that fail partway announce nothing, in either process, although part of them has landed: `updateMemory` when a neighbour's link cannot be written after the edit, `retireMemories` when the delete fails for a second character, and a maintenance job that fails after some of its clusters were consolidated. S6.P13 moves these calls to events.
+- A memory that an ordinary turn adds detail to keeps its earlier wording in the archives until they are next rebuilt. That is the rule of the archive.
+- Left: #1664.

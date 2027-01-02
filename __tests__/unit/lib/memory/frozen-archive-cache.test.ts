@@ -138,6 +138,35 @@ describe('frozen-archive-cache', () => {
     expect(findMostImportant).toHaveBeenCalledTimes(2)
   })
 
+  it.each([
+    // A character of each case's own: what an earlier drop left must not decide.
+    ['its character', 'char-dropped', () => invalidateFrozenArchive('char-dropped')],
+    ['every character', 'char-wiped', () => invalidateAllFrozenArchives()],
+  ])('does not keep an archive read before a drop of %s (S6.P6)', async (_what, characterId, drop) => {
+    findMostImportant.mockImplementationOnce(async () => {
+      drop() // the memory goes while the archive is being read
+      return [memory('gone')]
+    })
+    findMostImportant.mockResolvedValue([memory('kept')])
+
+    await getOrComputeFrozenArchive(characterId, 'chat-1', 0)
+
+    const next = await getOrComputeFrozenArchive(characterId, 'chat-1', 0)
+    expect(next.anchors.map(m => m.id)).toEqual(['kept'])
+  })
+
+  it('keeps an archive read while another character\'s was dropped', async () => {
+    findMostImportant.mockImplementationOnce(async () => {
+      invalidateFrozenArchive('char-2')
+      return [memory('a-1')]
+    })
+
+    await getOrComputeFrozenArchive('char-1', 'chat-1', 0)
+    await getOrComputeFrozenArchive('char-1', 'chat-1', 0)
+
+    expect(findMostImportant).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps separate entries per character', async () => {
     findMostImportant.mockImplementation(async (charId: string) => {
       return charId === 'char-1' ? [memory('a-1')] : [memory('b-1')]
