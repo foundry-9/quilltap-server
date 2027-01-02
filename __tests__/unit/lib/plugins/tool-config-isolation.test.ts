@@ -160,12 +160,15 @@ describe('a tool call hands each plugin only its own settings', () => {
 });
 
 describe('the turn\'s offer hands each plugin only its own settings', () => {
-  it('definitions and effects', async () => {
+  it('definitions, groups and effects', async () => {
     const saved = await loadSavedToolConfigs();
 
-    await toolRegistry.getConfiguredToolDefinitions(saved);
-    await toolRegistry.getToolEffects(saved);
+    const listings = await toolRegistry.listPluginTools(saved);
 
+    expect(listings.map((l) => [l.pluginName, l.tools.length, l.hierarchy.length, l.effects.size])).toEqual([
+      ['tide_tables', 2, 2, 2],
+      ['lantern', 2, 2, 2],
+    ]);
     expect(configsSeen(tides.seen)).toEqual([TIDE_SECRET]);
     expect(configsSeen(lantern.seen)).toEqual([LANTERN_DEFAULTS]);
   });

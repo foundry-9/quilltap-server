@@ -14,7 +14,6 @@
 
 import { logger } from '@/lib/logger';
 import { getProvider, getImageProviderConstraints } from '@/lib/plugins/provider-registry';
-import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { canonicalizeUniversalTools } from '@/lib/tools/canonicalize';
 import {
   imageGenerationToolDefinition,
@@ -312,11 +311,11 @@ export interface BuildToolsOptions extends InventoryToolFlags {
    */
   pluginToolAllowlist?: string[];
 
-  /** Whether to include tools from the tool registry (plugin tools) */
-  includePluginTools?: boolean;
-
-  /** Tool configurations for plugin tools (keyed by tool name) */
-  toolConfigs?: Map<string, Record<string, unknown>>;
+  /**
+   * The plugins' tools, as `toolRegistry.listPluginTools` gave them for this
+   * turn. Absent means none.
+   */
+  pluginTools?: readonly UniversalTool[];
 
   /** Whether to enable the ask_carina tool (inline Carina answerer) */
   askCarina?: boolean;
@@ -445,7 +444,7 @@ export async function buildToolsForProvider(
       docToolsMode: options.docToolsMode ?? 'off',
       pluginToolAllowlist: options.pluginToolAllowlist,
       documentsOnlySearch: options.documentsOnlySearch,
-      includePluginTools: options.includePluginTools,
+      pluginTools: options.pluginTools?.length ?? 0,
       askCarina: options.askCarina,
       memoryEdit: options.memoryEdit,
       sqlAccess: options.sqlAccess,
@@ -707,19 +706,10 @@ export async function buildToolsForProvider(
     universalTools.push(describeImageTool as UniversalTool);
   }
 
-  // Add plugin tools if enabled (defaults to true when not specified)
-  if (options.includePluginTools !== false) {
-    // Get configured tool definitions from the tool registry (async for multi-tool plugins)
-    const toolConfigs = options.toolConfigs || new Map();
-    const pluginToolDefs = await toolRegistry.getConfiguredToolDefinitions(toolConfigs);
-    const allowlist = options.pluginToolAllowlist ? new Set(options.pluginToolAllowlist) : null;
-    const admitted = allowlist
-      ? pluginToolDefs.filter((def) => allowlist.has((def as UniversalTool).function?.name))
-      : pluginToolDefs;
-
-    if (admitted.length > 0) {
-      universalTools.push(...admitted);
-    }
+  // Add the plugins' tools, narrowed to the surface's allowlist
+  const allowlist = options.pluginToolAllowlist ? new Set(options.pluginToolAllowlist) : null;
+  for (const tool of options.pluginTools ?? []) {
+    if (!allowlist || allowlist.has(tool.function?.name)) universalTools.push(tool);
   }
 
   return formatUniversalTools(providerName, universalTools, options, logger_);

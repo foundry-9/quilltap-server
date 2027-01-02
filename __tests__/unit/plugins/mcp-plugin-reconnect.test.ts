@@ -25,6 +25,7 @@ import { createLLMProvider } from '@/lib/llm'
 import { toolRegistry } from '@/lib/plugins/tool-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import { buildTools } from '@/lib/services/chat-message/streaming.service'
+import { fakeRepositories } from '../../helpers/fake-repositories'
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }))
 
@@ -388,6 +389,57 @@ describe('MCP servers that come and go', () => {
       expect(await turn()).toContain('fetch_book')
       expect(server.sessions).toBe(1)
     } finally {
+      toolRegistry.reset()
+    }
+  })
+
+  it('loses a slow server\'s tools for the first reply, and has them for a later one (#1685)', async () => {
+    let list = () => {}
+    const held = new Promise<void>((resolve) => (list = resolve))
+    let asked = () => {}
+    const listAsked = new Promise<void>((resolve) => (asked = resolve))
+    const server = await startServer({ onList: () => { asked(); return held } })
+    // Two minutes for each step, as the settings allow: the connector itself goes on waiting
+    const config = configFor(server.port, { discoveryTimeout: 120 }, { timeout: 120 })
+    const { container } = fakeRepositories({
+      pluginConfigs: { findAllOrThrow: async () => [{ pluginName: 'qtap-plugin-mcp', enabled: true, config }] as never },
+    })
+    jest.mocked(getRepositories).mockReturnValue(container)
+    jest.mocked(createLLMProvider).mockResolvedValue({ supportsWebSearch: false } as never)
+    toolRegistry.reset()
+    await toolRegistry.initialize([plugin], new Map([[plugin, 'qtap-plugin-mcp']]))
+    const initialize = jest.spyOn(connectionManager, 'initialize')
+    const reply = async () => {
+      const built = await buildTools({
+        connectionProfile: {
+          id: 'profile-1', provider: 'OLLAMA', modelName: 'some-unknown-9b', baseUrl: 'http://localhost:11434',
+          pseudoToolMode: 'native', allowToolUse: true, maxContext: 200000,
+        } as never,
+        userId: 'user-1',
+      })
+      return built.tools.map((t) => (t as { function: { name: string } }).function.name)
+    }
+    // Only the timers are moved by hand; the sockets are real
+    jest.useFakeTimers({
+      doNotFake: ['Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval'],
+    })
+    try {
+      const first = reply()
+      await listAsked
+      await jest.advanceTimersByTimeAsync(30_000)
+      const offeredFirst = await first
+      expect(offeredFirst).toContain('rng')
+      expect(offeredFirst).not.toContain('fetch_book')
+
+      // The server answers while nobody waits for it
+      list()
+      while (!connectionManager.hasReadyServers()) await new Promise((resolve) => setImmediate(resolve))
+      expect(await reply()).toContain('fetch_book')
+      expect(initialize).toHaveBeenCalledTimes(1)
+      expect(server.sessions).toBe(1)
+    } finally {
+      jest.useRealTimers()
+      list()
       toolRegistry.reset()
     }
   })

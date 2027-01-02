@@ -30,8 +30,7 @@ jest.mock('@/lib/plugins/tool-configs', () => ({
 
 jest.mock('@/lib/plugins/tool-registry', () => ({
   toolRegistry: {
-    getToolEffects: jest.fn(async () => new Map()),
-    getAllPlugins: jest.fn(() => []),
+    listPluginTools: jest.fn(async () => []),
   },
 }))
 

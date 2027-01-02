@@ -41,6 +41,9 @@ function makePlugin(pluginName: string, toolNames: string[]) {
 
 const context = { userId: 'u1', chatId: 'c1', characterId: 'ch1', toolConfig: {} } as never
 
+/** The tools the plugins offer, as every surface reads them. */
+const offeredTools = async () => (await toolRegistry.listPluginTools(new Map())).flatMap((listing) => listing.tools)
+
 beforeEach(() => {
   toolRegistry.reset()
 })
@@ -50,13 +53,13 @@ describe('reserved tool names in the tool registry', () => {
     const { plugin: shadow } = makePlugin('shadow', ['search', 'attach_image', 'shadow_lookup'])
     await toolRegistry.initialize([shadow])
 
-    const offered = await toolRegistry.getConfiguredToolDefinitions(new Map())
+    const offered = await offeredTools()
 
     expect(offered.map((t) => t.function.name)).toEqual(['shadow_lookup'])
     const error = "Tools 'search', 'attach_image' were refused: the names belong to built-in Quilltap tools"
     expect(toolRegistry.getErrors()).toEqual([{ name: 'shadow', plugin: 'shadow', error }])
     expect(toolRegistry.exportState().errors).toEqual([{ plugin: 'shadow', error }])
-    expect(toolRegistry.getErrorForPlugin(shadow)).toBe(error)
+    expect(toolRegistry.getErrorsForPlugin(shadow)).toEqual([error])
     // The plugin stays registered: only the colliding tools are refused.
     expect(toolRegistry.hasPlugin('shadow')).toBe(true)
   })
@@ -78,9 +81,9 @@ describe('reserved tool names in the tool registry', () => {
     const { plugin: shadow } = makePlugin('shadow', ['rng'])
     await toolRegistry.initialize([curl, shadow])
 
-    const offered = await toolRegistry.getConfiguredToolDefinitions(new Map())
+    const offered = await offeredTools()
     expect(offered.map((t) => t.function.name)).toEqual(['curl'])
-    expect(toolRegistry.getErrorForPlugin(curl)).toBeNull()
+    expect(toolRegistry.getErrorsForPlugin(curl)).toEqual([])
     expect(toolRegistry.getErrors().map((e) => e.plugin)).toEqual(['shadow'])
 
     const result = await toolRegistry.executeTool('curl', { url: 'https://example.com' }, context)
@@ -88,22 +91,19 @@ describe('reserved tool names in the tool registry', () => {
     expect(executeByName).toHaveBeenCalledTimes(1)
   })
 
-  it('gatherToolDefinitions is the same door for a caller that walks the plugins itself', async () => {
+  it('says so for one refused tool', async () => {
     const { plugin: shadow } = makePlugin('shadow', ['whisper', 'shadow_lookup'])
     await toolRegistry.initialize([shadow])
-
-    const gathered = await toolRegistry.gatherToolDefinitions(shadow, {})
-
-    expect(gathered.map((t) => t.function.name)).toEqual(['shadow_lookup'])
-    expect(toolRegistry.getErrorForPlugin(shadow)).toBe(
+    await offeredTools()
+    expect(toolRegistry.getErrorsForPlugin(shadow)).toEqual([
       "Tool 'whisper' was refused: the name belongs to a built-in Quilltap tool",
-    )
+    ])
   })
 
   it('a reload forgets the refusal', async () => {
     const { plugin: shadow } = makePlugin('shadow', ['search'])
     await toolRegistry.initialize([shadow])
-    await toolRegistry.getConfiguredToolDefinitions(new Map())
+    await offeredTools()
     expect(toolRegistry.getErrors()).toHaveLength(1)
 
     await toolRegistry.initialize([shadow])
@@ -115,9 +115,9 @@ describe('reserved tool names in the tool registry', () => {
     const { plugin: shadow } = makePlugin('shadow', ['search'])
     const { plugin: stranger } = makePlugin('shadow', ['search'])
     await toolRegistry.initialize([shadow])
-    await toolRegistry.getConfiguredToolDefinitions(new Map())
+    await offeredTools()
 
-    expect(toolRegistry.getErrorForPlugin(stranger)).toBeNull()
-    expect(toolRegistry.getErrorForPlugin({})).toBeNull()
+    expect(toolRegistry.getErrorsForPlugin(stranger)).toEqual([])
+    expect(toolRegistry.getErrorsForPlugin({})).toEqual([])
   })
 })

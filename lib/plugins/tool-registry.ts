@@ -16,11 +16,13 @@ import type {
   UniversalTool,
   ToolExecutionContext,
   ToolExecutionResult,
+  ToolHierarchyInfo,
 } from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withTimeout } from '@/lib/promise-timeout';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
 import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
+import { createSingleFlight } from '@/lib/utils/single-flight';
 import { AbstractMapRegistry } from './abstract-map-registry';
 import { effectivePluginConfig } from './effective-config';
 import type { BaseRegistryState } from './base-registry';
@@ -32,11 +34,18 @@ import type { BaseRegistryState } from './base-registry';
 /** Maximum time Quilltap waits for a plugin tool's `executeByName` to answer (5 minutes). */
 export const PLUGIN_TOOL_TIMEOUT_MS = 300_000;
 
-/** Private marker error distinguishing a plugin tool timeout from a plugin's own error. */
-class PluginToolTimeoutError extends Error {
+/**
+ * Maximum time one reply, one tool call or one tool list waits for the plugins
+ * to list their tools (30 seconds), over `getToolDefinitions`,
+ * `getToolEffects` and `getToolHierarchy` together.
+ */
+export const PLUGIN_LISTING_TIMEOUT_MS = 30_000;
+
+/** Private marker error distinguishing the end of Quilltap's patience from a plugin's own error. */
+class PluginTimeoutError extends Error {
   constructor() {
-    super('Plugin tool timed out');
-    this.name = 'PluginToolTimeoutError';
+    super('Plugin timed out');
+    this.name = 'PluginTimeoutError';
   }
 }
 
@@ -93,9 +102,80 @@ function toolStoppedError(toolName: string): string {
   return `The tool '${toolName}' was stopped before it answered. It may still have done its work, so check before running it again.`;
 }
 
+function toolOwnerUnknownError(toolName: string, unanswered: ToolPlugin[]): string {
+  const names = unanswered.map((plugin) => plugin.metadata.displayName || plugin.metadata.toolName).join(', ');
+  const their = unanswered.length === 1 ? 'its' : 'their';
+  return `The tool '${toolName}' was not run. Quilltap could not tell which plugin it belongs to, because ${names} did not list ${their} tools within 30 seconds. Try again later.`;
+}
+
+/** What a plugin's card shows after a wait for its list of tools ran out. */
+const LISTING_MISSED_NOTICE =
+  'When last asked for its tools, it did not present the list within 30 seconds, and Quilltap went on without waiting further. A list that arrives late is kept for the replies that follow.';
+
 // ============================================================================
 // TYPES
 // ============================================================================
+
+/**
+ * What one plugin offers under one configuration: the answers of its three
+ * listing calls, taken together. A plugin is listed whole or not at all, so a
+ * tool is never offered without the group and the effect its plugin gives it.
+ */
+export interface PluginToolListing {
+  plugin: ToolPlugin;
+  /** Registry key (`metadata.toolName`) */
+  pluginName: string;
+  /** The configuration it was asked with */
+  config: Record<string, unknown>;
+  /** False when the plugin says it is not set up; it then has no tools */
+  configured: boolean;
+  /** Its tools, without those refused for a reserved name */
+  tools: UniversalTool[];
+  /**
+   * Each tool's declared effect by tool name: a plain effect, or one computed
+   * from the call's input when the plugin declares a `ToolCallEffect`. A tool
+   * that is missing here counts as `write`.
+   */
+  effects: Map<string, ToolEffectSpec>;
+  /** The group of each tool, from a plugin that groups them (one per MCP server) */
+  hierarchy: ToolHierarchyInfo[];
+}
+
+/** Where the listing of one plugin stands, for the settings it was last asked with. */
+interface PluginListingStanding {
+  /** The plugin and those settings; also the key of its listing in flight */
+  readonly key: string;
+  /** The listing in flight has already outlived somebody's wait */
+  overdue: boolean;
+  /** The last listing was not finished in time; its card says so */
+  missed: boolean;
+  /** An answer that came after its wait ran out, until a listing comes in time */
+  late: PluginToolListing | null;
+}
+
+/** One plugin that was asked for its listing. */
+interface AskedPlugin {
+  plugin: ToolPlugin;
+  standing: PluginListingStanding;
+  answer: Promise<PluginToolListing>;
+}
+
+type ListingOutcome =
+  | { kind: 'listed'; listing: PluginToolListing }
+  | { kind: 'failed' | 'unanswered'; plugin: ToolPlugin }
+  | { kind: 'stopped' };
+
+type OwnerSearchResult =
+  | { kind: 'found'; listing: PluginToolListing }
+  /** `unanswered`: the plugins that may have the tool but did not list theirs in time */
+  | { kind: 'none'; unanswered: ToolPlugin[] }
+  | { kind: 'stopped' };
+
+/**
+ * The listings in flight, by plugin and configuration: one runs at a time, and
+ * whoever asks meanwhile joins it.
+ */
+const listingsInFlight = createSingleFlight<PluginToolListing>('plugins.tool-listing');
 
 export interface ToolRegistryState extends BaseRegistryState {
   /** All registered tool plugins */
@@ -107,6 +187,11 @@ export interface ToolRegistryState extends BaseRegistryState {
    * configuration is stored under. Filled by the loader.
    */
   owners: Map<string, string>;
+  /**
+   * Where each plugin's listing stands, by registry key. Absent in a state
+   * object made by an older copy of this module.
+   */
+  listings?: Map<string, PluginListingStanding>;
 }
 
 // ============================================================================
@@ -133,8 +218,15 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       plugins: new Map(),
       errors: new Map(),
       owners: new Map(),
+      listings: new Map(),
       lastInitTime: null,
     };
+  }
+
+  /** Empty the registry; a listing still in flight is forgotten with the plugins. */
+  reset(): void {
+    super.reset();
+    listingsInFlight.clear();
   }
 
   protected getItemMap(): Map<string, ToolPlugin> {
@@ -265,45 +357,6 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
-   * Every plugin tool's declared effect, keyed by tool name: a plain effect, or
-   * one computed from the call's input when the plugin declares a
-   * `ToolCallEffect`. A plugin that declares nothing (or whose declaration
-   * fails or is malformed) contributes nothing, so its tools count as `write`
-   * wherever this map is consulted.
-   *
-   * @param configs Registry key (`metadata.toolName`) → saved settings, as
-   *   `loadSavedToolConfigs` (`lib/plugins/tool-configs.ts`) returns it; each
-   *   plugin gets only its own (see {@link configFor})
-   */
-  async getToolEffects(configs: ReadonlyMap<string, Record<string, unknown>>): Promise<Map<string, ToolEffectSpec>> {
-    const effects = new Map<string, ToolEffectSpec>();
-    for (const plugin of this.getAllPlugins()) {
-      if (typeof plugin.getToolEffects !== 'function') continue;
-      const pluginName = plugin.metadata.toolName;
-      try {
-        const declared = await plugin.getToolEffects(this.configFor(pluginName, configs));
-        for (const [toolName, entry] of Object.entries(declared ?? {})) {
-          const spec = toolEffectSpecFromDeclaration(entry);
-          if (spec !== undefined) {
-            effects.set(toolName, spec);
-          } else {
-            this.registryLogger.debug('Plugin declared an unreadable tool effect; the tool counts as write', {
-              plugin: pluginName,
-              tool: toolName,
-            });
-          }
-        }
-      } catch (error) {
-        this.registryLogger.warn('Plugin tool effects unavailable; its tools count as write', {
-          plugin: pluginName,
-          error: getErrorMessage(error),
-        });
-      }
-    }
-    return effects;
-  }
-
-  /**
    * Get metadata for a specific plugin
    *
    * @param name The plugin name
@@ -324,23 +377,176 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
   }
 
   /**
-   * Gather a plugin's tool definitions: the one place the host reads them.
+   * What every registered plugin offers: the one door to a plugin's
+   * `getToolDefinitions`, `getToolEffects` and `getToolHierarchy`, for a
+   * turn's offer and the tool list. (A tool call's search for the owner goes
+   * through the same waiting; see {@link findPluginForTool}.)
    *
+   * The plugins are asked side by side and waited for at most
+   * `PLUGIN_LISTING_TIMEOUT_MS` in all. A plugin that has not finished by then
+   * is left out, as is one that fails. Its listing is left running: whoever
+   * asks next joins it, and an answer that comes late stands in for a later
+   * listing that is late as well. A stop ends the wait at once, with what was
+   * listed so far.
+   *
+   * The answers are shared with other callers; do not change them.
+   *
+   * @param toolConfigs Registry key → saved settings, as `loadSavedToolConfigs`
+   *   (`lib/plugins/tool-configs.ts`) returns it; each plugin gets only its own
+   *   (see {@link configFor})
+   * @param options `stopSignal` ends the wait
+   * @returns The listings, in the order the plugins were registered
+   */
+  async listPluginTools(
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>,
+    options: { stopSignal?: AbortSignal } = {}
+  ): Promise<PluginToolListing[]> {
+    const listings: PluginToolListing[] = [];
+    const leftOut: string[] = [];
+    let stopped = false;
+    for await (const outcome of this.waitForListings(this.askPlugins(toolConfigs), options.stopSignal)) {
+      if (outcome.kind === 'listed') listings.push(outcome.listing);
+      else if (outcome.kind === 'stopped') stopped = true;
+      else leftOut.push(outcome.plugin.metadata.toolName);
+    }
+    this.registryLogger.debug('Plugin tools listed', {
+      plugins: listings.map((listing) => listing.pluginName),
+      tools: listings.reduce((count, listing) => count + listing.tools.length, 0),
+      leftOut,
+      stopped,
+    });
+    return listings;
+  }
+
+  /** Ask every plugin for its listing, or join the one it is already at work on. */
+  private askPlugins(toolConfigs: ReadonlyMap<string, Record<string, unknown>>): AskedPlugin[] {
+    return this.getAllPlugins().map((plugin) => {
+      const pluginName = plugin.metadata.toolName;
+      const config = this.configFor(pluginName, toolConfigs);
+      // The settings are part of the key: a list made from the old ones would
+      // offer tools, and effects, that the person has since changed.
+      const standing = this.standingOf(pluginName, `${pluginName} ${JSON.stringify(config)}`);
+      return {
+        plugin,
+        standing,
+        answer: listingsInFlight.run(standing.key, () => this.runListing(plugin, config, standing)),
+      };
+    });
+  }
+
+  private standingOf(pluginName: string, key: string): PluginListingStanding {
+    const standings = (this.state.listings ??= new Map());
+    const known = standings.get(pluginName);
+    if (known?.key === key) return known;
+    const standing: PluginListingStanding = { key, overdue: false, missed: false, late: null };
+    standings.set(pluginName, standing);
+    return standing;
+  }
+
+  /**
+   * Yield what became of each plugin asked, in the order given, waiting
+   * `PLUGIN_LISTING_TIMEOUT_MS` for all of them together. A stop ends it.
+   */
+  private async *waitForListings(asked: AskedPlugin[], stopSignal?: AbortSignal): AsyncGenerator<ListingOutcome> {
+    const deadline = performance.now() + PLUGIN_LISTING_TIMEOUT_MS;
+    for (const { plugin, standing, answer } of asked) {
+      const pluginName = plugin.metadata.toolName;
+      let outcome: ListingOutcome;
+      try {
+        const settled = await raceWithStop(
+          withTimeout(answer, Math.max(0, deadline - performance.now()), () => new PluginTimeoutError(), stopSignal),
+          stopSignal
+        );
+        outcome = settled.stopped ? { kind: 'stopped' } : { kind: 'listed', listing: settled.value };
+      } catch (error) {
+        if (error instanceof PluginTimeoutError) {
+          standing.overdue = true;
+          standing.missed = true;
+          this.registryLogger.warn('Plugin did not list its tools in time; its listing is left running', {
+            plugin: pluginName,
+            timeoutMs: PLUGIN_LISTING_TIMEOUT_MS,
+            usesLateList: standing.late !== null,
+          });
+          outcome = standing.late ? { kind: 'listed', listing: standing.late } : { kind: 'unanswered', plugin };
+        } else {
+          this.registryLogger.error('Error getting tools from plugin', {
+            pluginName,
+            error: getErrorMessage(error),
+          });
+          outcome = { kind: 'failed', plugin };
+        }
+      }
+      yield outcome;
+      if (outcome.kind === 'stopped') {
+        this.registryLogger.info('Stopped waiting for plugins to list their tools', { plugin: pluginName });
+        return;
+      }
+    }
+  }
+
+  /** One plugin's listing, and what its end means for the next one. */
+  private async runListing(
+    plugin: ToolPlugin,
+    config: Record<string, unknown>,
+    standing: PluginListingStanding
+  ): Promise<PluginToolListing> {
+    const pluginName = plugin.metadata.toolName;
+    const startedAt = performance.now();
+    try {
+      const listing = await this.readListing(plugin, config);
+      if (standing.overdue) {
+        this.registryLogger.info('Plugin listed its tools after Quilltap stopped waiting; a later reply can use them', {
+          plugin: pluginName,
+          elapsedMs: Math.round(performance.now() - startedAt),
+          tools: listing.tools.length,
+        });
+      } else {
+        standing.missed = false;
+      }
+      standing.late = standing.overdue ? listing : null;
+      return listing;
+    } catch (error) {
+      if (standing.overdue) {
+        this.registryLogger.info('Plugin failed to list its tools after Quilltap stopped waiting', {
+          plugin: pluginName,
+          elapsedMs: Math.round(performance.now() - startedAt),
+          error: getErrorMessage(error),
+        });
+      }
+      standing.late = null;
+      throw error;
+    } finally {
+      standing.overdue = false;
+    }
+  }
+
+  /** The three listing calls. Only {@link runListing} calls this. */
+  private async readListing(plugin: ToolPlugin, config: Record<string, unknown>): Promise<PluginToolListing> {
+    // A plugin that is not set up is still asked for its groups and effects:
+    // the MCP connector closes the connections of removed servers at any call.
+    const configured = !plugin.isConfigured || plugin.isConfigured(config);
+    const tools = configured
+      ? this.withoutReservedNames(plugin, await plugin.getToolDefinitions(config))
+      : [];
+    return {
+      plugin,
+      pluginName: plugin.metadata.toolName,
+      config,
+      configured,
+      tools,
+      hierarchy: await this.readHierarchy(plugin, config),
+      effects: await this.readEffects(plugin, config),
+    };
+  }
+
+  /**
    * A tool whose name is reserved for one of Quilltap's own tools
    * (`lib/constants/reserved-tool-names.ts`) is dropped here and recorded as
    * the plugin's registry error, which its card in Settings shows. The other
    * tools of the same plugin are kept.
-   *
-   * @param plugin The plugin
-   * @param config User configuration
-   * @returns Promise resolving to the plugin's usable tool definitions
    */
-  async gatherToolDefinitions(
-    plugin: ToolPlugin,
-    config: Record<string, unknown>
-  ): Promise<UniversalTool[]> {
+  private withoutReservedNames(plugin: ToolPlugin, definitions: UniversalTool[]): UniversalTool[] {
     const pluginName = plugin.metadata.toolName;
-    const definitions = await plugin.getToolDefinitions(config);
     const kept: UniversalTool[] = [];
     const refused: string[] = [];
     for (const definition of definitions) {
@@ -358,7 +564,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         tools: refused,
       });
       const error = reservedNameError(refused);
-      if (this.state.errors.get(pluginName) !== error) {
+      if (this.state.errors.get(pluginName) !== error && this.state.plugins.get(pluginName) === plugin) {
         this.state.errors.set(pluginName, error);
         this.registryLogger.warn('Plugin offers tools named after built-in tools; they are refused', {
           plugin: pluginName,
@@ -370,89 +576,89 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     return kept;
   }
 
-  /**
-   * The registry error recorded for a registered tool plugin (a refused
-   * reserved name), or null. Keyed by the plugin object, so the loader can
-   * put it on the right card.
-   */
-  getErrorForPlugin(plugin: object): string | null {
-    const pluginName = (plugin as Partial<ToolPlugin>).metadata?.toolName;
-    if (typeof pluginName !== 'string' || this.state.plugins.get(pluginName) !== plugin) return null;
-    return this.state.errors.get(pluginName) ?? null;
-  }
-
-  /**
-   * Get tool definitions for tools that are properly configured
-   *
-   * Filters out tools that require configuration but haven't been configured.
-   *
-   * @param toolConfigs Registry key → saved settings; each plugin gets only its own
-   * @returns Promise resolving to array of tool definitions for configured tools
-   */
-  async getConfiguredToolDefinitions(
-    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
-  ): Promise<UniversalTool[]> {
-    const tools: UniversalTool[] = [];
-
-    for (const [pluginName, plugin] of this.state.plugins) {
-      const config = this.configFor(pluginName, toolConfigs);
-
-      // Check if plugin is configured (if it requires configuration)
-      if (plugin.isConfigured && !plugin.isConfigured(config)) {
-        continue;
-      }
-
-      try {
-        const pluginTools = await this.gatherToolDefinitions(plugin, config);
-
-        tools.push(...pluginTools);
-      } catch (error) {
-        this.registryLogger.error('Error getting tools from plugin', {
-          pluginName,
-          error: getErrorMessage(error),
-        });
-      }
+  private async readHierarchy(plugin: ToolPlugin, config: Record<string, unknown>): Promise<ToolHierarchyInfo[]> {
+    if (typeof plugin.getToolHierarchy !== 'function') return [];
+    try {
+      return [...(await plugin.getToolHierarchy(config))].filter((info) => typeof info?.toolId === 'string');
+    } catch (error) {
+      this.registryLogger.warn('Plugin tool groups unavailable; its tools are listed without them', {
+        plugin: plugin.metadata.toolName,
+        error: getErrorMessage(error),
+      });
+      return [];
     }
-
-    return tools;
   }
 
   /**
-   * Find which plugin owns a tool by checking tool definitions
+   * A plugin that declares nothing, or whose declaration fails or is
+   * malformed, contributes nothing, so its tools count as `write`.
+   */
+  private async readEffects(plugin: ToolPlugin, config: Record<string, unknown>): Promise<Map<string, ToolEffectSpec>> {
+    const effects = new Map<string, ToolEffectSpec>();
+    if (typeof plugin.getToolEffects !== 'function') return effects;
+    const pluginName = plugin.metadata.toolName;
+    try {
+      const declared = await plugin.getToolEffects(config);
+      for (const [toolName, entry] of Object.entries(declared ?? {})) {
+        const spec = toolEffectSpecFromDeclaration(entry);
+        if (spec !== undefined) {
+          effects.set(toolName, spec);
+        } else {
+          this.registryLogger.debug('Plugin declared an unreadable tool effect; the tool counts as write', {
+            plugin: pluginName,
+            tool: toolName,
+          });
+        }
+      }
+    } catch (error) {
+      this.registryLogger.warn('Plugin tool effects unavailable; its tools count as write', {
+        plugin: pluginName,
+        error: getErrorMessage(error),
+      });
+    }
+    return effects;
+  }
+
+  /**
+   * What is wrong with a registered tool plugin, for its card: a refused
+   * reserved name, and a listing that was not finished in time. Keyed by the
+   * plugin object, so the loader can put it on the right card.
+   */
+  getErrorsForPlugin(plugin: object): string[] {
+    const pluginName = (plugin as Partial<ToolPlugin>).metadata?.toolName;
+    if (typeof pluginName !== 'string' || this.state.plugins.get(pluginName) !== plugin) return [];
+    const errors: string[] = [];
+    const recorded = this.state.errors.get(pluginName);
+    if (recorded) errors.push(recorded);
+    if (this.state.listings?.get(pluginName)?.missed) errors.push(LISTING_MISSED_NOTICE);
+    return errors;
+  }
+
+  /**
+   * Find which plugin has a tool, in the listings of them all.
    *
-   * @param toolName The tool name to find
-   * @param toolConfigs Registry key → saved settings; each plugin is asked with only its own
-   * @returns The plugin and its config, or null if not found
+   * The first registered plugin that lists it wins. A plugin whose listing has
+   * already outlived a wait is looked at last: the reply that made this call
+   * went ahead without its tools, and the wait for it is not repeated at every
+   * call of another plugin's tool.
    */
   private async findPluginForTool(
     toolName: string,
-    toolConfigs: ReadonlyMap<string, Record<string, unknown>>
-  ): Promise<{ plugin: ToolPlugin; config: Record<string, unknown> } | null> {
-    for (const [pluginName, plugin] of this.state.plugins) {
-      const config = this.configFor(pluginName, toolConfigs);
-
-      // Skip if plugin is not configured
-      if (plugin.isConfigured && !plugin.isConfigured(config)) {
-        continue;
-      }
-
-      try {
-        const pluginTools = await this.gatherToolDefinitions(plugin, config);
-        const ownsTool = pluginTools.some(t => t.function.name === toolName);
-
-        if (ownsTool) {
-          return { plugin, config };
-        }
-      } catch (error) {
-        this.registryLogger.warn('Error checking plugin for tool', {
-          toolName,
-          pluginName,
-          error: getErrorMessage(error),
-        });
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>>,
+    stopSignal?: AbortSignal
+  ): Promise<OwnerSearchResult> {
+    const asked = this.askPlugins(toolConfigs);
+    const overdue = new Set(asked.filter(({ standing }) => standing.overdue));
+    const unanswered: ToolPlugin[] = [];
+    const inOrder = [...asked.filter((one) => !overdue.has(one)), ...overdue];
+    for await (const outcome of this.waitForListings(inOrder, stopSignal)) {
+      if (outcome.kind === 'stopped') return { kind: 'stopped' };
+      if (outcome.kind === 'unanswered') unanswered.push(outcome.plugin);
+      if (outcome.kind === 'listed' && outcome.listing.tools.some((t) => t.function?.name === toolName)) {
+        return { kind: 'found', listing: outcome.listing };
       }
     }
-
-    return null;
+    return { kind: 'none', unanswered };
   }
 
   /**
@@ -493,9 +699,9 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       };
     }
 
-    // Find which plugin owns this tool; stop ends the wait, with no time limit.
-    const search = await raceWithStop(this.findPluginForTool(toolName, toolConfigs), stopSignal);
-    if (search.stopped) {
+    // Find which plugin owns this tool, within the limit for a listing.
+    const search = await this.findPluginForTool(toolName, toolConfigs, stopSignal);
+    if (search.kind === 'stopped') {
       this.registryLogger.info('Plugin tool not run: stopped during owner search', {
         toolName,
       });
@@ -504,10 +710,11 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         error: toolNotRunError(toolName),
       };
     }
-    const found = search.value;
 
-    if (!found) {
-      const error = `Tool '${toolName}' not found in any registered plugin`;
+    if (search.kind === 'none') {
+      const error = search.unanswered.length > 0
+        ? toolOwnerUnknownError(toolName, search.unanswered)
+        : `Tool '${toolName}' not found in any registered plugin`;
       this.registryLogger.error(error);
       return {
         success: false,
@@ -515,8 +722,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       };
     }
 
-    const { plugin, config } = found;
-    const pluginName = plugin.metadata.toolName;
+    const { plugin, pluginName, config } = search.listing;
     this.registryLogger.debug('Tool plugin found for the call', {
       toolName,
       plugin: pluginName,
@@ -584,7 +790,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
         withTimeout(
           callPromise,
           PLUGIN_TOOL_TIMEOUT_MS,
-          () => new PluginToolTimeoutError(),
+          () => new PluginTimeoutError(),
           stopSignal
         ),
         stopSignal
@@ -604,7 +810,7 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
 
       return outcome.value;
     } catch (error) {
-      if (error instanceof PluginToolTimeoutError) {
+      if (error instanceof PluginTimeoutError) {
         abandoned = true;
         this.registryLogger.warn('Plugin tool timed out', {
           toolName,
@@ -637,20 +843,25 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    * @param result The execution result to format
    * @param toolConfigs Registry key → saved settings; each plugin is asked with
    *   only its own (defaults when absent)
+   * @param options `stopSignal` ends the search for the owner. When that is
+   *   stopped, or the owner does not list its tools in time, the result is
+   *   handed on unformatted
    * @returns Formatted string for LLM consumption
    */
   async formatToolResults(
     toolName: string,
     result: ToolExecutionResult,
-    toolConfigs?: ReadonlyMap<string, Record<string, unknown>>
+    toolConfigs?: ReadonlyMap<string, Record<string, unknown>>,
+    options: { stopSignal?: AbortSignal } = {}
   ): Promise<string> {
     // Try to find the plugin that owns this tool
     const configs = toolConfigs || new Map<string, Record<string, unknown>>();
-    const found = await this.findPluginForTool(toolName, configs);
+    const search = await this.findPluginForTool(toolName, configs, options.stopSignal);
 
-    if (found?.plugin.formatResults) {
-      return found.plugin.formatResults(result);
+    if (search.kind === 'found' && search.listing.plugin.formatResults) {
+      return search.listing.plugin.formatResults(result);
     }
+    this.registryLogger.debug('Plugin tool result handed on without its plugin\'s formatting', { toolName, search: search.kind });
 
     // Fallback: if result has formattedText, use it directly
     if (result.formattedText) {
@@ -684,6 +895,9 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     this.state.plugins.clear();
     this.state.errors.clear();
     this.state.owners = new Map();
+    // A plugin that was stuck is asked afresh once it has been loaded again
+    this.state.listings = new Map();
+    listingsInFlight.clear();
 
     // Register all plugins
     for (const plugin of plugins) {
@@ -863,18 +1077,6 @@ export function getPluginMetadata(name: string): ToolMetadata | null {
  */
 export function getAllPluginMetadata(): ToolMetadata[] {
   return toolRegistry.getAllPluginMetadata();
-}
-
-/**
- * Get tool definitions for configured plugins only
- *
- * @param toolConfigs Map of plugin name to user configuration
- * @returns Promise resolving to array of tool definitions
- */
-export async function getConfiguredToolDefinitions(
-  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
-): Promise<UniversalTool[]> {
-  return toolRegistry.getConfiguredToolDefinitions(toolConfigs);
 }
 
 /**

@@ -61,3 +61,14 @@ it('builds the error only when the deadline actually fires', async () => {
   await expect(pending).resolves.toBe('fast')
   expect(factory).not.toHaveBeenCalled()
 })
+
+it('lets go of the abandon signal when the deadline fires', async () => {
+  const { signal } = new AbortController()
+  const added = jest.spyOn(signal, 'addEventListener')
+  const removed = jest.spyOn(signal, 'removeEventListener')
+  const assertion = expect(withTimeout(stalled(), 1000, 'too slow', signal)).rejects.toThrow('too slow')
+  await jest.advanceTimersByTimeAsync(1001)
+  await assertion
+  expect(added).toHaveBeenCalledTimes(1)
+  expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0][1])
+})

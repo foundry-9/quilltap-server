@@ -20,9 +20,8 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { successResponse, serverError } from '@/lib/api/responses';
 import type { AvailableTool, ToolListResponse } from '@/lib/api/contract/responses/tools';
-import { toolRegistry } from '@/lib/plugins/tool-registry';
+import { toolRegistry, type PluginToolListing } from '@/lib/plugins/tool-registry';
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs';
-import type { UniversalTool } from '@quilltap/plugin-sdk';
 import { isWebSearchConfigured } from '@/lib/tools/handlers/web-search-handler';
 import {
   BUILT_IN_TOOL_PICKER,
@@ -140,16 +139,15 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
     }
 
     // Add plugin tools from the tool registry
-    let pluginToolConfigs = new Map<string, Record<string, unknown>>();
-    let allPlugins: ReturnType<typeof toolRegistry.getAllPlugins> = [];
+    let listings: PluginToolListing[] = [];
 
     // Load user's plugin configurations to get properly configured tools,
     // keyed by each plugin's registry key through the plugin that owns it (#578).
     // When they cannot be read, no plugin is called and only the built-in tools
     // are listed: a plugin's defaults are not its settings (#1080).
+    // A plugin that does not list its tools in time is left out (#1685).
     try {
-      pluginToolConfigs = await loadSavedToolConfigs();
-      allPlugins = toolRegistry.getAllPlugins();
+      listings = await toolRegistry.listPluginTools(await loadSavedToolConfigs());
     } catch (configError) {
       logger.warn('[Tools v1] Failed to load user plugin configs; plugin tools left out of the list', {
         userId: user.id,
@@ -157,19 +155,12 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
       });
     }
 
-    // Iterate plugins individually to track which plugin each tool comes from
-    // (Previously used getConfiguredToolDefinitions which lost the plugin→tool mapping,
-    // causing multi-tool plugins to have tools without pluginName, which were then
-    // silently dropped by the UI hierarchy builder)
+    // Each plugin's listing is read by itself, to track which plugin each tool
+    // comes from: the UI's hierarchy builder drops a plugin tool without one.
     const pluginMetadataMap = new Map<string, { displayName?: string; description?: string; category?: string }>();
 
-    for (const plugin of allPlugins) {
-      const pluginName = plugin.metadata.toolName;
-      // Its own saved settings, or its own defaults; never another plugin's
-      const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
-
-      // Check if plugin is configured (if it requires configuration)
-      if (plugin.isConfigured && !plugin.isConfigured(config)) {
+    for (const { plugin, pluginName, configured, tools: pluginToolDefs } of listings) {
+      if (!configured) {
         continue;
       }
 
@@ -181,10 +172,6 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
       });
 
       try {
-        // Gathered through the registry, which drops (and records on the
-        // plugin's card) any tool named after a built-in one
-        const pluginToolDefs: UniversalTool[] = await toolRegistry.gatherToolDefinitions(plugin, config);
-
         for (const toolDef of pluginToolDefs) {
           const toolName = toolDef.function.name;
 
@@ -231,28 +218,13 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
 
     // Get tool hierarchy info from plugins that support it
     // This allows grouping tools by subgroup (e.g., MCP server)
-    for (const plugin of allPlugins) {
-      if (typeof plugin.getToolHierarchy === 'function') {
-        try {
-          const pluginName = plugin.metadata.toolName;
-          // Its own saved settings, or its own defaults; never another plugin's
-          const config = toolRegistry.configFor(pluginName, pluginToolConfigs);
-          const hierarchy = await plugin.getToolHierarchy(config);
-
-          // Merge hierarchy info into the corresponding tools
-          for (const hierarchyInfo of hierarchy) {
-            const tool = tools.find(t => t.id === hierarchyInfo.toolId);
-            if (tool) {
-              tool.pluginName = pluginName;
-              tool.subgroupId = hierarchyInfo.subgroupId;
-              tool.subgroupDisplayName = hierarchyInfo.subgroupDisplayName;
-            }
-          }
-        } catch (hierarchyError) {
-          logger.warn('[Tools v1] Failed to get tool hierarchy from plugin', {
-            pluginName: plugin.metadata.toolName,
-            error: getErrorMessage(hierarchyError),
-          });
+    for (const { pluginName, hierarchy } of listings) {
+      for (const hierarchyInfo of hierarchy) {
+        const tool = tools.find(t => t.id === hierarchyInfo.toolId);
+        if (tool) {
+          tool.pluginName = pluginName;
+          tool.subgroupId = hierarchyInfo.subgroupId;
+          tool.subgroupDisplayName = hierarchyInfo.subgroupDisplayName;
         }
       }
     }

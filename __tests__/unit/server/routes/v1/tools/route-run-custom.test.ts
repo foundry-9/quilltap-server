@@ -27,7 +27,7 @@ jest.mock('@/lib/api/responses', () => ({
 }))
 
 jest.mock('@/lib/plugins/tool-registry', () => ({
-  toolRegistry: { getAllPlugins: jest.fn(() => []) },
+  toolRegistry: { listPluginTools: jest.fn(async () => []) },
 }))
 
 jest.mock('@/lib/plugins/tool-configs', () => ({

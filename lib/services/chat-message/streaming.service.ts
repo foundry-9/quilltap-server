@@ -18,6 +18,7 @@ import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import { nativeWebSearchSupported } from '@/lib/llm/native-web-search'
 import { profileAllowsTools } from '@/lib/llm/profile-tools'
+import type { PluginToolListing } from '@/lib/plugins/tool-registry'
 import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
@@ -390,7 +391,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     onlyTools,
   } = options
   const customToolEffects = new Map<string, ToolEffect>()
-  let pluginToolEffects = new Map<string, ToolEffectSpec>()
+  const pluginToolEffects = new Map<string, ToolEffectSpec>()
   const provider = await createLLMProvider(
     connectionProfile.provider,
     connectionProfile.baseUrl || undefined
@@ -431,14 +432,32 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   // could not be read: no plugin is called for this turn, since its defaults are
   // not its settings (#1080).
   let toolConfigs: Map<string, Record<string, unknown>> | null = null
-  try {
-    const { loadSavedToolConfigs } = await import('@/lib/plugins/tool-configs')
-    toolConfigs = await loadSavedToolConfigs()
-  } catch (configError) {
-    logger.warn('Failed to load plugin tool configs; plugin tools left out of this turn', {
-      userId,
-      error: getErrorMessage(configError),
+  // A surface that admits no plugin tool does not wait for the plugins.
+  const admitsPluginTools = !onlyTools && pluginToolAllowlist?.length !== 0
+  if (admitsPluginTools) {
+    try {
+      const { loadSavedToolConfigs } = await import('@/lib/plugins/tool-configs')
+      toolConfigs = await loadSavedToolConfigs()
+    } catch (configError) {
+      logger.warn('Failed to load plugin tool configs; plugin tools left out of this turn', {
+        userId,
+        error: getErrorMessage(configError),
+      })
+    }
+  }
+
+  // What each plugin offers: its tools, their groups and their effects. A
+  // plugin that does not list them in time is left out of this turn whole, and
+  // a Stop ends the wait (`listPluginTools`).
+  let pluginListings: PluginToolListing[] = []
+  if (toolConfigs) {
+    const { toolRegistry } = await import('@/lib/plugins/tool-registry')
+    pluginListings = await toolRegistry.listPluginTools(toolConfigs, {
+      stopSignal: currentTurnStopSignal() ?? currentRunStopSignal(),
     })
+    for (const { effects } of pluginListings) {
+      for (const [toolName, effect] of effects) pluginToolEffects.set(toolName, effect)
+    }
   }
 
   // Pascal's custom pseudo-tools. Resolved once per turn, at the last possible
@@ -502,8 +521,7 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     // The editor rides on the same switch as the roster, not on the roster's
     // contents: an empty table is exactly when a first tool needs writing.
     editCustomTool: !!customToolContext,
-    includePluginTools: toolConfigs !== null,
-    toolConfigs: toolConfigs ?? undefined,
+    pluginTools: pluginListings.flatMap((listing) => listing.tools),
     onlyTools,
   })
 
@@ -518,30 +536,9 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     // We need to know which plugin/subgroup each tool came from
     const toolSourceMap = new Map<string, ToolSourceMetadata>()
 
-    // Get hierarchy info from all plugins that support it. With no settings read
-    // the slate holds no plugin tools, and no plugin is asked.
-    const { toolRegistry: hierarchyRegistry } = await import('@/lib/plugins/tool-registry')
-    const allPlugins = hierarchyRegistry.getAllPlugins()
-    for (const plugin of allPlugins) {
-      if (toolConfigs && typeof plugin.getToolHierarchy === 'function') {
-        try {
-          const pluginName = plugin.metadata.toolName
-          // Its own saved settings, or its own defaults; never another plugin's
-          const config = hierarchyRegistry.configFor(pluginName, toolConfigs)
-          const hierarchy = await plugin.getToolHierarchy(config)
-
-          for (const info of hierarchy) {
-            toolSourceMap.set(info.toolId, {
-              pluginName,
-              subgroupId: info.subgroupId,
-            })
-          }
-        } catch (err) {
-          logger.warn('Failed to get tool hierarchy for filtering', {
-            plugin: plugin.metadata.toolName,
-            error: getErrorMessage(err),
-          })
-        }
+    for (const { pluginName, hierarchy } of pluginListings) {
+      for (const info of hierarchy) {
+        toolSourceMap.set(info.toolId, { pluginName, subgroupId: info.subgroupId })
       }
     }
 
@@ -564,18 +561,6 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
       )
     })
 
-  }
-
-  if (toolConfigs) {
-    try {
-      const { toolRegistry } = await import('@/lib/plugins/tool-registry')
-      pluginToolEffects = await toolRegistry.getToolEffects(toolConfigs)
-    } catch (effectsError) {
-      logger.warn('Failed to read plugin tool effects; plugin tools count as write', {
-        userId,
-        error: getErrorMessage(effectsError),
-      })
-    }
   }
 
   // The names the flags and switches left standing, before the ceiling.

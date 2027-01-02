@@ -81,7 +81,7 @@ interface ToolRegistryType {
   getPluginNames: () => string[]
   getPluginMetadata: (name: string) => ToolMetadata | null
   getAllPluginMetadata: () => ToolMetadata[]
-  getConfiguredToolDefinitions: (configs: Map<string, Record<string, unknown>>) => Promise<UniversalTool[]>
+  listPluginTools: (configs: Map<string, Record<string, unknown>>) => Promise<Array<{ configured: boolean; tools: UniversalTool[] }>>
   executeTool: (
     name: string,
     input: unknown,
@@ -313,14 +313,17 @@ describe('Tool Registry', () => {
     })
   })
 
-  describe('getConfiguredToolDefinitions', () => {
+  describe('listPluginTools', () => {
+    const offeredTools = async (configs: Map<string, Record<string, unknown>>) =>
+      (await toolRegistry.listPluginTools(configs)).flatMap((listing) => listing.tools)
+
     it('includes plugins without isConfigured method', async () => {
       toolRegistry.registerPlugin(makeToolPlugin({
         metadata: makeToolMetadata({ toolName: 'simple-tool' }),
         isConfigured: undefined,
       }))
 
-      const definitions = await toolRegistry.getConfiguredToolDefinitions(new Map())
+      const definitions = await offeredTools(new Map())
 
       expect(definitions).toHaveLength(1)
     })
@@ -331,7 +334,7 @@ describe('Tool Registry', () => {
         isConfigured: (config: Record<string, unknown>) => !!config.apiKey,
       }))
 
-      const definitions = await toolRegistry.getConfiguredToolDefinitions(new Map())
+      const definitions = await offeredTools(new Map())
 
       expect(definitions).toHaveLength(0)
     })
@@ -343,7 +346,7 @@ describe('Tool Registry', () => {
       }))
 
       const configs = new Map([['configured-tool', { apiKey: 'test-key' }]])
-      const definitions = await toolRegistry.getConfiguredToolDefinitions(configs)
+      const definitions = await offeredTools(configs)
 
       expect(definitions).toHaveLength(1)
     })

@@ -105,7 +105,7 @@ Your MCP servers do not have to be running before Quilltap. These settings of th
 
 - **Auto-Reconnect** (on by default): when a server was not running, was restarted or lost its connection, the connector tries it again as you use your chats, and its tools appear once it answers. If you turn this off, such a server can stay disconnected until you change one of the connector's settings or turn the plugin off and on.
 - **Max Reconnect Attempts** (3 by default): the connector waits between 5 and 60 seconds before it tries a server again. After this many failed attempts in a row, it waits 5 minutes between attempts. It never stops trying. Enter `0` to keep the shorter wait.
-- **Tool Discovery Timeout (seconds)** (30 by default): how long a connected server gets to list its tools.
+- **Tool Discovery Timeout (seconds)** (30 by default): how long a connected server gets to list its tools. A reply waits at most 30 seconds for a plugin's list of tools, whatever you enter here. With a slower server, the first reply goes on without the connector's tools, and later replies have them once the server has answered.
 - `"timeout"` in a server's entry in the server list (30 by default, from 5 to 120): how many seconds that server gets to connect, and to finish each tool call. Raise it for a server with slow tools.
 
 ### Uninstall a plugin
@@ -233,7 +233,11 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 
 **The curl tool says "Access to private/local addresses is blocked".** The address, or the address a site name points to, is private or local, such as a service on your own computer or home network. curl only reaches public addresses, whatever the patterns say. Use a public address for the service, or reach a local tool server through the MCP connector instead.
 
-**An MCP server's tools do not appear.** Check that the server is running and that its address in the server list is correct. If you started the server after Quilltap, send another message: with **Auto-Reconnect** on, its tools appear after the next attempt, which can take up to 5 minutes if several attempts have already failed. To try at once, turn the MCP connector off and on again.
+**An MCP server's tools do not appear.** Check that the server is running and that its address in the server list is correct. If you started the server after Quilltap, send another message: with **Auto-Reconnect** on, its tools appear after the next attempt, which can take up to 5 minutes if several attempts have already failed. To try at once, turn the MCP connector off and on again. A slow server's tools can also be missing from the first reply; see the next item.
+
+**A plugin card says the plugin did not present its list of tools within 30 seconds.** Before each reply, Quilltap asks your tool plugins which tools they offer, and waits at most 30 seconds for all of them together. A plugin that has not answered by then is left out of that reply, and your other tools work as usual. The same limit applies when a chat's tool settings open and when a tool from a plugin is called. Pressing **Stop** ends the wait at once. The plugin keeps working on its list, and a list that arrives late is used for later replies, so a slow MCP server usually has its tools from the second or third reply on. The message goes away the next time the plugin answers in time. If it stays, every reply can take up to 30 seconds longer: check that the service behind the plugin is running, or turn the plugin off and on again. For an autonomous room this is written to the log and not shown on the card.
+
+**A tool call says Quilltap could not tell which plugin the tool belongs to.** A plugin did not list its tools within 30 seconds, and the message names it. The tool was not run, so you can safely ask for it again.
 
 **A tool call says the connection to an MCP server was lost.** The connection broke while the tool was running. The tool may or may not have finished, so Quilltap did not run it again. Check the result on the server's side before you ask the model to repeat it. The connector reconnects the next time it is used.
 

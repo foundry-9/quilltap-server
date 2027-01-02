@@ -503,12 +503,13 @@ async function runToolCall(
         browserUserAgent: context.browserUserAgent,
       };
 
+      const stopSignal = currentTurnStopSignal() ?? currentRunStopSignal();
       const result = await toolRegistry.executeTool(
         toolCall.name,
         toolCall.arguments,
         pluginContext,
         savedConfigs,
-        { stopSignal: currentTurnStopSignal() ?? currentRunStopSignal() }
+        { stopSignal }
       );
 
       if (!result.success) {
@@ -523,7 +524,7 @@ async function runToolCall(
 
       // Format results for LLM. The formatter is async (it finds the owning
       // plugin first): without the await the model was handed a pending promise.
-      const formattedResult = await toolRegistry.formatToolResults(toolCall.name, result, savedConfigs);
+      const formattedResult = await toolRegistry.formatToolResults(toolCall.name, result, savedConfigs, { stopSignal });
 
       // Build result object - only spread if result.result is a plain object
       const resultData = {

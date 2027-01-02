@@ -36,10 +36,10 @@ export function withTimeout<T>(
   abandoned?: AbortSignal
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(typeof timeoutMessage === 'string' ? new Error(timeoutMessage) : timeoutMessage()),
-      ms
-    )
+    const timer = setTimeout(() => {
+      abandoned?.removeEventListener('abort', clear)
+      reject(typeof timeoutMessage === 'string' ? new Error(timeoutMessage) : timeoutMessage())
+    }, ms)
     const clear = () => clearTimeout(timer)
     const done = () => {
       clear()

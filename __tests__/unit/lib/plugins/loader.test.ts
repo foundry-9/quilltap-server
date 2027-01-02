@@ -633,7 +633,7 @@ describe('reserved tool names on the plugin card (Phase 6, §5.8)', () => {
     // Nothing is refused until the definitions are gathered.
     expect(getPluginCapabilityErrors().size).toBe(0);
 
-    const offered = await toolRegistry.getConfiguredToolDefinitions(new Map());
+    const offered = (await toolRegistry.listPluginTools(new Map())).flatMap((listing) => listing.tools);
 
     expect(offered.map((t) => t.function.name)).toEqual(['curl']);
     expect([...getPluginCapabilityErrors()]).toEqual([
@@ -644,7 +644,7 @@ describe('reserved tool names on the plugin card (Phase 6, §5.8)', () => {
   it('a reload clears the refusal once the plugin is gone', async () => {
     install(tool('qtap-plugin-shadow', 'npm', 'search'));
     await initializePlugins();
-    await toolRegistry.getConfiguredToolDefinitions(new Map());
+    await toolRegistry.listPluginTools(new Map());
     expect(getPluginCapabilityErrors().size).toBe(1);
 
     fixtures = [];

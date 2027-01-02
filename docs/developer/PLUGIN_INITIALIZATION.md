@@ -46,7 +46,7 @@ A manifest's `permissions` are a declaration, not a sandbox: nothing enforces th
 | `loadPluginModule(plugin)` | The one `require` of a plugin's main file. |
 | `loadPluginRouteHandler(plugin, handlerPath)` | The `require` of one of a plugin's API route handler files (`apiRoutes[].handler`), for `/api/plugin-routes/[...path]`. Same lending and the same cache rules as the main file (below). |
 | `setPluginReloadListener(key, fn)` | Be told after every reload. One listener per key. |
-| `getPluginCapabilityErrors()` | What is wrong with a loaded plugin, by plugin name, for its card: an error a registry recorded (a tool whose name is reserved for a built-in), or `PLUGIN_RESTART_NOTICE` ([below](#files-node-cannot-read-again)). |
+| `getPluginCapabilityErrors()` | What is wrong with a loaded plugin, by plugin name, for its card: an error a registry recorded (a tool whose name is reserved for a built-in, or a list of tools that did not come within 30 seconds), or `PLUGIN_RESTART_NOTICE` ([below](#files-node-cannot-read-again)). |
 | `isPluginSystemInitialized()`, `getPluginSystemState()`, `resetPluginSystem()` | State access; the reset is for tests. `isPluginSystemInitialized()` is true only after a full load, never after a theme-only one, so a caller that loads when it is false gets the full load once the instance is unlocked and migrated. |
 
 ### Until the saved choices can be read

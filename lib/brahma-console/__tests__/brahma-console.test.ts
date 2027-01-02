@@ -70,7 +70,6 @@ describe('buildToolsForProvider — Brahma surface flags', () => {
       excludeMemorySearch: true,
       rng: false,
       state: false,
-      includePluginTools: false,
     })
     const names = tools.map(toolName)
 
@@ -99,7 +98,6 @@ describe('buildToolsForProvider — Brahma surface flags', () => {
 
   it('a character surface (workspace tools on, standard search) keeps the memory source', async () => {
     const tools = await buildToolsForProvider('OPENAI', {
-      includePluginTools: false,
     })
     const names = tools.map(toolName)
     expect(names).toContain('search')
@@ -117,14 +115,12 @@ describe('buildToolsForProvider — run_sql (Brahma SQL access)', () => {
       includeWorkspaceTools: false,
       excludeMemorySearch: true,
       sqlAccess: true,
-      includePluginTools: false,
     })
     expect(tools.map(toolName)).toContain('run_sql')
   })
 
   it('omits run_sql when sqlAccess is not set (character surfaces)', async () => {
     const tools = await buildToolsForProvider('OPENAI', {
-      includePluginTools: false,
     })
     expect(tools.map(toolName)).not.toContain('run_sql')
   })

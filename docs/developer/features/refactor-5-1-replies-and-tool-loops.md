@@ -1243,6 +1243,30 @@ L224 is closed for a tool that hangs while it runs. The phase stays open for the
 - Left: the exported `executeTool` helper now takes its saved settings as optional, like the method; nothing calls it without them. After a timeout, `withTimeout` leaves its abort listener on the turn's signal until the turn ends.
 - Items struck: none.
 
+### S12.P9 (the remainder) — 2027-01-01
+
+The limit on a plugin's listing of its tools, as the owner ruled it in §8. #1685 was reproduced in every form it was filed in and is fixed.
+
+- `toolRegistry.listPluginTools` is the one door for `getToolDefinitions`, `getToolEffects` and `getToolHierarchy`. `buildTools` and `GET /api/v1/tools` call it, and the owner search in `executeTool` and `formatToolResults` waits the same way. The wait is `PLUGIN_LISTING_TIMEOUT_MS` (30 seconds) for all plugins and all three calls together, and a stop signal ends it. `getConfiguredToolDefinitions`, `gatherToolDefinitions` and the registry's `getToolEffects` are gone; `buildToolsForProvider` takes the tools it is to add (`pluginTools`). A fence in `door-fences.test.ts` fails on a call beside the door.
+- The listing in flight is shared by plugin and settings (`createSingleFlight`) and left running. A late answer is kept until a listing comes in time, and stands in when a later one is late too. Changed settings or a reload of the plugins start a new listing.
+- The card shows the notice through `registryErrors`, as it shows a refused name, until a listing comes in time. The plugin list in the CLI prints it too.
+- When a tool's owner cannot be told because a plugin did not answer, the call says so and names the plugin. It used to be able to say only that no plugin had the tool.
+
+Departures, all within the ruling:
+
+- A plugin is listed whole or not at all. One whose definitions came but whose groups or effects did not is left out, because without its groups a tool switched off by group would be offered.
+- The plugins are asked side by side. Asked one after another, two stuck plugins would cost a reply a minute. An owner search therefore also asks the plugins registered after the owner.
+- The owner search looks last at a plugin whose listing has already outlived a wait. Otherwise each call of another plugin's tool would wait 30 seconds to find the owner and 30 more to format the result. The plugin is not skipped: it is still waited for when no other plugin has the tool.
+- A surface that admits no plugin tool asks no plugin.
+- `withTimeout` takes its listener off the signal when the time runs out (left by the first part).
+
+Left:
+
+- The job child has its own tool registry, so a wait that ran out in an autonomous room is in the log and not on the card. A refused name has had the same gap.
+- A tool call waits up to 30 seconds more, twice, when the plugin that owns the tool is itself slow at that moment.
+
+Items struck: none.
+
 ### S12.P6 — 2026-12-31
 
 Request-limit recovery files only a reply. L243 is closed (#1514). An empty answer saves the standard explanation in a chat and fails the turn in an autonomous room. A Stop before the first word files nothing and ends the turn as stopped, with no failover. A Stop after words files those words once (the owner, 2026-12-31). The budget is `withReasoningHeadroom(1000)`. An outside coding tool wrote this row from a brief.
@@ -1345,3 +1369,4 @@ Left:
 - A profile of a provider that takes no key, with an old key still named on it, answers in the Salon when that key is gone or off, and is refused by Carina, the consoles and the five services.
 - Auto-Configure asks one profile of each other provider, and does not try a second one of the same provider when the first one's key is off.
 - Items struck: none.
+- Left: #1693.

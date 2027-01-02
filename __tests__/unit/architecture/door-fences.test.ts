@@ -1,9 +1,11 @@
 /**
- * Fences for four rules in `docs/developer/rules/data-and-jobs.md` that have
- * no other test holding them: an open database is copied to a file by
+ * Fences for rules that have no other test holding them. Four are in
+ * `docs/developer/rules/data-and-jobs.md`: an open database is copied to a file by
  * `snapshotDatabase`, periodic timers go through
  * `createIntervalScheduler`, only `lib/process-lifecycle.ts` answers a stop
  * signal, and a repository's find-then-create goes through `upsertByKey`.
+ * One is in `tools-and-consoles.md`: a plugin is asked for its tools through the
+ * tool registry, which limits the wait.
  */
 
 import ts from 'typescript'
@@ -242,4 +244,22 @@ defineFence({
     'class R { async ensure(k: string) { return this.upsertByKey({ key: { k }, create: () => ({ k }) }) } }',
     'class R { async read(k: string) { return this.findByName(k) } async add(k: string) { return this.create({ k }) } }',
   ],
+})
+
+defineFence({
+  name: "a plugin's listing of its tools",
+  door: 'toolRegistry.listPluginTools (lib/plugins/tool-registry.ts), which waits 30 seconds, ends at a Stop and shares the listing in flight',
+  roots: ['lib', 'server'],
+  extensions: ['.ts', '.tsx', '.mts'],
+  // The plugin kit (`quilltap plugins validate`) runs in the CLI's own process, where no reply waits.
+  exclude: ['lib/cli-core'],
+  sees: ['lib/plugins/tool-registry.ts', 'server/routes/v1/tools/route.ts'],
+  find: /\.(?:getToolDefinitions|getToolEffects|getToolHierarchy)!?(?:\?\.)?\s*\(/,
+  allowed: {
+    'lib/plugins/tool-registry.ts#readListing': { reason: 'the door itself', matches: 1 },
+    'lib/plugins/tool-registry.ts#readHierarchy': { reason: 'part of the door', matches: 1 },
+    'lib/plugins/tool-registry.ts#readEffects': { reason: 'part of the door', matches: 1 },
+  },
+  catches: ['const tools = await plugin.getToolDefinitions(config)', 'await plugin.getToolHierarchy?.(config)', 'await plugin.getToolEffects!(config)'],
+  passes: ["typeof plugin.getToolHierarchy !== 'function'", 'await toolRegistry.listPluginTools(configs, { stopSignal })'],
 })

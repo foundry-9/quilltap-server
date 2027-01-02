@@ -8,15 +8,9 @@ import { getServerSession } from '../../../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../../../lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../../../lib/fixtures/mock-repositories'
 
-const mockGetConfiguredToolDefinitions = jest.fn()
-const mockGetAllPluginMetadata = jest.fn()
-const mockGetAllPlugins = jest.fn()
-
 jest.mock('../../../../../lib/plugins/tool-registry', () => ({
   toolRegistry: {
-    getConfiguredToolDefinitions: mockGetConfiguredToolDefinitions,
-    getAllPluginMetadata: mockGetAllPluginMetadata,
-    getAllPlugins: mockGetAllPlugins,
+    listPluginTools: async () => [],
     getPluginNames: jest.fn(() => []),
   },
 }))
@@ -45,10 +39,6 @@ beforeEach(() => {
 
   // The strict read behind `loadSavedToolConfigs`; without it the route takes its failed-read branch
   Object.assign(mockRepos.pluginConfigs, { findAllOrThrow: jest.fn(async () => []) })
-
-  mockGetConfiguredToolDefinitions.mockResolvedValue([])
-  mockGetAllPluginMetadata.mockReturnValue([])
-  mockGetAllPlugins.mockReturnValue([])
 })
 
 describe('GET /api/v1/tools', () => {

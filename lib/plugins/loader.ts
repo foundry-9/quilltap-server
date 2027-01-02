@@ -1380,15 +1380,16 @@ export function getPluginSystemState() {
 /**
  * What is wrong with a loaded plugin, by plugin name, for its card in
  * Settings: an error a capability registry recorded after the load (a tool
- * refused because its name is reserved for a built-in tool), and the notice
- * that the plugin runs on old files until a restart. A plugin that failed to
+ * refused because its name is reserved for a built-in tool, a list of tools that
+ * did not come in time), and the notice that the plugin runs on old files until
+ * a restart. A plugin that failed to
  * load has that notice in its load error instead.
  */
 export function getPluginCapabilityErrors(): Map<string, string[]> {
   const errors = new Map<string, string[]>();
   for (const [exported, pluginName] of state.active) {
-    const error = toolRegistry.getErrorForPlugin(exported);
-    if (error) errors.set(pluginName, [...(errors.get(pluginName) ?? []), error]);
+    const found = toolRegistry.getErrorsForPlugin(exported);
+    if (found.length > 0) errors.set(pluginName, [...(errors.get(pluginName) ?? []), ...found]);
   }
   for (const plugin of pluginRegistry.getEnabled()) {
     const name = plugin.manifest.name;

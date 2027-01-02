@@ -40,7 +40,7 @@ let dir: string
 
 /** The doc_* tools a model with document editing on is offered. */
 async function offeredDocTools(): Promise<Set<string>> {
-  const tools = await buildToolsForProvider('OPENAI', { docToolsMode: 'full', includePluginTools: false })
+  const tools = await buildToolsForProvider('OPENAI', { docToolsMode: 'full' })
   const names = tools.map((tool) => (tool as { function: { name: string } }).function.name)
   return new Set(names.filter((name) => name.startsWith('doc_')))
 }

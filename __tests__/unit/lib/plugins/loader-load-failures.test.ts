@@ -52,9 +52,10 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 
-import { getPluginLoadFailures, initializePlugins, reloadPlugins, resetPluginSystem } from '@/lib/plugins/loader';
+import { getPluginCapabilityErrors, getPluginLoadFailures, initializePlugins, reloadPlugins, resetPluginSystem } from '@/lib/plugins/loader';
 import { scanPlugins, type LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { pluginRegistry } from '@/lib/plugins/registry';
+import { PLUGIN_LISTING_TIMEOUT_MS, toolRegistry } from '@/lib/plugins/tool-registry';
 
 let root: string;
 let bodies: Record<string, string>;
@@ -165,6 +166,29 @@ describe('getPluginLoadFailures', () => {
     await initializePlugins();
     getPluginLoadFailures().clear();
     expect(getPluginLoadFailures().size).toBe(1);
+  });
+});
+
+describe('getPluginCapabilityErrors', () => {
+  it('names a plugin that did not list its tools in time, for its card; a reload clears it', async () => {
+    bodies['qtap-plugin-mute'] = TOOL('mute_tool').replace(/getToolDefinitions: .*/, 'getToolDefinitions: () => new Promise(() => {}),');
+    bodies['qtap-plugin-sound'] = TOOL('sound_tool');
+    await initializePlugins();
+    jest.useFakeTimers();
+    try {
+      const listed = toolRegistry.listPluginTools(new Map());
+      await jest.advanceTimersByTimeAsync(PLUGIN_LISTING_TIMEOUT_MS);
+      await listed;
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect([...getPluginCapabilityErrors()]).toEqual([
+      ['qtap-plugin-mute', [expect.stringContaining('did not present the list within 30 seconds')]],
+    ]);
+
+    await reloadPlugins();
+    expect(getPluginCapabilityErrors().size).toBe(0);
   });
 });
 

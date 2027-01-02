@@ -126,7 +126,7 @@ It bundles `src/index.ts` to `index.js` (CommonJS, Node 20) with `HOST_PROVIDED_
 | Member | Required | Purpose |
 |---|---|---|
 | `metadata` | yes | `toolName`, `displayName`, `description`, optional `category` |
-| `getToolDefinitions(config)` | yes | The tools, as OpenAI-format `UniversalTool` objects. Async, so a plugin can discover tools at run time |
+| `getToolDefinitions(config)` | yes | The tools, as OpenAI-format `UniversalTool` objects. Async, so a plugin can discover tools at run time. Quilltap waits at most 30 seconds for this call, `getToolEffects` and `getToolHierarchy` together (see [Listing takes at most 30 seconds](#listing-takes-at-most-30-seconds)) |
 | `executeByName(toolName, input, context)` | yes | Run one tool. Quilltap waits at most five minutes, or until the user presses Stop; the call is not cancelled, so a plugin should set a shorter limit of its own on anything it waits for |
 | `validateInput(input, toolName)` | yes | `true` if the model's arguments are acceptable. Called before `executeByName` |
 | `formatResults(result)` | yes | Turn a `ToolExecutionResult` into the text the model reads |
@@ -139,6 +139,10 @@ It bundles `src/index.ts` to `index.js` (CommonJS, Node 20) with `HOST_PROVIDED_
 | `dispose()` | no | Release connections, timers, child processes. Called when the plugin leaves the registries (switched off, uninstalled, replaced); 5-second limit |
 
 The registry keys a tool plugin by `metadata.toolName`; a second plugin with the same one is refused. The older single-tool methods (`getToolDefinition`, `execute`, `getMultipleToolDefinitions`) are gone: even a one-tool plugin returns an array from `getToolDefinitions` and runs it in `executeByName`.
+
+### Listing takes at most 30 seconds
+
+A reply, a tool call and the tool list wait at most 30 seconds for `getToolDefinitions`, `getToolEffects` and `getToolHierarchy` together, and a Stop ends the wait. Quilltap then goes on without any of the plugin's tools, and its card says that the list did not come in time. The calls are not cancelled. While they run, whoever asks next waits for the same answer, and Quilltap does not call the plugin again with the same settings. A late answer is used for a later reply. A plugin that needs longer, because it connects to something, should keep its connection and its list between calls, so that the next listing is quick. Give everything you wait for a limit of its own: a call that never ends keeps your tools out of every reply until the plugins are reloaded or the plugin's settings change.
 
 ### Definitions and validation
 
@@ -283,7 +287,7 @@ If the plugin ships extra files (data, prompts), add them to `files` in `package
 ## Troubleshooting
 
 - **"Not loaded" on the card.** Read the message. A missing stamp means a rebuild with the SDK's `build.mjs` steps; "Update Quilltap" means the plugin was built against a newer contract or SDK than this Quilltap lends.
-- **The tool never appears.** `isConfigured` is returning false, the plugin is switched off, or a tool name was refused as reserved (the card says so).
+- **The tool never appears.** `isConfigured` is returning false, the plugin is switched off, a tool name was refused as reserved, or the plugin does not list its tools within 30 seconds (the card says so for these two).
 - **The tool is missing on some turns.** It has no declared effect, or a declared one above that turn's allowance.
 - **Saved settings never reach the plugin.** Check that the setting is a `configSchema` field: values for keys the schema does not declare are not saved.
 - **Changes do not show.** Rebuild, then run `quilltap plugins link` again.

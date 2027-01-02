@@ -9,22 +9,13 @@
  */
 
 import { buildToolsForProvider } from '@/lib/tools/plugin-tool-builder'
-import { toolRegistry } from '@/lib/plugins/tool-registry'
-
-jest.mock('@/lib/plugins/tool-registry', () => ({
-  toolRegistry: {
-    getConfiguredToolDefinitions: jest.fn(),
-  },
-}))
+import type { UniversalTool } from '@quilltap/plugin-sdk'
 
 /** Extract the function name from a built tool object regardless of provider shape. */
 function toolName(tool: unknown): string | undefined {
   const t = tool as { function?: { name?: string }; name?: string }
   return t.function?.name || t.name
 }
-
-const mockedGetConfiguredToolDefinitions =
-  toolRegistry.getConfiguredToolDefinitions as jest.Mock
 
 const CURL_TOOL = {
   type: 'function',
@@ -44,19 +35,15 @@ const OTHER_PLUGIN_TOOL = {
   },
 }
 
-describe('buildToolsForProvider — Scenario Builder doc tools slate', () => {
-  beforeEach(() => {
-    mockedGetConfiguredToolDefinitions.mockReset()
-    mockedGetConfiguredToolDefinitions.mockResolvedValue([])
-  })
+const PLUGIN_TOOLS = [CURL_TOOL, OTHER_PLUGIN_TOOL] as UniversalTool[]
 
+describe('buildToolsForProvider — Scenario Builder doc tools slate', () => {
   it("docToolsMode: 'read' builds exactly the five read-only doc_* tools", async () => {
     const tools = await buildToolsForProvider('OPENAI', {
       agentMode: true,
       docToolsMode: 'read',
       includeWorkspaceTools: false,
       documentsOnlySearch: true,
-      includePluginTools: false,
       rng: false,
       state: false,
     })
@@ -78,7 +65,6 @@ describe('buildToolsForProvider — Scenario Builder doc tools slate', () => {
       docToolsMode: 'read',
       includeWorkspaceTools: false,
       documentsOnlySearch: true,
-      includePluginTools: false,
       rng: false,
       state: false,
     })
@@ -95,11 +81,6 @@ describe('buildToolsForProvider — Scenario Builder doc tools slate', () => {
 })
 
 describe('buildToolsForProvider — pluginToolAllowlist', () => {
-  beforeEach(() => {
-    mockedGetConfiguredToolDefinitions.mockReset()
-    mockedGetConfiguredToolDefinitions.mockResolvedValue([CURL_TOOL, OTHER_PLUGIN_TOOL])
-  })
-
   it('with an allowlist, admits only the named plugin tool', async () => {
     const tools = await buildToolsForProvider('OPENAI', {
       agentMode: true,
@@ -108,6 +89,7 @@ describe('buildToolsForProvider — pluginToolAllowlist', () => {
       documentsOnlySearch: true,
       rng: false,
       state: false,
+      pluginTools: PLUGIN_TOOLS,
       pluginToolAllowlist: ['curl'],
     })
     const names = tools.map(toolName)
@@ -124,6 +106,7 @@ describe('buildToolsForProvider — pluginToolAllowlist', () => {
       documentsOnlySearch: true,
       rng: false,
       state: false,
+      pluginTools: PLUGIN_TOOLS,
       pluginToolAllowlist: [],
     })
     const names = tools.map(toolName)
@@ -134,7 +117,7 @@ describe('buildToolsForProvider — pluginToolAllowlist', () => {
 
   it('omitting pluginToolAllowlist preserves old default behaviour (all configured plugin tools included)', async () => {
     const tools = await buildToolsForProvider('OPENAI', {
-      includePluginTools: true,
+      pluginTools: PLUGIN_TOOLS,
     })
     const names = tools.map(toolName)
 
@@ -144,15 +127,9 @@ describe('buildToolsForProvider — pluginToolAllowlist', () => {
 })
 
 describe('buildToolsForProvider — the research kit (research-kit.md §5.2)', () => {
-  beforeEach(() => {
-    mockedGetConfiguredToolDefinitions.mockReset()
-    mockedGetConfiguredToolDefinitions.mockResolvedValue([])
-  })
-
   const base = {
     agentMode: true,
     includeWorkspaceTools: false,
-    includePluginTools: false,
     rng: false,
     state: false,
   }
@@ -186,12 +163,7 @@ describe('buildToolsForProvider — the research kit (research-kit.md §5.2)', (
 })
 
 describe('buildToolsForProvider — memoryEdit', () => {
-  beforeEach(() => {
-    mockedGetConfiguredToolDefinitions.mockReset()
-    mockedGetConfiguredToolDefinitions.mockResolvedValue([])
-  })
-
-  const base = { includeWorkspaceTools: false, includePluginTools: false, rng: false, state: false }
+  const base = { includeWorkspaceTools: false, rng: false, state: false }
 
   it('offers read_memory and edit_memory together, and only when asked', async () => {
     const on = (await buildToolsForProvider('OPENAI', { ...base, memoryEdit: true })).map(toolName)
