@@ -127,7 +127,7 @@ Also left out, with the reason:
 | A new character's chats are loaded to count them, and there are none | `server/routes/v1/characters/handlers/post.ts` | confirmed | S13.P1 (done) |
 | The Commonplace list with a search term reads every row, vectors included | `memories.repository.ts` `findByCharacterIdPaginated` | unverified | S13.P23 |
 | Reindex and refit load every memory with its vector to read an id or a text | `embedding-reindex.ts`, `embedding-refit.ts` | unverified | S13.P23 |
-| A failed npm search reads as "no plugins found" | `searchNpm` | unverified | S13.P10 |
+| A failed npm search reads as "no plugins found" | `searchNpm` | confirmed (#1445) | S13.P10 (done) |
 | Moving a folder in a database store holds the server for every file in it | `lib/mount-index/database-store.ts` `moveDatabaseFolder` | unverified | S13.P25 |
 | Un-embedded chunks are measured in one statement that decodes each | `lib/startup/reconcile-conversation-rendering.ts` | unverified | S13.P24 |
 
@@ -909,3 +909,11 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - Blank text, no chats and text over 1,000 characters answer none without a query. A failed index read throws; there is no fallback to the scan.
 - Departures: none. At the landing the help sentence about the search bar was narrowed to its **Messages** category, and the route's comment names the other reasons for the scan.
 - Left: #1652. The search bar's own gap for scripts without spaces is #1645.
+
+**S13.P10 (the rest), 2027-01-01. A host call that waits a minute is logged.** With this the phase is complete.
+
+- `callHost` still has no limit. After 60 seconds without an answer it logs a warning with the method, the request, the job and its attempt, once for each call. When the answer comes, or the failure, a second warning gives the whole wait. A call answered sooner leaves nothing behind. The test is `host-rpc-slow-call.test.ts`.
+- **Already in the tree, nothing built again:** `searchNpm` throws, the route answers 502 when both searches failed, and one that failed alone is logged. The tests of 2026-12-30 pass on the base commit.
+- **The unverified item of §4, "A failed npm search reads as 'no plugins found'", was real.** The route as it stood before 2026-12-30 answers 200 with no results when npm answers 503. It was fixed with L261, and #1445 describes both.
+- Departures: a debug line for each call as it is sent, which §5.8 does not ask for. The mechanism is described in BACKGROUND_JOBS_CHILD.md too, which the phase does not name.
+- Items struck: none. Left: nothing. The limit on a plugin's tool list is S12.P9's.

@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 234 of 554 rows have landed; the last is S6.P4 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 235 of 554 rows have landed; the last is S13.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -262,7 +262,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S13.P7 | Recall counts and scores by id |  | B | deferrable | #1361 (L257) | 2026-12-29 |
 | S13.P8 | A conversation search scores before it reads |  | B |  | #1363 (L255) | 2026-12-29 |
 | S13.P9 | The Conversations tab asks the index |  | B |  | L253 (#1651) | 2027-01-01 |
-| S13.P10 | No request without a limit |  | B |  | #1445 (L261; fixed by a hand-off on 2026-12-30, and the row stays open for the `callHost` warning) | |
+| S13.P10 | No request without a limit |  | B |  | #1445 (L261; the two limits by a hand-off on 2026-12-30, the `callHost` warning on 2027-01-01) | 2027-01-01 |
 
 ### Stage 6a: fixes in place: settings, the API, jobs and deletes
 
@@ -1167,3 +1167,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S12.P9's remainder stopped for the owner before anything was built. The fault is real and filed (#1685): one plugin that never finishes `getToolDefinitions`, `getToolEffects` or `getToolHierarchy` holds every reply that offers plugin tools, `GET /api/v1/tools`, and a call to another plugin's tool; Stop does not end the wait while a turn's offer is built. The entry's 30 seconds is wrong for the code, as §9 of its spec already said: the bundled MCP connector connects and lists inside `getToolDefinitions`, by default up to 30 s plus 30 s and by setting up to 120 s plus 120 s, so a flat 30 s would drop a healthy slow server's tools from a reply. To decide: what the limit covers, its value, and whether a plugin that timed out is skipped for a while and shown on its card. The builder's probe tests are kept in the private notes.
 - 2027-01-01 — The owner's ruling for S12.P9 (#1685): a reply waits 30 seconds for a plugin's listing of its tools (`getToolDefinitions`, `getToolEffects`, `getToolHierarchy`, at one door in the tool registry) and then goes ahead without that plugin's tools. The listing is left running, and a late answer serves a later reply, so a healthy slow MCP server loses its tools for the first reply or so and not for good. Stop ends the wait, and the plugin's card shows the timeout. The row is open again.
 - 2027-01-01 — The owner's rulings of the evening, on the list of choices the rows had made for them: the refusal over a spent daily budget (S7.P4), never adopting another owner's store (S1.P4), and the follow-up choices of S9.P30 and S7.P1 all stand. Two rows are added, which makes 554. S4.P36: returning a chat to Moderated ends that chat's unfinished danger checks, so a check still running cannot store a verdict afterwards and move the chat back (#1665, item 1; the spec had not decided it, because it drops queued work). S9.P34: a private fix, approved as a row.
+- 2027-01-01 — S13.P10 landed with no rework: the `callHost` warning that the hand-off of 2026-12-30 left. A call from the job child to the server still has no time limit; after 60 seconds without an answer it logs one warning that names the request, and a second with the whole wait when the answer or the failure comes. Everything else the entry asks was already in the tree, and the spec's unverified item (a failed npm search read as "no plugins found") was shown to have been real and fixed with L261. No new issue.

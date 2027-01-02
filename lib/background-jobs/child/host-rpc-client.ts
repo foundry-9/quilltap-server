@@ -16,6 +16,11 @@
  * with `JobNoLongerClaimedError`. A call made outside a job has nobody to be
  * made for, and is not sent.
  *
+ * A call has no time limit: some are long by nature (the rewrite of every
+ * stored vector), and giving up on one would not stop the parent's work. One
+ * that waits for a minute is logged as a warning with its method, and again
+ * when the answer comes.
+ *
  * Pending requests do not need to be cleared on disconnect because the
  * child exits when its IPC channel drops — the whole process and its
  * pending Promises die together.
@@ -37,6 +42,32 @@ const log = logger.child({ module: 'jobs:child:host-rpc' });
 interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
+  /** Stops the clock of the call; tells of the answer when the wait was told of. */
+  answered: (ok: boolean) => void;
+}
+
+/** How long a call waits before the log says so. */
+const SLOW_CALL_MS = 60_000;
+
+/** Start the clock of a call, for {@link PendingRequest.answered}. */
+function watchWait(msg: ChildHostRpcRequestMessage): PendingRequest['answered'] {
+  const startedAt = performance.now();
+  let toldOf = false;
+  const told = () => ({
+    method: msg.method,
+    requestId: msg.requestId,
+    ...msg.claim,
+    waitedMs: Math.round(performance.now() - startedAt),
+  });
+  const timer = setTimeout(() => {
+    toldOf = true;
+    log.warn('Host RPC has no answer yet; still waiting', told());
+  }, SLOW_CALL_MS);
+  timer.unref();
+  return (ok) => {
+    clearTimeout(timer);
+    if (toldOf) log.warn('Host RPC was answered after a long wait', { ...told(), ok });
+  };
 }
 
 const pending = new Map<string, PendingRequest>();
@@ -63,14 +94,18 @@ export function callHost<T = unknown>(
       method,
       args,
     };
+    const answered = watchWait(msg);
     pending.set(requestId, {
       resolve: resolve as (v: unknown) => void,
       reject,
+      answered,
     });
+    log.debug('Host RPC: asking the parent', { method, requestId, ...claim });
     try {
       process.send!(msg);
     } catch (err) {
       pending.delete(requestId);
+      answered(false);
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
@@ -85,6 +120,7 @@ export function handleHostRpcResponse(msg: ParentHostRpcResponseMessage): void {
     return;
   }
   pending.delete(msg.requestId);
+  entry.answered(msg.ok);
   if (msg.ok) {
     entry.resolve(msg.result);
     return;
