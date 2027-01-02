@@ -6,8 +6,6 @@
  * DELETE /api/v1/projects/[id] - Delete project (default)
  */
 
-import { deleteWithItsId } from '@/lib/file-storage/deleted-ids';
-import { assertHistoryReadable, deleteHistoryOfOwner } from '@/lib/history/manage';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
@@ -17,6 +15,7 @@ import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toError } from '@/lib/error-utils';
+import { deleteStoreOwner } from '@/lib/projects/delete-owner';
 import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 
 type Repos = RequestContext['repos'];
@@ -128,39 +127,18 @@ export async function handlePutDefault(
 }
 
 /**
- * Delete project and disassociate chats/files
+ * Delete the project. Its chats and files stay, and stop naming it.
  */
 export async function handleDeleteProject(
   projectId: string,
-  { repos }: RequestContext
+  _ctx: RequestContext
 ): Promise<ApiResponse> {
   try {
-    const existingProject = await repos.projects.findById(projectId);
+    const deleted = await deleteStoreOwner('project', projectId);
+    if (!deleted) return notFound('Project');
 
-    if (!exists(existingProject)) {
-      return notFound('Project');
-    }
-
-    // A history that cannot be read stops the delete before anything is changed.
-    await assertHistoryReadable('project', projectId);
-
-    // Remove projectId from associated chats
-    const projectChats = await repos.chats.findByProjectId(projectId);
-    for (const chat of projectChats) {
-      await repos.chats.update(chat.id, { projectId: null });
-    }
-
-    // Files filed for the project by subject (what an older `files` row's
-    // `projectId` named; refactor 4.17 Phase 11 moved it onto the link) stop
-    // naming it. The files themselves stay where they are. Those of a frozen
-    // store name it still, and the removal is owed.
-    const { files: subjectsRemoved, owedBy } = await deleteWithItsId('project', projectId, async () => {
-      // Its history row, cursors and filings go; the filed documents stay or go with the store.
-      await deleteHistoryOfOwner('project', projectId);
-      await repos.projects.delete(projectId);
-    });
-
-    logger.info('[Projects v1] Project deleted', { projectId, chats: projectChats.length, subjectsRemoved, owedBy: owedBy.length });
+    const { chats, files, owedBy } = deleted;
+    logger.info('[Projects v1] Project deleted', { projectId, chats, subjectsRemoved: files, owedBy: owedBy.length });
 
     return successResponse<DeletedFromFilesResponse>({ success: true, owedBy });
   } catch (error) {

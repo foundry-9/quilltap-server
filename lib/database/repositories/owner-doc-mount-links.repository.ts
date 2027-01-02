@@ -210,4 +210,18 @@ export abstract class OwnerDocMountLinksRepository<
       { [this.ownerKey]: ownerId, mountPointId }
     );
   }
+
+  /**
+   * Delete every link of an owner, which has just been deleted itself. By the
+   * column, so a link whose row is damaged goes too. Subclasses expose it under
+   * the owner's name.
+   *
+   * @returns how many links went
+   * @throws when they cannot be deleted
+   */
+  protected async deleteByOwnerId(ownerId: string): Promise<number> {
+    const removed = await this.deleteMany(this.ownerFilter(ownerId));
+    logger.debug(`Deleted the links of a ${this.ownerNoun}`, { [this.ownerKey]: ownerId, removed });
+    return removed;
+  }
 }

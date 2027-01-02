@@ -43,7 +43,8 @@ import { rawQuery } from '../manager';
  * Tell every open window that a project changed (#866). Every way a project
  * is made, changed or removed ends in this repository (the API, an import, a
  * tool, a job's replayed write), so the hint is published here and not by
- * each caller. A create or a delete is collection-wide, since pickers and
+ * each caller. The one exception is a person's delete, whose hints go out with
+ * its commit (`deleteStoreOwner`, `lib/projects/delete-owner.ts`). A create or a delete is collection-wide, since pickers and
  * counts under the namespace change with it; an update carries the id, which
  * reaches that project's own queries and the lists. In the job child
  * publishing is a no-op.

@@ -118,9 +118,6 @@ describe('histories', () => {
 
     await repos.histories.markSwept(enabled.row.id, '2026-11-03T04:00:00.000Z');
     expect((await repos.histories.findById(enabled.row.id))?.lastSweptAt).toBe('2026-11-03T04:00:00.000Z');
-
-    expect(await repos.histories.deleteByOwner('group', groupId)).toBe(1);
-    expect(await repos.histories.findByOwner('group', groupId)).toBeNull();
   });
 });
 
@@ -175,8 +172,6 @@ describe('history_filings', () => {
     expect((await repos.historyFilings.findRecentEntries([historyId], 10)).map((f) => f.id)).toEqual([older.id]);
     expect((await repos.historyFilings.findById(newer.id))?.settledAt).toBe('2026-11-05T00:00:00.000Z');
     expect(await repos.historyFilings.findRecentEntries([], 10)).toEqual([]);
-
-    expect(await repos.historyFilings.deleteByHistoryId(historyId)).toBe(3);
   });
 });
 

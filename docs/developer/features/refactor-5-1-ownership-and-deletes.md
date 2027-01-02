@@ -90,10 +90,10 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L207 | medium | The same option leaves the pictures uploaded and generated in the chats | `findExclusiveImagesForChats`: a message id among the subjects reads as another owner | traced | P1 |
 | L200 (#1301) | medium | A chat delete reports success and leaves its messages for good | `delete`, `lib/database/repositories/chats.repository.ts` | traced | P2 |
 | L211 (#1302) | low | A chat delete leaves its waiting jobs to fail and retry | `executeCascadeDelete`; `handleDeleteChat`, `server/routes/v1/chats/[id]/handlers/delete.ts` | traced | P2 |
-| L202 | medium | A project or group whose store cannot be read cannot be deleted | `handleDeleteProject`; `handleDeleteGroup`, `server/routes/v1/groups/[id]/actions/group-crud.ts` | traced | P3 |
-| L209 | low | A project delete can leave chats pointing at it | `handleDeleteProject`: `findByProjectId` answers `[]` on failure and drops invalid rows | traced | P3 |
-| L216 | low | A project or group delete that fails late leaves it stripped | `handleDeleteProject`, `handleDeleteGroup` | traced | P3 |
-| L217 | low | A project delete leaves its store links | `handleDeleteProject` | traced | P3 |
+| L202 | medium | A project or group whose store cannot be read cannot be deleted | `handleDeleteProject`; `handleDeleteGroup`, `server/routes/v1/groups/[id]/actions/group-crud.ts` | traced | P3 (#1654) |
+| L209 | low | A project delete can leave chats pointing at it | `handleDeleteProject`: `findByProjectId` answers `[]` on failure and drops invalid rows | traced | P3 (#1655) |
+| L216 | low | A project or group delete that fails late leaves it stripped | `handleDeleteProject`, `handleDeleteGroup` | traced | P3 (#1656) |
+| L217 | low | A project delete leaves its store links | `handleDeleteProject` | traced | P3 (#1657) |
 | L206 | medium | A deleted character stays in its groups and project rosters | `executeCascadeDelete` | traced | P4 |
 | L213 | low | A character is deleted although its memories were not | `executeCascadeDelete`: the failure is caught, and a failed count reads as 0 | traced | P4 |
 | L208 | medium | Reset Built-in Characters deletes both before it knows it can put them back | `handleResetBuiltins`, `server/routes/v1/characters/handlers/post.ts` | traced | P5 |
@@ -931,3 +931,31 @@ Left:
 - Nothing runs a failed clearing of worn slots or ledger rows again. The readers pass over an id that is in no tier.
 - An item renamed or filed elsewhere whose old file could not be removed is answered as saved, with the old file left beside the new one. The same holds for a character's prompt or scenario that was deleted (`projectFolderEntry`, `lib/characters/vault/write.ts`): there the deleted one comes back.
 - A file under an item folder that is deleted as a document (the Scriptorium, `doc_delete_file`, a store sync) clears nothing that names the item, as before.
+
+### S11.P3 — A project or group is deleted whole (2027-01-01)
+
+L202, L209, L216 and L217 were reproduced on a real instance and are fixed. Nothing was struck.
+
+Landed as the phase has it: `deleteStoreOwner(kind, id)` (`lib/projects/delete-owner.ts`) is the one delete of both, and the two handlers only answer. One unit of work on the main database takes the row, the chats' pointer, and the history with its cursors and filings. The links, the memberships and the id on files follow. `deleteHistoryOfOwner` and `assertHistoryReadable` are gone.
+
+Departures and additions:
+
+- **The row is not read at all, only counted by its id.** `findByIdRaw` answers nothing for a row that does not validate, and the delete then said "not found". A damaged history row goes the same way.
+- **What follows is counted strictly before the commit**: the history, the links, the memberships and the stores with files of the project. While one of them cannot be read, nothing changes.
+- **A step that fails after the commit is logged and the answer is a success**, as §8 has it for P16. Nothing repeats it until P15 and P16.
+- **The id on files comes off after the delete and no longer before it.** S9.P33 took it off twice, so that no settle in between could lose the debt. `deleteWithItsId` now reads the stores first, hands `remove` a function that writes the debt, and takes the id off afterwards. A project's delete writes the debt in its transaction, so it is owed from the moment the project is gone. Tags use the same function, so a tag whose row cannot be deleted keeps its files as well; its debt is written straight after the delete. When that one write fails, nothing is owed and the files keep the id of a tag that is gone; the log says so.
+- **The test refuses the writing of the debt as well**, so a debt that is not written in the project's transaction fails it. `history-chokepoints.test.ts` now also sees a write through a transaction's `table(…)`, and lists `deleteStoreOwner`.
+- `histories.deleteByOwner`, `historyFilings.deleteByHistoryId` and `historySweepCursors.deleteByHistoryId` had no caller left and are gone.
+- **The transaction takes a turn on the connection**, so that it cannot land in a job's or an import's open transaction and be undone with it after the links have gone.
+- The hints go out with the commit: `projects` and `chatLists` once each, where each chat sent its own before, and `histories`, which was not sent.
+
+What P17 takes over: the two strict counts of the mount index become the plan, `deleteRows` the commit, and `follow` the after-steps.
+
+Left:
+
+- Rows that earlier deletes left behind are not cleaned up: store links of projects that are gone, and chats that name one.
+- A link or a membership whose delete fails after the commit stays until P15 gives such a step a record. Its group or project is gone, so no screen lists it.
+- A project or group with a broken store is still left out of the Projects page and of Aurora's list, and its page does not open (S1's §9 has this), so the delete is reached from a list that was loaded before, or by the API.
+- A chat that is put into the project, a history that is started, or a store that is linked by a request that had looked the project up before the delete and writes after it, still names it. S7.P18 has the chat.
+- No gate refuses a second caller of `projects.delete` or `groups.delete` yet: that is P16's `owner-delete-chokepoint.test.ts`.
+- Left: #1660.

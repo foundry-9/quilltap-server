@@ -198,14 +198,17 @@ describe('OwnerDocMountLinksRepository', () => {
     })
   })
 
-  it('a group\'s links are deleted by group, with 0 on a failed write', async () => {
-    const repo = new GroupDocMountLinksRepository()
+  it.each([
+    ['project', (id: string, repo: ProjectDocMountLinksRepository | GroupDocMountLinksRepository) => (repo as ProjectDocMountLinksRepository).deleteByProjectId(id), () => new ProjectDocMountLinksRepository()],
+    ['group', (id: string, repo: ProjectDocMountLinksRepository | GroupDocMountLinksRepository) => (repo as GroupDocMountLinksRepository).deleteByGroupId(id), () => new GroupDocMountLinksRepository()],
+  ] as const)('the links of a %s are deleted by its id, and a failed write throws', async (kind, remove, make) => {
+    const repo = make()
     const db = stub(repo, PRIMITIVES)
     db.deleteMany.mockResolvedValueOnce(3)
-    expect(await repo.deleteByGroupId('g1')).toBe(3)
-    expect(db.deleteMany).toHaveBeenLastCalledWith({ groupId: 'g1' })
+    expect(await remove('o1', repo)).toBe(3)
+    expect(db.deleteMany).toHaveBeenLastCalledWith({ [`${kind}Id`]: 'o1' })
 
     db.deleteMany.mockRejectedValue(databaseUnavailableError())
-    expect(await repo.deleteByGroupId('g1')).toBe(0)
+    await expect(remove('o1', repo)).rejects.toThrow()
   })
 })

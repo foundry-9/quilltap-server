@@ -141,7 +141,9 @@ const TO_ORDINARY_CHAT = {
  * Tell every open window that a chat list changed (#866): a chat was made,
  * removed, renamed or moved between projects. Every such write ends in this
  * repository (the API, an import, a tool, a title job's replayed write), so
- * the hint is published here and not by each caller. `chatLists` reaches the
+ * the hint is published here and not by each caller. The one exception is a
+ * deleted project, which takes itself off its chats and sends the hint with its
+ * commit (`lib/projects/delete-owner.ts`). `chatLists` reaches the
  * collection reads only; a chat that belongs to a project also changes that
  * project's own chat list and its count, which the `projects` row hint
  * reaches. In the job child publishing is a no-op.

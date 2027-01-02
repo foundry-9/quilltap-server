@@ -104,14 +104,4 @@ export class HistorySweepCursorsRepository extends AbstractBaseRepository<Histor
       0,
     )
   }
-
-  /** Forget every cursor of a history (the history is being deleted). */
-  async deleteByHistoryId(historyId: string): Promise<number> {
-    return this.safeQuery(
-      async () => this.deleteMany({ historyId } as TypedQueryFilter<HistorySweepCursor>),
-      'Error deleting history sweep cursors for history',
-      { historyId },
-      0,
-    )
-  }
 }

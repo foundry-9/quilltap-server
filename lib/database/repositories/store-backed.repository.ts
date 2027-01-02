@@ -533,8 +533,9 @@ export abstract class AbstractStoreBackedRepository<
   }
 
   /**
-   * Delete the slim row. Callers are responsible for dropping memberships and
-   * unlinking additional stores; the official store is orphaned.
+   * Delete the slim row and nothing else; the official store is orphaned. A
+   * project or a group with all that is its own is deleted by `deleteStoreOwner`
+   * (`lib/projects/delete-owner.ts`).
    */
   async delete(id: string): Promise<boolean> {
     const label = this.store.entityLabel;

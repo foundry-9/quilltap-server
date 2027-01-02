@@ -1123,7 +1123,7 @@ With a `version`, exactly that version is installed, an older one included. With
 
 - `?action=list-files` lists the linked primary document store's files (each with `mountPointId` and `relativePath`) when there is one; otherwise it lists the files filed for the project by subject (`doc_mount_link_subjects`; an older file's `projectId` was moved onto its link as that subject in 4.19), each by its link id, the id `add-file` / `remove-file` take.
 - `?action=add-file` (agent-only) moves the file named by `linkId` into the project's own store (the store `list-files` lists) at the same relative path, through the store browser's Move door, so its link id is kept. A file already there succeeds with nothing moved. Only a file in Quilltap Uploads or another project's own store is taken; one in a character vault, a group store, Quilltap General, Lantern Backgrounds or any other store is a `400` that says why. A project with no store of its own, or a folder-backed store at either end of the move, is a `400`; a file already at that path in the project's store is `409 { code: 'DEST_EXISTS', path }`.
-- `?action=remove-file` moves a file in the project's store out to Quilltap Uploads at the same relative path (`409 { code: 'DEST_EXISTS', path }` when Uploads already holds that path); a file not in the project's store succeeds with nothing moved. Either way the project's id is taken off the file's subjects, so a file filed for the project by subject stops counting as the project's; a move that is refused leaves it. `DELETE /api/v1/projects/[id]` detaches chats and files (the project's id leaves every file's subjects); nothing is deleted with them.
+- `?action=remove-file` moves a file in the project's store out to Quilltap Uploads at the same relative path (`409 { code: 'DEST_EXISTS', path }` when Uploads already holds that path); a file not in the project's store succeeds with nothing moved. Either way the project's id is taken off the file's subjects, so a file filed for the project by subject stops counting as the project's; a move that is refused leaves it. `DELETE /api/v1/projects/[id]` detaches chats and files (the project's id leaves every file's subjects) and deletes none of them. Its store links and its running history go with it; its own store stays. It reads nothing of the store, so one that is damaged or gone does not prevent it. A `500` means that nothing was changed. The same holds for `DELETE /api/v1/groups/[id]`, which also takes the memberships, and which answers a `503` `READ_FAILED` when something that goes with the group could not be read.
 
 #### Linked stores
 
@@ -1579,7 +1579,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `6bbafe980d7cd91913cf8c95bc466b2add961aa3eb8631e04e1bc45b0259a658`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `efc9bbb439073b774e62e8cdcd8ac9006ab43a663234c04f2a3be44d8eb902e3`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2613,7 +2613,7 @@ Character groups: members, standing instructions, state, and a document store wi
 | PUT | — | write | Update a group's name, description, instructions, color or icon |  | json |
 | PUT | `history` | write | Start the group's running history, or change its sweep and the projects it reads |  | json |
 | PUT | `set-state` | write | Replace the group's state |  | json |
-| DELETE | — | destructive | Delete a group, its memberships and its store links; its own store is left orphaned |  | json |
+| DELETE | — | destructive | Delete a group, its memberships, its store links and its running history; its own store is left orphaned |  | json |
 | DELETE | `removeMember` | write | Remove a character from the group |  | json |
 | DELETE | `reset-state` | destructive | Clear the group's state, returning the previous state |  | json |
 
@@ -3331,7 +3331,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | PUT | `aesthetic` | write | Write the project's Lantern or Aurora aesthetic file; empty content deletes it |  | json |
 | PUT | `history` | write | Start the project's running history, or change its sweep |  | json |
 | PUT | `set-state` | write | Replace the project's state |  | json |
-| DELETE | — | destructive | Delete a project, detaching its chats and files; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable) |  | json |
+| DELETE | — | destructive | Delete a project, its store links and its running history, detaching its chats and files; its own store is left orphaned; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable) |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
 | DELETE | `remove-chat` | write | Take a chat out of the project; 409 when it is not in this project, and it stays where it is |  | json |
 | DELETE | `remove-file` | write | Move a file out of the project's store into Quilltap Uploads |  | json |

@@ -9,11 +9,11 @@
  * DELETE /api/v1/groups/[id]?action=removeMember - Remove member
  */
 
-import { assertHistoryReadable, deleteHistoryOfOwner } from '@/lib/history/manage';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest, type ApiResponse } from '@/lib/api/responses';
 import { updateGroupSchema, addMemberSchema, removeMemberSchema } from '@/lib/api/contract/schemas/groups';
 import type { RequestContext } from '@/lib/api/middleware';
+import { deleteStoreOwner } from '@/lib/projects/delete-owner';
 
 /**
  * Get group details with enriched member count
@@ -98,32 +98,13 @@ export async function handlePutDefault(
 }
 
 /**
- * Delete group and clean up references
+ * Delete the group with its memberships and store links. Its own store stays.
  */
 export async function handleDeleteGroup(
   groupId: string,
-  { repos }: RequestContext
+  _ctx: RequestContext
 ): Promise<ApiResponse> {
-  const existingGroup = await repos.groups.findById(groupId);
-
-  if (!existingGroup) {
-    return notFound('Group');
-  }
-
-  // A history that cannot be read stops the delete before anything is changed.
-  await assertHistoryReadable('group', groupId);
-
-  // Drop all memberships
-  await repos.groupCharacterMembers.deleteByGroupId(groupId);
-
-  // Unlink additional stores (do NOT delete them, just drop the links)
-  await repos.groupDocMountLinks.deleteByGroupId(groupId);
-
-  // Its history row, cursors and filings go; the filed documents stay or go with the store.
-  await deleteHistoryOfOwner('group', groupId);
-
-  // Delete the group itself (orphaning the official store)
-  await repos.groups.delete(groupId);
+  if (!(await deleteStoreOwner('group', groupId))) return notFound('Group');
 
   logger.info('[Groups v1] Group deleted', { groupId });
 

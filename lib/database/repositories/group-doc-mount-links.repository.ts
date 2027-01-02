@@ -29,16 +29,8 @@ export class GroupDocMountLinksRepository extends OwnerDocMountLinksRepository<G
     return this.findByOwnerId(groupId);
   }
 
-  /**
-   * Delete every link for a group (used when a group is deleted).
-   * @returns Number of link rows removed
-   */
+  /** Delete every link of a deleted group; answers how many went, and throws when they cannot be deleted. */
   async deleteByGroupId(groupId: string): Promise<number> {
-    return this.safeQuery(
-      () => this.deleteMany(this.ownerFilter(groupId)),
-      'Error deleting links by group ID',
-      { groupId },
-      0
-    );
+    return this.deleteByOwnerId(groupId);
   }
 }

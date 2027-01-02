@@ -108,7 +108,9 @@ Any member can add, edit or delete files in the Group's store and its linked sto
 1. Click the trash button on the Group's card.
 2. Click **Delete group** in the confirmation. The confirmation names the Group, because deleting cannot be undone.
 
-Deleting a Group removes its memberships and unlinks its linked stores. The Group's own store and its files are not deleted. They stay in the Scriptorium in case you want them.
+Deleting a Group removes its memberships and unlinks its linked stores. The Group's own store and its files are not deleted. They stay in the Scriptorium in case you want them. If the Group kept a [running history](histories.md), no more entries are written, and the entries already written stay in the Group's store.
+
+If Quilltap says that the Group could not be deleted, nothing has changed, and you can try again.
 
 ## If something goes wrong
 

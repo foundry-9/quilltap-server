@@ -81,16 +81,6 @@ export class HistoryFilingsRepository extends AbstractBaseRepository<HistoryFili
     await this.update(id, { status, settledAt: at })
     logger.debug('[HistoryFilings] Settled', { id, status })
   }
-
-  /** Delete every filing of a history (the history is being deleted). */
-  async deleteByHistoryId(historyId: string): Promise<number> {
-    return this.safeQuery(
-      async () => this.deleteMany({ historyId } as TypedQueryFilter<HistoryFiling>),
-      'Error deleting history filings for history',
-      { historyId },
-      0,
-    )
-  }
 }
 
 function byNewestFiled(a: HistoryFiling, b: HistoryFiling): number {

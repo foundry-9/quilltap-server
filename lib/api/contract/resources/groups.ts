@@ -57,7 +57,7 @@ export const groups = defineResource({
         },
       },
       DELETE: {
-        default: destructive('Delete a group, its memberships and its store links; its own store is left orphaned'),
+        default: destructive('Delete a group, its memberships, its store links and its running history; its own store is left orphaned'),
         actions: {
           removeMember: write('Remove a character from the group', { input: removeMemberSchema }),
           'reset-state': destructive("Clear the group's state, returning the previous state"),

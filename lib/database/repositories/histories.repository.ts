@@ -75,14 +75,4 @@ export class HistoriesRepository extends AbstractBaseRepository<History> {
     await this.update(id, { lastSweptAt: at })
     logger.debug('[Histories] Marked swept', { id, at })
   }
-
-  /** Delete the owner's history row (a project or group being deleted). */
-  async deleteByOwner(ownerKind: HistoryOwnerKind, ownerId: string): Promise<number> {
-    return this.safeQuery(
-      async () => this.deleteMany({ ownerKind, ownerId } as TypedQueryFilter<History>),
-      'Error deleting history by owner',
-      { ownerKind, ownerId },
-      0,
-    )
-  }
 }

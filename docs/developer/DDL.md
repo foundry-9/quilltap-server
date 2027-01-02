@@ -1178,7 +1178,8 @@ entries); this row holds the daily sweep's settings, so editing the rubric
 cannot change what is read. General is never swept. Written only by
 `lib/history/` (`upsertForOwner` behind the unique owner index); deleting a
 project or a group deletes its row, cursors and filings
-(`deleteHistoryOfOwner`). Design of record:
+in the transaction that deletes the owner (`deleteStoreOwner`,
+`lib/projects/delete-owner.ts`). Design of record:
 [scene-closing-and-history.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/scene-closing-and-history.md).
 
 ### history_sweep_cursors

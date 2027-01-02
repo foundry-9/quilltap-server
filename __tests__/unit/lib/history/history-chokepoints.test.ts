@@ -3,8 +3,8 @@
  * (docs/developer/features/complete/scene-closing-and-history.md):
  *
  *  - only `lib/history/` and `lib/scene-close/` write the three history
- *    tables (backup restore writes rows back, and the repositories are the
- *    tables' own code);
+ *    tables (backup restore writes rows back, `deleteStoreOwner` deletes them
+ *    with their project or group, and the repositories are the tables' own code);
  *  - only `lib/scene-close/` writes the close ledger (restore and import put
  *    rows back);
  *  - on the prompt path, only the standing-facts module reads `standing.md`.
@@ -21,16 +21,21 @@ defineFence({
   roots: SOURCE,
   exclude: ['lib/history', 'lib/scene-close', 'lib/database/repositories'],
   sees: ['lib/backup/restore/restore.ts', 'server/main.ts', 'web/src/app/app.ts'],
-  find: new RegExp(`\\.(?:histories|historyFilings|historySweepCursors)\\.${WRITE}`),
+  find: [
+    new RegExp(`\\.(?:histories|historyFilings|historySweepCursors)\\.${WRITE}`),
+    /\btable\((?:histories|historyFilings|historySweepCursors)\)\s*\.(?:insert|update|increment|delete)/,
+  ],
   allowed: {
+    'lib/projects/delete-owner.ts': { reason: 'a history goes with its project or group, in one transaction', matches: 3 },
     'lib/backup/restore/restore.ts': { reason: 'a restore puts the rows back', matches: 3 },
   },
   catches: [
     'await repos.histories.update(id, patch)',
     "await repos.historyFilings.markSettled(id, 'accepted', now)",
     'await repos.historySweepCursors.setCursor(id, chatId, messageId, at)',
+    'tx.table(historyFilings).deleteWhere({ historyId })',
   ],
-  passes: ['await repos.histories.findById(id)', 'await setHistoryMode(id, mode)'],
+  passes: ['await repos.histories.findById(id)', 'tx.table(histories).select({ ownerId })', 'await setHistoryMode(id, mode)'],
 })
 
 defineFence({

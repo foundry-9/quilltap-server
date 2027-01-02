@@ -1,83 +1,25 @@
 /**
- * Deleting a project (`handleDeleteProject`): its chats stop naming it, and
- * every file filed for it by subject stops naming it too (refactor 4.17
- * Phase 11: an older `files` row's `projectId` became its link's subject, so
- * `deleteWithItsId` replaces clearing the rows). The files
- * themselves stay where they are.
+ * What the delete of a project answers (`handleDeleteProject`). What it deletes is
+ * tested on real databases: `project-group-delete.integration.test.ts`.
  */
 
-jest.mock('@/lib/logger', () => {
-  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
-  logger.child = jest.fn(() => logger)
-  return { logger }
-})
+jest.mock('@/lib/projects/delete-owner', () => ({ deleteStoreOwner: jest.fn() }))
 
-jest.mock('@/lib/history/manage', () => ({
-  assertHistoryReadable: jest.fn(async () => undefined),
-  deleteHistoryOfOwner: jest.fn(async () => undefined),
-}))
-
-jest.mock('@/lib/file-storage/deleted-ids', () => ({ deleteWithItsId: jest.fn() }))
-
-import { deleteWithItsId } from '@/lib/file-storage/deleted-ids'
+import { deleteStoreOwner } from '@/lib/projects/delete-owner'
 import { handleDeleteProject } from '@/server/routes/v1/projects/[id]/actions/project-crud'
 
-const PROJECT_ID = 'project-1'
+const ctx = {} as never
 
-function makeCtx(project: unknown = { id: PROJECT_ID }) {
-  const order: string[] = []
-  jest.mocked(deleteWithItsId).mockReset().mockImplementation(async (_kind, _id, remove) => {
-    order.push('subjects')
-    await remove()
-    return { files: 3, owedBy: [] }
-  })
-  return {
-    order,
-    ctx: {
-      user: { id: 'user-1' },
-      repos: {
-        projects: {
-          findById: jest.fn(async () => project),
-          delete: jest.fn(async () => {
-            order.push('project')
-            return true
-          }),
-        },
-        chats: {
-          findByProjectId: jest.fn(async () => [{ id: 'chat-1' }, { id: 'chat-2' }]),
-          update: jest.fn(async () => null),
-        },
-        docMountFileLinks: {
-          moveLink: jest.fn(),
-        },
-      },
-    },
-  }
-}
+it('names the stores whose files carry the id of the project still', async () => {
+  const owedBy = [{ id: 'store-1', name: 'The Lamp Room', reason: 'frozen' as const }]
+  jest.mocked(deleteStoreOwner).mockResolvedValueOnce({ chats: 2, files: 3, owedBy })
+  const res = await handleDeleteProject('project-1', ctx)
+  expect([res.status, await res.json()]).toEqual([200, { success: true, owedBy }])
+  expect(deleteStoreOwner).toHaveBeenCalledWith('project', 'project-1')
+})
 
-describe('handleDeleteProject', () => {
-  it('unfiles every link filed for the project, clears its chats, then deletes it', async () => {
-    const { ctx, order } = makeCtx()
-
-    const res = await handleDeleteProject(PROJECT_ID, ctx as never)
-
-    expect(res.status).toBe(200)
-    expect(ctx.repos.chats.update).toHaveBeenCalledWith('chat-1', { projectId: null })
-    expect(ctx.repos.chats.update).toHaveBeenCalledWith('chat-2', { projectId: null })
-    expect(deleteWithItsId).toHaveBeenCalledWith('project', PROJECT_ID, expect.any(Function))
-    expect(ctx.repos.projects.delete).toHaveBeenCalledWith(PROJECT_ID)
-    expect(order).toEqual(['subjects', 'project'])
-    // No file is moved: the files stay where they are.
-    expect(ctx.repos.docMountFileLinks.moveLink).not.toHaveBeenCalled()
-  })
-
-  it('answers 404 and touches nothing for a project that does not exist', async () => {
-    const { ctx } = makeCtx(null)
-
-    const res = await handleDeleteProject(PROJECT_ID, ctx as never)
-
-    expect(res.status).toBe(404)
-    expect(deleteWithItsId).not.toHaveBeenCalled()
-    expect(ctx.repos.projects.delete).not.toHaveBeenCalled()
-  })
+it('is a 404 when there is no such project, and a 500 when it could not be deleted', async () => {
+  jest.mocked(deleteStoreOwner).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('disk'))
+  expect((await handleDeleteProject('project-1', ctx)).status).toBe(404)
+  expect((await handleDeleteProject('project-1', ctx)).status).toBe(500)
 })

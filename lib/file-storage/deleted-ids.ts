@@ -6,8 +6,9 @@
  * the id stays, and its removal is owed (`removals-owed.ts`) and made by the same
  * function when the store is unfrozen.
  *
- * **A tag or a project is deleted through {@link deleteWithItsId}**, which takes the id off
- * before and after. Parent only: a tag and a project are deleted by a person.
+ * **A tag or a project is deleted through {@link deleteWithItsId}**, which reads the
+ * stores before and takes the id off after. Parent only: a tag and a project are
+ * deleted by a person.
  *
  * @module file-storage/deleted-ids
  */
@@ -19,7 +20,7 @@ import { readEach } from '@/lib/database/repositories/read-each';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { storeIsFrozen, storeOutOfSight, storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import type { StillFiledUnder } from '@/lib/api/contract/responses';
-import { oweId, removalsSettled, type OwedId } from './removals-owed';
+import { oweId, oweIds, removalsSettled, type OwedId } from './removals-owed';
 
 const log = logger.child({ module: 'file-storage:deleted-ids' });
 
@@ -37,8 +38,7 @@ export interface StoreThatOwes {
  * changed at once.
  *
  * @returns how many files it came off, and the stores that owe it now
- * @throws when the stores that have it cannot be read: call it before the thing itself
- *   is deleted, so that the delete can be asked for again
+ * @throws when the stores that have it cannot be read
  */
 export async function takeIdOffFiles(kind: OwedId['kind'], id: string): Promise<{ files: number; owedBy: StoreThatOwes[] }> {
   return withStrictRepositoryFailures(async () => {
@@ -69,33 +69,44 @@ export async function takeIdOffFiles(kind: OwedId['kind'], id: string): Promise<
 /**
  * Delete a tag or a project, `remove` being its delete, and take its id off the files.
  *
- * Before, so that files that cannot be read keep the thing and the delete can be asked
- * for again. And once more after, when the thing is gone: a settle that ran in between
- * (a store was unfrozen) found it there still and dropped the debt, and a file may have
- * been filed under it since.
+ * The stores that carry the id are read before, so that when they cannot be, nothing has
+ * changed and the delete can be asked for again. Nothing is taken off before the thing has
+ * gone: a delete that fails leaves its files filed as they were. From then on the id is
+ * owed by those stores until it is off their files, so a stop in between loses nothing.
  *
- * @returns how many files the id came off, and the stores whose files carry it still
+ * `remove` may call `owe` in the transaction that deletes the thing, and then the one does
+ * not happen without the other. When it does not, the debt is written as soon as it is done.
+ *
+ * @returns what `remove` answered, how many files the id came off, and the stores whose
+ *   files carry it still
  */
-export async function deleteWithItsId(
-  kind: OwedId['kind'], id: string, remove: () => Promise<unknown>,
-): Promise<{ files: number; owedBy: StillFiledUnder[] }> {
-  const before = await takeIdOffFiles(kind, id);
-  await remove();
-  let after = { files: 0, owedBy: before.owedBy };
+export async function deleteWithItsId<R>(
+  kind: OwedId['kind'], id: string, remove: (owe: () => void) => Promise<R>,
+): Promise<{ removed: R; files: number; owedBy: StillFiledUnder[] }> {
+  const filedIn = await getRepositories().docMountFileLinks.findStoresFiledUnder(kind, id);
+  const debts = filedIn.map((mountPointId): OwedId => ({ kind, id, mountPointId }));
+  let owes = false;
+  const owe = (): void => {
+    oweIds(debts);
+    owes = true;
+  };
+  const removed = await remove(owe);
+
+  let after: { files: number; owedBy: StoreThatOwes[] } = {
+    files: 0, owedBy: filedIn.map((mountPointId) => ({ mountPointId, reason: 'unwritable' as const })),
+  };
   try {
+    if (!owes) owe();
     after = await takeIdOffFiles(kind, id);
-    // Unfrozen in between, and changed just now.
-    removalsSettled(before.owedBy
-      .filter((store) => !after.owedBy.some(({ mountPointId }) => mountPointId === store.mountPointId))
-      .map(({ mountPointId }) => ({ kind, id, mountPointId })));
+    removalsSettled(debts.filter((debt) => !after.owedBy.some(({ mountPointId }) => mountPointId === debt.mountPointId)));
   } catch (error) {
-    // The thing is gone, so this is no failure of its delete. What was owed before still is.
-    log.warn('The files could not be looked at again after a delete; the removals stay owed', { kind, id, error: getErrorMessage(error) });
-    for (const { mountPointId } of before.owedBy) oweId({ kind, id, mountPointId });
+    // The thing is gone, so this is no failure of its delete. What is owed stays owed.
+    log.warn(`The id of a deleted thing could not be taken off its files; the removals ${owes ? 'stay owed' : 'could not be written down either, so its files keep it'}`, { kind, id, stores: filedIn.length, error: getErrorMessage(error) });
   }
   const { rows } = await readEach(after.owedBy.map(({ mountPointId }) => mountPointId), (store) => getRepositories().docMountPoints.findById(store));
   return {
-    files: before.files + after.files,
+    removed,
+    files: after.files,
     owedBy: after.owedBy.map(({ mountPointId, reason }) => ({ id: mountPointId, name: rows.get(mountPointId)?.name ?? 'a store that cannot be read', reason })),
   };
 }

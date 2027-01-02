@@ -80,6 +80,10 @@ A character does not need you to tell it to use these tools. If you ask "what do
 
 On the Projects page, click the trash icon on a project's card, then click **Delete project** in the confirmation. The confirmation says that the project's chats and files are set loose, not deleted. The chats stay in your Salon list with no project, and your files are not erased. The project itself cannot be brought back.
 
+The project's own document store is kept, and so is every other store it was linked to; only the links are removed. If the project kept a [running history](histories.md), no more entries are written, and the entries already written stay in the project's store.
+
+If Quilltap says that the project could not be deleted, nothing has changed: its chats are still in it. You can try again.
+
 ## Troubleshooting
 
 ### A character ignores the project instructions

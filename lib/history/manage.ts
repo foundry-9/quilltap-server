@@ -247,32 +247,3 @@ export async function clearGoneEntry(ownerKind: 'project' | 'group', ownerId: st
   moduleLogger.debug('History filing cleared', { filingId, kind: filing.kind, status })
   publishRealtime('histories')
 }
-
-/**
- * Throws when the owner's history cannot be read. The delete of an owner asks
- * this before it changes anything, and calls `deleteHistoryOfOwner` last: a
- * step that fails between the two leaves the history whole.
- */
-export async function assertHistoryReadable(ownerKind: 'project' | 'group', ownerId: string): Promise<void> {
-  const history = await getRepositories().histories.findByOwner(ownerKind, ownerId)
-  moduleLogger.debug('The history of an owner about to be deleted can be read', { ownerKind, ownerId, historyId: history?.id ?? null })
-}
-
-/**
- * Delete an owner's history row, cursors and filings (the owner is being
- * deleted). Filed documents stay or go with their store. The history is read
- * again here, so one started while the delete ran goes too.
- */
-export async function deleteHistoryOfOwner(ownerKind: 'project' | 'group', ownerId: string): Promise<void> {
-  const repos = getRepositories()
-  // A failed read stops the owner's delete: the rows would be left behind, and nothing would remove them later.
-  const history = await repos.histories.findByOwner(ownerKind, ownerId)
-  if (!history) {
-    moduleLogger.debug('No history to delete with its owner', { ownerKind, ownerId })
-    return
-  }
-  await repos.historySweepCursors.deleteByHistoryId(history.id)
-  await repos.historyFilings.deleteByHistoryId(history.id)
-  await repos.histories.delete(history.id)
-  moduleLogger.info('History deleted with its owner', { historyId: history.id, ownerKind, ownerId })
-}

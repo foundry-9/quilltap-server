@@ -181,7 +181,7 @@
     "server/routes/v1/memories/route.ts": 1,
     "server/routes/v1/mount-points/[id]/files/[...path]/route.ts": 1,
     "server/routes/v1/projects/[id]/actions/chats.ts": 1,
-    "server/routes/v1/projects/[id]/actions/project-crud.ts": 2,
+    "server/routes/v1/projects/[id]/actions/project-crud.ts": 1,
     "server/routes/v1/projects/[id]/actions/roster.ts": 1,
     "server/routes/v1/projects/route.ts": 1,
     "server/routes/v1/scenario-builder/route.ts": 2,

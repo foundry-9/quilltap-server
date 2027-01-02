@@ -181,22 +181,48 @@ describe.each(KINDS)('the id of a deleted $kind', ({ kind, id, remove, again }) 
     expect([names(shelf, id()), names(annex, id())]).toEqual([false, false]);
   });
 
-  it.each(['still frozen', 'unfrozen'] as const)('is owed or taken off when a settle comes between it and the delete, the store being %s', async (store) => {
+  it.each(['still frozen', 'unfrozen'] as const)('is owed or taken off when the store is unfrozen and settled just before the delete, the store being %s after it', async (store) => {
     await setEnabled(shelf, false);
-    const repo = kind === 'tag' ? repos().tags : repos().projects;
-    const real = repo.delete.bind(repo);
-    // The settle finds the thing there still, and drops the debt.
-    const held = jest.spyOn(Object.getPrototypeOf(repo), 'delete').mockImplementationOnce(async (...args: unknown[]) => {
+    const links = repos().docMountFileLinks;
+    const real = links.findStoresFiledUnder.bind(links);
+    // The stores have been read, and the thing is there still: nothing is owed yet.
+    const held = jest.spyOn(Object.getPrototypeOf(links), 'findStoresFiledUnder').mockImplementationOnce(async (...args: unknown[]) => {
+      const stores = await real(...args as Parameters<typeof real>);
       await setEnabled(shelf, true);
       await settleOwedRemovals();
-      expect(owed()).toEqual([]);
+      expect([owed(), names(shelf, id())]).toEqual([[], true]);
       await setEnabled(shelf, store === 'unfrozen');
-      return (real as (...a: unknown[]) => Promise<boolean>)(...args);
+      return stores;
     });
     try { expect((await remove()).status).toBe(200); } finally { held.mockRestore(); }
+    expect(names(shelf, id())).toBe(store === 'still frozen');
     await setEnabled(shelf, true);
     await settleOwedRemovals();
     expect([names(shelf, id()), owed()]).toEqual([false, []]);
+  });
+
+  it('is owed by every store that carries it before it is taken off the first', async () => {
+    const links = repos().docMountFileLinks;
+    const real = links.removeFiledUnder.bind(links);
+    let before: unknown[] = [];
+    const held = jest.spyOn(Object.getPrototypeOf(links), 'removeFiledUnder').mockImplementationOnce(async (...args: unknown[]) => {
+      before = owed();
+      return real(...args as Parameters<typeof real>);
+    });
+    try { expect((await remove()).status).toBe(200); } finally { held.mockRestore(); }
+    expect(before).toHaveLength(2);
+    expect(before).toEqual(expect.arrayContaining([shelf, annex].map((mountPointId) => ({ kind, id: id(), mountPointId }))));
+    expect(owed()).toEqual([]);
+  });
+
+  it('stays on every file, and is owed by none, when the delete fails', async () => {
+    await setEnabled(shelf, false);
+    const before = [filedIn(shelf), filedIn(annex)];
+    const main = getRawDatabase()!;
+    main.exec(`CREATE TEMP TRIGGER refused BEFORE DELETE ON main."${kind}s" BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    try { expect((await remove()).status).toBe(500); } finally { main.exec('DROP TRIGGER refused'); }
+    expect([filedIn(shelf), filedIn(annex)]).toEqual(before);
+    expect(owed()).toEqual([]);
   });
 
   it('is owed no more when the store has been deleted', async () => {

@@ -179,19 +179,14 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
   }
 
   /**
-   * Delete every membership for a group (used when a group is deleted).
+   * Delete every membership of a group, which has just been deleted itself.
    *
-   * @param groupId The group ID
-   * @returns Promise<number> Number of membership rows removed
+   * @returns how many memberships went
+   * @throws when they cannot be deleted
    */
   async deleteByGroupId(groupId: string): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        return this.deleteMany({ groupId } as TypedQueryFilter<GroupCharacterMember>);
-      },
-      'Error deleting memberships by group ID',
-      { groupId },
-      0
-    );
+    const removed = await this.deleteMany({ groupId } as TypedQueryFilter<GroupCharacterMember>);
+    logger.debug('Deleted the memberships of a group', { groupId, removed });
+    return removed;
   }
 }

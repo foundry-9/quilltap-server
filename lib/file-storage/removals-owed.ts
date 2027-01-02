@@ -100,9 +100,13 @@ export function setSummaryRemovalsOwed(chatId: string, mountPointId: string, lin
 }
 
 /** The id of a deleted tag or project is still on files of a store. */
-export function oweId(removal: OwedId): void {
-  const key = keyOf(removal);
-  change((other) => keyOf(other) === key, [removal]);
+export const oweId = (removal: OwedId): void => oweIds([removal]);
+
+/** {@link oweId} for several stores. May be called in the transaction that deletes the thing. */
+export function oweIds(removals: readonly OwedId[]): void {
+  if (removals.length === 0) return;
+  const keys = new Set(removals.map(keyOf));
+  change((other) => keys.has(keyOf(other)), removals);
 }
 
 /** These have been made, or there is nothing left to make them for. */

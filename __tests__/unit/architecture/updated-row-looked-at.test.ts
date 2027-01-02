@@ -82,7 +82,6 @@ const ALLOWED: Readonly<Record<string, Allowance>> = {
     'lib/chat-documents/document-mode.ts#refreshDocumentMode': 2,
     'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip': 1,
     'server/routes/v1/characters/[id]/scenarios/route.ts': 1,
-    'server/routes/v1/projects/[id]/actions/project-crud.ts#handleDeleteProject': 1,
     'server/routes/v1/tags/[id]/route.ts': 4,
   }),
   ...because('nobody asked for it: a repair at start-up or after a failure, told only to the log', {
