@@ -10,10 +10,14 @@
  * handlers) because both the `send_mail` handler and the Commonplace-time mail
  * check run server-side without the tool-dispatch context. Everything here but
  * {@link discardLetter} is a content read/write or a folder ensure — no
- * link/folder GC. `discardLetter` goes through `deleteDatabaseDocument`, the
- * same chokepoint `doc_delete_file` uses, whose `deleteWithGC` is buffered
- * whole in the forked child and replayed (hard-link group and file-row GC
- * included) on the parent. All of it is safe to run from the child.
+ * link/folder GC. Each write says what it expects of its path, because in the
+ * child it is made only when the job ends: a new letter is create-only
+ * (`writeDocumentAtFreeName`), and the mark goes through `editDatabaseDocument`,
+ * which never brings back a letter that has gone. `discardLetter` goes through
+ * `deleteDatabaseDocument`, the same chokepoint `doc_delete_file` uses, whose
+ * `deleteWithGC` is buffered whole in the forked child and replayed (hard-link
+ * group and file-row GC included) on the parent. All of it is safe to run from
+ * the child.
  *
  * @module post-office/mailbox
  */
@@ -25,7 +29,7 @@ import {
 import {
   listDatabaseFiles,
   readDatabaseDocument,
-  writeDatabaseDocument,
+  editDatabaseDocument,
   deleteDatabaseDocumentIfExists,
   DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
@@ -38,8 +42,10 @@ import {
   updateFrontmatterInContent,
 } from '@/lib/doc-edit/markdown-parser';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { writeDocumentAtFreeName } from '@/lib/mount-index/vault-projection';
 import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { formatDateTime } from '@/lib/format-time';
+import { besideToolCall } from '@/lib/process/tool-call';
 import { slugify } from '@/lib/utils/slug';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -208,30 +214,10 @@ async function listMailEntries(vaultId: string): Promise<string[]> {
 }
 
 /**
- * Pick a non-colliding `Mail/<epoch>-from-<slug>.md` path. Two letters delivered
- * in the same millisecond from the same sender would otherwise clobber; append a
- * numeric suffix until the name is free.
- */
-async function pickFreeMailPath(
-  vaultId: string,
-  epochMillis: number,
-  fromName: string,
-): Promise<string> {
-  const slug = slugifySenderName(fromName);
-  const existing = new Set((await listMailEntries(vaultId)).map((p) => p.toLowerCase()));
-  const base = `${MAIL_FOLDER}/${epochMillis}-from-${slug}`;
-  let candidate = `${base}.md`;
-  let n = 2;
-  while (existing.has(candidate.toLowerCase())) {
-    candidate = `${base}-${n}.md`;
-    n += 1;
-  }
-  return candidate;
-}
-
-/**
  * Deliver a letter into the recipient's `Mail/` folder. Stamps the frontmatter,
- * picks a collision-free path, ensures the folder exists, and writes the file.
+ * ensures the folder exists, and writes the file as
+ * `Mail/<epoch>-from-<slug>.md`. Two letters of one sender in the same millisecond
+ * would have one name, and the second takes the next free one (`-2`, `-3`, …).
  * Returns the delivered vault-relative path.
  */
 export async function deliverLetter(params: DeliverLetterParams): Promise<{ path: string }> {
@@ -255,13 +241,15 @@ export async function deliverLetter(params: DeliverLetterParams): Promise<{ path
       : {}),
   };
 
-  const path = await pickFreeMailPath(recipientVaultId, epochMillis, fromName);
-
-  // ensureFolderPath is idempotent (mkdir -p); writeDatabaseDocument also creates
-  // parents, but we call it explicitly so the folder row exists even before the
-  // first listing.
+  // ensureFolderPath is idempotent (mkdir -p); the write also creates parents, but
+  // we call it explicitly so the folder row exists even before the first listing.
   await ensureFolderPath(recipientVaultId, MAIL_FOLDER);
-  await writeDatabaseDocument(recipientVaultId, path, composeLetterContent(frontmatter, body));
+  const path = await writeDocumentAtFreeName(
+    recipientVaultId,
+    `${MAIL_FOLDER}/${epochMillis}-from-${slugifySenderName(fromName)}.md`,
+    composeLetterContent(frontmatter, body),
+    { firstSuffix: 2 },
+  );
 
   return { path };
 }
@@ -332,34 +320,33 @@ export async function collectUnalertedMail(vaultId: string): Promise<DeliveredLe
 }
 
 /**
- * Flip a letter's `alerted` flag to true (content update; no link/folder GC, so
- * it replays safely from the forked child). No-op + warn if the letter is gone,
- * or if its frontmatter cannot be read: such a letter is never announced, and
- * reading it must not fail for want of a mark. Nor may it when the vault takes no
- * write right now. Answers whether the mark was written.
+ * Flip a letter's `alerted` flag to true. Only the flag changes: an edit that somebody
+ * makes meanwhile stands, and a letter that is discarded or renamed meanwhile is not
+ * made again, also when the mark is made at the end of a job. Answers whether the
+ * letter is marked.
+ *
+ * Never throws: reading a letter, or announcing the next, must not fail for want of a
+ * mark. A letter without one is announced again, unless its frontmatter cannot be read:
+ * such a letter is never announced.
  */
 export async function markAlerted(vaultId: string, path: string): Promise<boolean> {
   try {
-    const { content } = await readDatabaseDocument(vaultId, path);
-    const updated = updateFrontmatterInContent(content, { alerted: true });
-    await writeDatabaseDocument(vaultId, path, updated);
-    return true;
+    // Beside the call: `read_mail` tells of the letter, and never of its mark.
+    const { outcome } = await besideToolCall(() => editDatabaseDocument(
+      vaultId, path, ({ text }) => updateFrontmatterInContent(text, { alerted: true })));
+    if (outcome === 'absent') logger.warn('markAlerted: letter no longer present', { vaultId, path });
+    return outcome !== 'absent';
   } catch (err) {
-    if (err instanceof DatabaseStoreError && err.code === 'NOT_FOUND') {
-      logger.warn('markAlerted: letter no longer present', { vaultId, path });
-      return false;
-    }
     if (err instanceof FrontmatterUnreadableError) {
       logger.warn('markAlerted: the letter is left as it is; its frontmatter cannot be read', {
         vaultId, path, problem: err.problem, line: err.line,
       });
-      return false;
-    }
-    if (isStoreShut(err)) {
+    } else if (isStoreShut(err)) {
       logger.debug('markAlerted: the letter is left unmarked; its vault takes no write', { vaultId, path });
-      return false;
+    } else {
+      logger.warn('markAlerted: the letter is left unmarked', { vaultId, path, error: getErrorMessage(err) });
     }
-    throw err;
+    return false;
   }
 }
 
@@ -378,7 +365,7 @@ export interface MailAlertsOwed {
  * Mark a turn's announced letters `alerted`. Called only once the turn is known
  * to have reached the model and ended in something the chat keeps: a persisted
  * reply (finalizer or preserved partial), tool results saved without prose, or
- * a deliberate pass. Warn-only per letter — a mail failure never breaks a turn.
+ * a deliberate pass. Warn-only per letter ({@link markAlerted}) — a mail failure never breaks a turn.
  */
 export async function markMailAlertsDelivered(
   owed: MailAlertsOwed | null | undefined,
@@ -387,16 +374,7 @@ export async function markMailAlertsDelivered(
   if (!owed || owed.paths.length === 0) return;
   let marked = 0;
   for (const path of owed.paths) {
-    try {
-      if (await markAlerted(owed.vaultId, path)) marked++;
-    } catch (err) {
-      logger.warn('markMailAlertsDelivered: could not mark letter alerted', {
-        chatId: context.chatId,
-        vaultId: owed.vaultId,
-        path,
-        error: getErrorMessage(err),
-      });
-    }
+    if (await markAlerted(owed.vaultId, path)) marked++;
   }
   logger.debug('Mail alerts marked delivered', {
     chatId: context.chatId,

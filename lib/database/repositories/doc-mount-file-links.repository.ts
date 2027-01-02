@@ -1399,6 +1399,11 @@ interface LinkDocumentInput {
    */
   neverReplace?: boolean;
   announced?: boolean;
+  /**
+   * Not read here either. The write is of Quilltap's own, and the Librarian had told
+   * nobody of it, so the parent's replay has her say nothing when it refuses it.
+   */
+  quiet?: boolean;
 }
 
 /** What a document write hands back. */

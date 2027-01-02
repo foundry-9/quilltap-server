@@ -236,6 +236,26 @@ afterAll(async () => { await instance?.stop() })
 - **`instance.stop()`** stops the job processor with its child, and waits for the hooks that applied job writes left running (`settlePostCommitWork`), before it closes the databases, when the suite used them. It also drops the deferred work that waits for a timer (the embedding pass two seconds after a write into a store) and waits for what is running (`lib/process/deferred-work.ts`). Queueing a job starts a real job child, which works on the suite's rows. A suite that is not about the child mocks `ensureProcessorRunning` of `@/lib/background-jobs/processor`.
 - One instance is connected at a time. Stop it before starting the next.
 
+### A job and what others do meanwhile
+
+A job's writes are made when it ends, so what matters is what somebody else did in between. [`job-replay.ts`](../../__tests__/helpers/job-replay.ts) runs a handler in the job child on a real instance, and applies its writes with the real applier:
+
+```typescript
+import '../../../helpers/real-instance-mocks'
+import { applyJob, asPerson, runJob } from '../../../helpers/job-replay'   // before anything from the source
+import { startRealInstance } from '../../../helpers/real-instance'
+
+const { result, writes } = await runJob(() => handler(job), { jobType: 'AUTONOMOUS_ROOM_TURN' })
+await discardLetter(vaultId, path)                                       // a person, before the job ends
+await applyJob(writes, { jobType: 'AUTONOMOUS_ROOM_TURN', chatId })
+```
+
+- **`asPerson(act)`** runs `act` in the server, outside the job, from inside the handler or a mock it calls.
+- **The process follows the work.** `isJobChild()` and `getRepositories()` answer for the code that asks, so a job and a person can run at the same time. The suite sets no environment variable and resets no repositories.
+- **Calls to the host and the writes that travel at once** are made by the real dispatcher at once. Nothing asks whether the job holds its claim, since there is no row in the queue.
+- **`chatId`** is the chat that is told of what was not saved.
+- It replaces the job child's stand-ins (the runtime role, the repositories, the host-RPC client) that a suite used to write itself. Do not mock those beside it.
+
 ### Testing with Repositories
 
 First choose what the code is tested on:
@@ -243,7 +263,7 @@ First choose what the code is tested on:
 | The code | Test it with |
 |---|---|
 | reads, decides, writes; or deletes; or replaces; or opens a unit of work | a [real instance](#a-real-instance): a mock cannot show a lost update, a unique index or a rollback |
-| runs in the job child and writes | `inJobChild` for one call; a real instance and the real proxy for a whole handler |
+| runs in the job child and writes | `inJobChild` for one call; [`job-replay.ts`](#a-job-and-what-others-do-meanwhile) for a whole handler, or for what somebody else does before its writes are made |
 | calls a model or a provider and reads one or two rows | `fakeRepositories` |
 | pure | neither |
 
@@ -908,6 +928,7 @@ The GitHub Actions runner is roughly two to three times slower than a developer 
 - [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
 - [fake-repositories.ts](../../__tests__/helpers/fake-repositories.ts) - The stand-in for the repositories
 - [real-instance.ts](../../__tests__/helpers/real-instance.ts) and [real-instance-mocks.ts](../../__tests__/helpers/real-instance-mocks.ts) - A real instance, and the mocks it needs
+- [job-replay.ts](../../__tests__/helpers/job-replay.ts) - A handler in the job child on a real instance, and its writes applied by the parent
 - [locked-database.ts](../../__tests__/helpers/locked-database.ts) - A real instance's database that can be read and not written
 - [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them, and the errors a repository's read makes of them
 - [failing-writes.ts](../../__tests__/helpers/failing-writes.ts) - `fillDiskAt(text)`: a real file on a disk that fills up when half of that text is written; `afterSync(isNow, act)`: do something between a write that landed and its writer's next step

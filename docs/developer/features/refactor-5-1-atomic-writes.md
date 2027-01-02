@@ -123,12 +123,12 @@ What already works and stays:
 | L044 | medium | Auto-Configure overwrites profile edits made while it runs, and applies results for a model no longer selected | `lib/profiles/routes/descriptors.ts`, `handleAutoConfigureProfile` | traced | S2.P6 |
 | L045 | medium | Set as default or Archive on a store scenario reverts a newer edit of its text | `lib/scenarios/location.ts`, `update`; `lib/ui/scenario/scenario-file.ts`, `defaultScenarioInput` | traced | S2.P3 |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `server/routes/v1/tags/[id]/route.ts`, `DELETE` | traced; the second half has no reachable gap today | closed by S11.P14 |
-| L047 | low | Marking a letter announced can bring back a letter discarded meanwhile | `lib/post-office/mailbox.ts`, `markAlerted` | traced, through `read_mail` in an autonomous turn | S2.P2 |
+| L047 | low | Marking a letter announced can bring back a letter discarded meanwhile | `lib/post-office/mailbox.ts`, `markAlerted` | traced, through `read_mail` in an autonomous turn | S2.P2 (#1658) |
 | L048 | low | After a failed read or write, an outfit change is reported as saved when it was not, or undresses everyone in the chat | `lib/database/repositories/chats.repository.ts`, `setEquippedOutfit` | traced; needs one read to fail and the next to succeed, or the chat to go | S2.P11 |
 | L049 | low | Two project roster changes made close together lose one | `server/routes/v1/projects/[id]/actions/roster.ts` | traced; needs a body that arrives after its headers | S2.P13 |
 | L050 | low | Keeping one Calliope proposal from two windows applies its changes twice | `server/routes/v1/calliope/[id]/route.ts`, `handleKeep` | traced, unproven: no wait that lets another request in was found | S2.P6 |
 | L051 | low | Updating a scenario clears the name, description and default flag the update does not mention | `lib/scenarios/location.ts`, `update` | traced; API callers only | S2.P3 |
-| L052 | low | The shared wardrobe move can overwrite an item already in Quilltap General | `lib/startup/move-shared-wardrobe-to-general.ts` | traced; upgrades from before 4.7 | S2.P2 |
+| L052 | low | The shared wardrobe move can overwrite an item already in Quilltap General | `lib/startup/move-shared-wardrobe-to-general.ts` | traced; upgrades from before 4.7 | S2.P2 (#1659) |
 | L053 | low | Rolling back an outfit after a change in the same reply goes one outfit too far | `lib/wardrobe/history/rollback.ts`, `rollbackWardrobe` | traced | S2.P12 |
 | L307 (#1239) | low | The Run Tool form says nothing is stored in a project, group or general state that it could not read | `lib/tools/operator-form/resolve.ts`, `statePathChoices` | traced; left by S2.P22 | S2.P24 |
 | L365 (#1296) | medium | Setting one character's memory cap can erase the caps set for other characters | `web/src/app/surfaces/settings-cards/memory/memory-cap-settings.ts`, `commitOverride`; `server/routes/v1/memories/route.ts`, `handleWriteMaintenanceConfig` | traced; left by S2.P1 | S2.P25 |
@@ -945,3 +945,48 @@ Departures:
 What it does to an ordinary request: nothing is refused or dropped. Two updates that name different fields both stand; for the same field the last write stands. Only a repository that hands `_update` the row it read could have saved a field by changing it on that row without naming it. Three hand it one, and none changes it.
 
 Left for later rows: a patch that names a field and holds an old value of it still stores that value. S2.P5 to S2.P13 give those columns their doors.
+
+### S2.P2 — 2027-01-01
+
+L047 and L052 were reproduced and are fixed. Nothing was struck. On the old code 12 of the 13 cases about letters failed, and 9 of the 11 about the move.
+
+Landed as planned:
+
+- `editDatabaseDocument` in `lib/mount-index/database-store.ts`, over `expectedMtime` and `mergeBase`.
+- `markAlerted` uses it. A letter that was discarded or renamed meanwhile is not made again, and an edit made meanwhile stands with the mark put beside it.
+- A new letter is create-only, and so is each item of the shared wardrobe move. Both take the next free name.
+- `__tests__/helpers/job-replay.ts`.
+
+Beyond the plan, in the same class:
+
+- **A refused mark is told to nobody.** With `mergeBase` the parent can refuse the write, and the Librarian's note would have given the whole room the letter's address and whose vault it is in, or given the operator one about a letter for a disguise. `quiet` on the buffered write keeps her silent. It is read by the replay alone and is in S4.P20's list of what goes. The mark is also made `besideToolCall`: when a vault was frozen during the turn, `read_mail`'s caller was told that "something that a tool was to store was not stored".
+- **A letter whose name was taken before the turn ended** was written over the other one. Now it is left out, and Suparṇā tells the sender alone (`collided` in the writer of these notes). Two such letters of one turn both arrive.
+- **`markAlerted` never throws.** A failed read or write of the mark made `read_mail` refuse a letter it had already read.
+- **The move looks for an item's id in every garment file in General,** not only at the name it would take. An item that a person had renamed or filed in a folder after a first start that could not delete its row would have been copied. When General cannot be read, nothing is moved and the next start tries again.
+- **An item titled "Instructions"** replaced the dressing instructions, or became them. It takes a suffix.
+- **An outfit keeps its own parts.** An outfit file can name a part by the slug of its title, and with two coats in General the slug can come to mean the other one. An outfit already there is made to name such a part by its id, through the new door, before anything arrives. An item that arrives names its parts by id too. The next save in that wardrobe writes slugs again where they are clear.
+
+Departures:
+
+- **The mailbox case is an integration suite,** `__tests__/integration/lib/post-office/letters-while-others-write.integration.test.ts`. `mailbox.test.ts` runs on a stand-in for the store, which is where the fault was. The door has its own suite, `edit-database-document.integration.test.ts`, which S4.P20 can keep.
+- **One read for the server and the job child:** the overlaid finder in the strict scope. The finder that always throws does not see the job's own writes, and a branch on the process would have been one more thing for S4.P20 to take out.
+- **The free name is a function of its own,** `writeDocumentAtFreeName`, beside the naming rule of the item folders. `writeAtFreePath` names an upload `Coat (2).md`, which the next save of the wardrobe would rename.
+
+What the guards do to an ordinary request: a mark on an unchanged letter, a letter and a garment whose name is free are written as before. A mark refused because somebody changed the mark's own line leaves the letter as it is, and it is announced again if that line does not say `true`. Of two letters with one name, both arrive in the server; in a job the later one is refused and told.
+
+The five questions:
+
+1. *What changes while it runs?* The door reads again when its write finds another text, once. The store's time has milliseconds, so two saves in one millisecond are one to it, as everywhere until S8's version.
+2. *What does a failed step leave?* A failed read writes nothing. An item that could not be written keeps its row and is tried at the next start; a row that could not be deleted is deleted then, and its file left alone.
+3. *Who else writes?* `read_mail`, the end of a turn and the operator's own post all mark through `markAlerted`; the tool, Compose Mail and held letters all deliver through `deliverLetter`.
+4. *Where else does it run?* A letter in the server and in the job child. The move runs at start-up, in the server, in no write-through scope: it asks whether General takes a write, and waits for a later start when it is being converted or was left frozen by an older version.
+5. *Zero, two, many?* An empty wardrobe and an empty table are as before. Each garment asks for its name by itself, so many of one title ask many times, once in the life of an instance.
+
+Left as they are:
+
+- **The other writers that read a file and write it whole** are in S2.P3, P8 and P13 to P19, as planned. `sync-conversation-summary-titles.ts` is one of them that runs at start-up (S2.P19).
+- **A document deleted together with its folder during an edit** leaves the empty folder again, because the store makes the folder before it writes.
+- **A garment that a person moved into another store or deleted,** after a start that could not delete its row, is put in General again.
+- **An old row whose types cannot be read** becomes a file with none, which the wardrobe does not list. This is older.
+- **The three memory suites with their own job child** (`cursor-follows-its-message`, `fold-cursor-commits`, `scene-close-cursor`) are left to S17.P14. `scene-close-cursor` was run on the helper as a trial and passed.
+- Left: #1661.

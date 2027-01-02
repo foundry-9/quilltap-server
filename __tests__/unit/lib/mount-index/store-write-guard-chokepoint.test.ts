@@ -271,6 +271,7 @@ describe('the writers\' guard', () => {
       'assertNameSuitsContent', 'listDatabaseFiles', 'databaseDocumentExists', 'databaseFolderExists']
     const OTHERWISE: Record<string, RegExp> = {
       guardDocumentWrites: GUARD,
+      editDatabaseDocument: /\bwriteDatabaseDocument\s*\(/,
       deleteDatabaseDocumentIfExists: /\bdeleteDatabaseDocument\s*\(/,
       moveDatabaseDocument: /\bmoveDatabaseFile\s*\(/,
       // Chunks alone, for the scan route and the scan at a start, which pass over a store that is switched off (`reindexLink` asks again).

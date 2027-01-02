@@ -403,7 +403,6 @@
     "__tests__/unit/lib/plugins/tool-config-manifest-defaults.test.ts": { "cast": 2 },
     "__tests__/unit/lib/plugins/tool-config-owner.test.ts": { "cast": 1 },
     "__tests__/unit/lib/plugins/tool-config-read-failure.test.ts": { "cast": 2 },
-    "__tests__/unit/lib/post-office/mailbox-unreadable-letter.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/process/lock-stops-streams.test.ts": { "cast": 1 },
     "__tests__/unit/lib/profiles/image-generate-action.test.ts": { "cast": 2 },
     "__tests__/unit/lib/profiles/route-factory.test.ts": { "cast": 2 },

@@ -5,6 +5,10 @@
       "matches": 3,
       "reason": "over the items that one job's batch was to write and that have no file after all, and the seats that carry one: a turn makes a few, inside the batch's transaction, where a walk may not yield"
     },
+    "lib/mount-index/database-store.ts#editDatabaseDocument": {
+      "matches": 1,
+      "reason": "one document, read at most twice: again when somebody saved it while it was being changed"
+    },
     "lib/services/character-rename.service.ts#runCharacterRename": {
       "matches": 1,
       "reason": "one read for each pair of names in the request, and the rows of each read go through rewriteMemories, which is a walk"

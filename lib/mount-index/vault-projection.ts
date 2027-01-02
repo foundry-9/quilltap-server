@@ -14,6 +14,8 @@ import {
   deleteDatabaseDocument,
   moveDatabaseFile,
 } from '@/lib/mount-index/database-store';
+import { isNameTakenError } from '@/lib/mount-index/database-store-error';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { afterSaving, saveEach } from '@/lib/mount-index/save-each';
@@ -188,6 +190,41 @@ export async function isNameTakenInStore(
 ): Promise<boolean> {
   return (await isPathLinked(mountPointId, relativePath, repos))
     || !!(await repos.docMountFolders.findByMountPointAndPath(mountPointId, relativePath));
+}
+
+/**
+ * Write a new document at a path, or at the first `-n` name beside it that is free,
+ * and answer where. It never replaces anything: each try is create-only, and goes on
+ * to the next name when something took this one after the look. For a writer of one
+ * file; a whole shelf goes through {@link projectArrayIntoVaultFolder}.
+ *
+ * `isReserved` keeps it off file names that mean something else in the folder.
+ *
+ * In the job child the write is made when the job ends. One whose name has been taken
+ * by then is left out, and the call it was of is told (`UndoneWork.leftOut`).
+ */
+export async function writeDocumentAtFreeName(
+  mountPointId: string,
+  relativePath: string,
+  content: string,
+  { firstSuffix = 1, isReserved }: { firstSuffix?: number; isReserved?: (fileName: string) => boolean } = {},
+): Promise<string> {
+  let candidate = relativePath;
+  for (let n = firstSuffix; ; n++) {
+    const reserved = isReserved?.(candidate.slice(candidate.lastIndexOf('/') + 1)) === true;
+    const at = candidate;
+    if (!reserved && !(await withStrictRepositoryFailures(() => isNameTakenInStore(mountPointId, at)))) {
+      try {
+        await writeDatabaseDocument(mountPointId, at, content, undefined, { createOnly: true, neverReplace: true, quiet: true });
+        logger.debug('Wrote a new document at a free name', { mountPointId, wanted: relativePath, relativePath: at });
+        return at;
+      } catch (error) {
+        if (!isNameTakenError(error)) throw error;
+      }
+    }
+    logger.debug('The name for a new document is taken; trying the next', { mountPointId, relativePath: at, reserved });
+    candidate = suffixedName(relativePath, n);
+  }
 }
 
 /**

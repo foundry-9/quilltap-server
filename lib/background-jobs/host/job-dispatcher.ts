@@ -1176,6 +1176,7 @@ interface BufferedDocumentInput {
   createOnly?: boolean;
   neverReplace?: boolean;
   announced?: boolean;
+  quiet?: boolean;
 }
 
 /**
@@ -1200,6 +1201,13 @@ function createToTellOf(input: BufferedDocumentInput | undefined): boolean {
  */
 const filedByCustomTool = (w: ChildWritePayload): boolean =>
   w.toolCall?.tool === 'run_custom' && (w.args[0] as BufferedDocumentInput | undefined)?.neverReplace === true;
+
+/**
+ * Whether a document write is of Quilltap's own (`LinkDocumentInput.quiet`): the mark on
+ * a letter, or the letter. The Librarian had announced nothing of it, and a note of hers
+ * would show the room whose postbox it is in, so she tells nothing when it is refused.
+ */
+const isQuiet = (w: ChildWritePayload): boolean => (w.args[0] as BufferedDocumentInput | undefined)?.quiet === true;
 
 /** What the replay of a batch knows of the addresses its documents go to. */
 interface BatchAddresses {
@@ -1516,14 +1524,14 @@ async function applyDocumentWrite(
 /**
  * What there is to tell of a write that was left out because its store takes none
  * now: the tool, and for a document the Librarian, had said that it was done. Null
- * for one that she told nobody of: Quilltap's own record, what a custom tool files
+ * for one that she told nobody of: Quilltap's own record ({@link isQuiet}), what a custom tool files
  * ({@link filedByCustomTool}), or one of the moves that a folder's move makes for the
  * files in it.
  */
 async function refuseShut(w: ChildWritePayload, readCurrentText: ReadCurrentText | null): Promise<RefusedDocumentWrite | null> {
   if (w.method === DOCUMENT_CONTENT_WRITE) {
     const input = w.args[0] as BufferedDocumentInput;
-    if (input.mergeBase === undefined && (!createToTellOf(input) || filedByCustomTool(w))) return null;
+    if (isQuiet(w) || (input.mergeBase === undefined && (!createToTellOf(input) || filedByCustomTool(w)))) return null;
     return {
       mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'shut',
       policyTexts: [input.content, readCurrentText ? await readCurrentText(input.mountPointId, input.relativePath) : null],
@@ -2534,6 +2542,13 @@ async function replayWrites(
         shutThroughLink = true;
         return refuseShut(w, readCurrentText);
       });
+      if (refusal && isQuiet(w)) {
+        // A letter was said to be sent, and its sender is told that it was not. Nobody had read of a change to a file.
+        const created = (w.args[0] as BufferedDocumentInput).createOnly === true;
+        log.debug('A document write of Quilltap\'s own was refused', { jobId, reason: refusal.reason, created });
+        if (created) await leftOut.undone.leftOut(w, 'name-taken');
+        continue;
+      }
       if (refusal && filedByCustomTool(w)) {
         // The store takes writes ({@link refuseShut} answers null for a filing), so another file has
         // the name: one that came meanwhile (`taken`), or one the job could not move away (`kept`).

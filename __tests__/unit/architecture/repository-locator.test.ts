@@ -91,10 +91,7 @@ const LOCATOR_IMPORTERS = new Set([
  * Lazily loaded units counted as having the factory, though no static closure
  * that loads them shows it.
  */
-const COVERED_WITHOUT_FACTORY: Record<string, string> = {
-  'lib/startup/move-shared-wardrobe-to-general.ts':
-    "Loaded only by the start-up phase table (lib/startup/phases/server.ts, which server/main.ts and the unlock route reach through lib/startup/run-phases.ts), after the run-migrations phase's '@/migrations' import has loaded the factory in the same module registry.",
-}
+const COVERED_WITHOUT_FACTORY: Record<string, string> = {}
 
 /** Fixed entry points; route files, scripts and migrations are found below. */
 const FIXED_ENTRIES = [

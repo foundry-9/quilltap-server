@@ -343,7 +343,7 @@ export interface DocumentLinkFacts {
  * child the write is only buffered, so nothing is thrown there; the parent
  * makes the same check when it applies the write, and leaves a held path
  * alone. `neverReplace` and `announced` ride such a create to the parent
- * (`CreateDocumentOptions`).
+ * (`CreateDocumentOptions`), and `quiet` any write (`LinkDocumentInput.quiet`).
  *
  * `linkFacts` is what a document that is also a picture (a standalone SVG)
  * records on its link beside its text: a caption, the name and type it was
@@ -369,6 +369,7 @@ export async function writeDatabaseDocument(
     createOnly?: boolean;
     neverReplace?: boolean;
     announced?: boolean;
+    quiet?: boolean;
     linkFacts?: DocumentLinkFacts;
     mergeBase?: string | null;
     renames?: ReadonlyArray<{ from: string; to: string }>;
@@ -427,6 +428,7 @@ export async function writeDatabaseDocument(
     lastModified: now,
     ...opts.linkFacts,
     ...(opts.renames?.length ? { renames: opts.renames } : {}),
+    ...(opts.quiet ? { quiet: true } : {}),
   };
   if (opts.createOnly) {
     // The job child's proxy answers a buffered write with a stand-in, so the
@@ -493,6 +495,61 @@ export async function writeDatabaseDocument(
 
   const mtime = new Date(now).getTime();
   return { mtime };
+}
+
+/** How often {@link editDatabaseDocument} makes a change: once, and again when the document changed meanwhile. */
+const EDIT_ATTEMPTS = 2;
+
+/**
+ * Change a document that is there: read it strictly, work out the new text, and
+ * write it only if the document is still what was read. When somebody else saved
+ * it in between, `change` is asked once more, with the text as it is now. For
+ * Quilltap's own writers; a document that a person or a tool edits goes through
+ * `lib/documents/core/`.
+ *
+ * `change` answers the new text, or null to leave the document as it is. What it
+ * throws is thrown on, with nothing written: that is how a caller refuses a text it
+ * cannot read, or one that is no longer what a person was shown.
+ *
+ * A document that is gone, before or during the change, is never made again: the
+ * answer is `absent`. So is a path that an upload holds which is not a document.
+ *
+ * In the job child the write is buffered, and `written` means that it was handed to
+ * the parent. Made there when the job ends, it is put onto the lines as they then
+ * are, or left out when the two do not fit or the document has gone. Nobody is told
+ * of one that is left out (`quiet`): the chat had been told nothing of it.
+ *
+ * @throws DatabaseStoreError `CONFLICT` when the document changed both times
+ */
+export async function editDatabaseDocument(
+  mountPointId: string,
+  relativePath: string,
+  change: (current: { text: string; mtime: number }) => string | null,
+): Promise<{ outcome: 'written' | 'unchanged' | 'absent'; mtime?: number }> {
+  const rel = normaliseRelativePath(relativePath);
+  for (let attempt = 1; ; attempt++) {
+    // The strict scope and not the finder that always throws: that one does not see
+    // what the same job has written.
+    const doc = await withStrictRepositoryFailures(() => getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, rel));
+    if (!doc) {
+      logger.debug('editDatabaseDocument: no document to change', { mountPointId, relativePath: rel, attempt });
+      return { outcome: 'absent' };
+    }
+    const read = { text: doc.content, mtime: new Date(doc.lastModified).getTime() };
+    const text = change(read);
+    if (text === null || text === read.text) {
+      logger.debug('editDatabaseDocument: nothing to change', { mountPointId, relativePath: rel, attempt });
+      return { outcome: 'unchanged', mtime: read.mtime };
+    }
+    try {
+      const { mtime } = await writeDatabaseDocument(mountPointId, rel, text, read.mtime, { mergeBase: read.text, quiet: true });
+      logger.debug('editDatabaseDocument: document changed', { mountPointId, relativePath: rel, attempt });
+      return { outcome: 'written', mtime };
+    } catch (error) {
+      if (!(error instanceof DatabaseStoreError && error.code === 'CONFLICT') || attempt >= EDIT_ATTEMPTS) throw error;
+      logger.debug('editDatabaseDocument: the document changed while it was being changed; reading it again', { mountPointId, relativePath: rel });
+    }
+  }
 }
 
 // ============================================================================

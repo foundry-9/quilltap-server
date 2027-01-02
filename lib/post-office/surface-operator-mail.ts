@@ -26,7 +26,7 @@
  * case a duplicate bubble — and mirrors the existing per-turn check.)
  *
  * Parent/child write boundary: posting a whisper (`addMessage`) and the
- * `alerted` flip (a content update routed through `writeDatabaseDocument`) both
+ * `alerted` flip (a content update made by `editDatabaseDocument`) both
  * go through the buffered write path, so this replays correctly from the forked
  * background-jobs child too — same as the per-turn check it complements.
  *

@@ -54,6 +54,7 @@ Whenever a character is about to take a turn, the Post Office checks their mailb
 - If the character's turn fails before their reply is saved, the letter was not really heard, so it is announced again on their next turn.
 - For a character who answers through [the Courier](the-courier.md), a letter is marked as announced when you submit the pasted reply. If you cancel the turn, it is announced again on their next turn.
 - If someone edits a letter's file and its frontmatter can no longer be read (for example, the closing `---` line is gone), the letter is not announced. It stays in the mailbox, where the character can still list and read it. Correct the frontmatter and it is announced on the character's next turn, unless it was already marked as announced.
+- If you edit, rename or delete a letter's file while the character is taking a turn, your change stays. A letter you deleted does not come back. If you changed the line that says whether the letter was announced, your line stays, and the letter may be announced again.
 - The announcement is visible to every character, including those who normally keep staff messages at arm's length, so they still learn that mail has arrived.
 
 ### Letters to the character you are playing
@@ -94,7 +95,7 @@ You can read and discard waiting letters under **Letters waiting** in the disgui
 
 **A character cannot send mail.** The mail tools must be available to that character. See [Tools Usage](tools-usage.md). Models that do not support tools cannot call them at all. You can still send letters for them with the **Post a letter** button.
 
-**A letter could not be sent, or was reported as sent and then not delivered.** The recipient's vault is frozen in the Scriptorium, or is being converted, and nothing can be put in its mailbox. A letter that you or a character sends then is refused. In an autonomous room, letters are delivered at the end of the turn. If the vault was frozen before that, Suparṇā says that the letter was not delivered. Untick **Frozen** for the vault and send the letter again. A letter that was already in a frozen vault and had not been announced is announced once the vault is unfrozen.
+**A letter could not be sent, or was reported as sent and then not delivered.** The recipient's vault is frozen in the Scriptorium, or is being converted, and nothing can be put in its mailbox. A letter that you or a character sends then is refused. In an autonomous room, letters are delivered at the end of the turn. If the vault was frozen before that, Suparṇā says that the letter was not delivered. Untick **Frozen** for the vault and send the letter again. In rare cases Suparṇā gives another reason: another letter from the same sender arrived at the same moment under the same file name. Send the letter again. A letter that was already in a frozen vault and had not been announced is announced once the vault is unfrozen.
 
 **I want to keep a copy of what I sent.** The Post Office does not keep one. Copy the text first, or look in the recipient's `Mail/` folder.
 

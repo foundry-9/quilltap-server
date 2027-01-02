@@ -4,14 +4,16 @@
  * this turn or any other, its text is left as it is, and it can still be read.
  */
 import { collectUnalertedMail, deliverLetter, listMailbox, markAlerted, markMailAlertsDelivered } from '@/lib/post-office/mailbox';
-import { listDatabaseFiles, readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { editDatabaseDocument, listDatabaseFiles, readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { executeListMailTool } from '@/lib/tools/handlers/list-mail-handler';
 import { executeReadMailTool } from '@/lib/tools/handlers/read-mail-handler';
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories';
 
 jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/database-store', () => ({
   ...jest.requireActual('@/lib/mount-index/database-store'),
   writeDatabaseDocument: jest.fn(),
+  editDatabaseDocument: jest.fn(),
   readDatabaseDocument: jest.fn(),
   listDatabaseFiles: jest.fn(),
 }));
@@ -19,9 +21,6 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(a
 jest.mock('@/lib/mount-index/character-vault', () => ({
   ...jest.requireActual('@/lib/mount-index/character-vault'),
   ensureCharacterVault: jest.fn(async () => ({ mountPointId: 'vault-1' })),
-}));
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({ characters: { findByIdRaw: async () => ({ id: 'char-1', name: 'Odile', archivedAt: null }) } }),
 }));
 
 const LETTER = 'Mail/1000-from-tobias.md';
@@ -34,6 +33,18 @@ const BROKEN: Array<[string, string]> = [
 
 beforeEach(() => {
   files.clear();
+  useFakeRepositories({
+    characters: { findByIdRaw: async () => ({ id: 'char-1', name: 'Odile', archivedAt: null }) as never },
+    docMountFileLinks: { findByMountPointAndPath: async (_vault: string, path: string) => (files.has(path) ? { id: path } : null) as never },
+    docMountFolders: { findByMountPointAndPath: async () => null },
+  });
+  jest.mocked(editDatabaseDocument).mockReset().mockImplementation(async (vault, path, change) => {
+    const text = files.get(path)!;
+    const next = change({ text, mtime: 1 });
+    if (next === null || next === text) return { outcome: 'unchanged', mtime: 1 };
+    await writeDatabaseDocument(vault, path, next);
+    return { outcome: 'written', mtime: 2 };
+  });
   jest.mocked(writeDatabaseDocument).mockReset().mockImplementation(async (_vault, path, content) => {
     files.set(path, content);
     return { mtime: 1 };

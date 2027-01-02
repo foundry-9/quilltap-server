@@ -1,7 +1,7 @@
 /**
  * What a job's tools said was done and the parent did not write, because a store took
  * no write when the batch was applied (#1512, #1529), or because another file had taken
- * the name of a document that a custom tool files.
+ * the name of a document that a custom tool files, or of a letter.
  *
  * The replay is the one place where a buffered write is left out, so this is the one
  * place that answers for it, for every tool. It hands each write it leaves out to
@@ -68,6 +68,8 @@ interface UndoneCall {
   items: Map<string, NamedItem>;
   /** To whom letters were addressed. */
   letters: string[];
+  /** To whom those were whose file name another letter had. */
+  collided: string[];
   /** One or more documents that it was to file, whose names other files have. */
   unfiled: boolean;
   /** Something that has no name to give, a folder made on the way apart. */
@@ -85,8 +87,8 @@ export class UndoneWork {
   private readonly closed: Array<ClosedDocument & { callerId: string | null }> = [];
 
   /**
-   * A write that was not made, its store taking none; or a custom tool's filing whose
-   * name was taken. Never throws.
+   * A write that was not made, its store taking none; or a custom tool's filing, or a
+   * letter, whose name was taken. Never throws.
    */
   async leftOut(write: ChildWritePayload, why: 'store-shut' | 'name-taken' = 'store-shut'): Promise<void> {
     try {
@@ -98,11 +100,12 @@ export class UndoneWork {
       }
       const call = this.callOf(write);
       if (!call) return;
+      const kind = kindOf(call.mark.tool);
       if (why === 'name-taken') {
-        call.unfiled = true;
+        if (file && kind === 'letter') call.collided.push(await addresseeOf(file));
+        else call.unfiled = true;
         return;
       }
-      const kind = kindOf(call.mark.tool);
       if (write.method === DOC_MOUNT_FOLDER_CREATE) {
         if (kind !== 'document') return;
         const { path } = write.args[0] as { path?: unknown };
@@ -146,7 +149,7 @@ export class UndoneWork {
     const mark = write.toolCall;
     if (!mark || mark.beside) return null;
     let call = this.calls.get(mark.call);
-    if (!call) this.calls.set(mark.call, call = { mark, told: false, items: new Map(), letters: [], unfiled: false, more: false, folder: false, madeAfterAll: false });
+    if (!call) this.calls.set(mark.call, call = { mark, told: false, items: new Map(), letters: [], collided: [], unfiled: false, more: false, folder: false, madeAfterAll: false });
     return call;
   }
 
@@ -158,20 +161,21 @@ export class UndoneWork {
     if (this.items.size === 0 && this.calls.size === 0 && this.closed.length === 0) return;
     const { missing, shown, unknown } = await this.dropMissingItems(chatId, jobId);
 
-    type Names = 'letters' | 'notMade' | 'notGiven' | 'notChanged';
+    type Names = 'letters' | 'collided' | 'notMade' | 'notGiven' | 'notChanged';
     const notes = new Map<string, { kind: UndoneKind; to: string[] | null; facts: UndoneFacts & Record<Names, string[]> }>();
     const noteFor = (kind: UndoneKind, to: string[] | null) => {
       const key = JSON.stringify([kind, to]);
       let note = notes.get(key);
-      if (!note) notes.set(key, note = { kind, to, facts: { letters: [], notMade: [], notGiven: [], notChanged: [], more: false, unfiled: false } });
+      if (!note) notes.set(key, note = { kind, to, facts: { letters: [], collided: [], notMade: [], notGiven: [], notChanged: [], more: false, unfiled: false } });
       return note.facts;
     };
-    for (const { mark, told, items, letters, unfiled, more, folder, madeAfterAll } of this.calls.values()) {
+    for (const { mark, told, items, letters, collided, unfiled, more, folder, madeAfterAll } of this.calls.values()) {
       if (told) continue;
       const kind = kindOf(mark.tool);
       const caller = mark.toldTo !== undefined ? mark.toldTo : [mark.callerId ?? SINGLE_USER_ID];
       if (unfiled) noteFor(kind, caller).unfiled = true;
       if (letters.length > 0) noteFor(kind, caller).letters.push(...letters);
+      if (collided.length > 0) noteFor(kind, caller).collided.push(...collided);
       for (const { id, title, family } of items.values()) {
         if (kind === 'effect') {
           // Those who read of a roll had not read which item it was, but the room may have read who took it up.
@@ -185,7 +189,7 @@ export class UndoneWork {
         else (missing.has(id) ? facts.notMade : given ? facts.notGiven : facts.notChanged).push(title);
       }
       // What has a name has said it; but an effect's items are only some of what its roll was to do.
-      if (letters.length > 0 || (items.size > 0 && !(kind === 'effect' && more))) continue;
+      if (letters.length > 0 || collided.length > 0 || (items.size > 0 && !(kind === 'effect' && more))) continue;
       if (folder) noteFor(kind, null).more = true;
       else if (more || !(madeAfterAll || unfiled)) noteFor(kind, caller).more = true;
     }

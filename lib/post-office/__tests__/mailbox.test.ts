@@ -6,10 +6,9 @@
  * in-memory fake of the mount-index database-store, so we exercise the real
  * frontmatter round-trip without a database. `ensureFolderPath` is a no-op.
  *
- * `markAlerted` deliberately routes through `writeDatabaseDocument` (a content
- * update — buffered-safe in the forked child) and never a delete/GC, so the
- * "announce once, never re-announce" guarantee holds identically on the parent
- * and child write paths.
+ * What becomes of a letter that somebody else changes while it is being marked, in
+ * the server and in the job child, is in
+ * `__tests__/integration/lib/post-office/letters-while-others-write.integration.test.ts`.
  */
 
 // ── Subject ─────────────────────────────────────────────────────────────────
@@ -32,11 +31,13 @@ import {
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 import {
   writeDatabaseDocument,
+  editDatabaseDocument,
   readDatabaseDocument,
   listDatabaseFiles,
   deleteDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories';
 
 jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/database-store', () => {
@@ -44,6 +45,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
   return {
     ...actual,
     writeDatabaseDocument: jest.fn(),
+    editDatabaseDocument: jest.fn(),
     readDatabaseDocument: jest.fn(),
     listDatabaseFiles: jest.fn(),
     deleteDatabaseDocumentIfExists: jest.fn(),
@@ -70,6 +72,20 @@ function vault(id: string): Map<string, string> {
 beforeEach(() => {
   jest.clearAllMocks();
   store = new Map();
+  useFakeRepositories({
+    docMountFileLinks: {
+      findByMountPointAndPath: async (vaultId: string, path: string) => (vault(vaultId).has(path) ? { id: path } : null) as never,
+    },
+    docMountFolders: { findByMountPointAndPath: async () => null },
+  });
+  jest.mocked(editDatabaseDocument).mockImplementation(async (vaultId, path, change) => {
+    const text = vault(vaultId).get(path);
+    if (text === undefined) return { outcome: 'absent' };
+    const next = change({ text, mtime: 1 });
+    if (next === null || next === text) return { outcome: 'unchanged', mtime: 1 };
+    vault(vaultId).set(path, next);
+    return { outcome: 'written', mtime: 2 };
+  });
 
   jest.mocked(writeDatabaseDocument).mockImplementation(async (vaultId, relativePath, content) => {
     vault(vaultId).set(relativePath, content);
@@ -223,9 +239,7 @@ describe('collectUnalertedMail + markAlerted', () => {
 
     await markAlerted('rv', path);
 
-    // The flip is a content write, never a delete — the file is still present.
-    expect(writeDatabaseDocument).toHaveBeenCalledWith('rv', path, expect.stringContaining('alerted: true'));
-    expect(vault('rv').has(path)).toBe(true);
+    expect(vault('rv').get(path)).toContain('alerted: true');
 
     // Turn 2: no double-announce.
     const turn2 = await collectUnalertedMail('rv');
@@ -260,7 +274,7 @@ describe('markMailAlertsDelivered', () => {
     await markMailAlertsDelivered(null, { chatId: 'chat-1', via: 'finalizer' });
     await markMailAlertsDelivered({ vaultId: 'rv', paths: [] }, { chatId: 'chat-1', via: 'finalizer' });
 
-    expect(writeDatabaseDocument).not.toHaveBeenCalled();
+    expect(editDatabaseDocument).not.toHaveBeenCalled();
   });
 
   it('keeps going past a letter it cannot write, and never throws', async () => {
@@ -268,7 +282,7 @@ describe('markMailAlertsDelivered', () => {
       recipientVaultId: 'rv', fromName: 'Ariadne', fromCharacterId: 'c-1',
       sentAt: '2026-06-14T00:00:00.000Z', body: 'one', inReplyTo: null,
     });
-    jest.mocked(readDatabaseDocument).mockRejectedValueOnce(new Error('disk on fire'));
+    jest.mocked(editDatabaseDocument).mockRejectedValueOnce(new Error('disk on fire'));
 
     await expect(
       markMailAlertsDelivered({ vaultId: 'rv', paths: ['Mail/broken.md', ok.path] }, { chatId: 'chat-1', via: 'finalizer' }),
