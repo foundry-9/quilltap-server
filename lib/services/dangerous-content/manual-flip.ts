@@ -9,7 +9,8 @@
  *
  * State mapping (requested → storage):
  *   - 'moderated'   → conciergeMode 'moderated', setBy/reason NULL; the
- *                     classifier's telemetry and the refusal ledger cleared
+ *                     classifier's telemetry and the refusal ledger cleared,
+ *                     before the state is written
  *   - 'unmoderated' → conciergeMode 'unmoderated', setBy = by, reason = reason
  *   - 'locked'      → conciergeMode 'locked', setBy 'operator', reason 'manual'
  *
@@ -158,6 +159,23 @@ export async function applyConciergeFlip(
 
   const repos = getRepositories();
 
+  // Before the state, never after it: a Moderated chat that still has a
+  // dangerous verdict is moved by the next danger scan, and one with a full
+  // ledger by its next refusal, so a failure in between would undo the
+  // operator's choice. Without them the classifier reads the chat afresh after
+  // the next message.
+  if (requested === 'moderated') {
+    await repos.chats.update(chatId, {
+      isDangerousChat: false,
+      dangerScore: null,
+      dangerCategories: [],
+      dangerClassifiedAt: null,
+      dangerClassifiedAtMessageCount: null,
+    });
+    await repos.chats.resetModerationRefusalLedger(chatId);
+    logger.debug('Classifier verdict and refusal ledger cleared for a return to Moderated', { chatId, from: current });
+  }
+
   // The operator's choice is authoritative and lands unconditionally; the
   // Concierge's lands only if the chat is still in the state he read.
   const written = await repos.chats.setConciergeMode(
@@ -178,18 +196,6 @@ export async function applyConciergeFlip(
 
   switch (requested) {
     case 'moderated': {
-      // Clearing the classifier's telemetry lets the scheduled scan
-      // re-evaluate on the next user message, and emptying the ledger stops
-      // stale refusals from immediately undoing the operator's choice — future
-      // moderation behaves as if the question had never been settled.
-      await repos.chats.update(chatId, {
-        isDangerousChat: false,
-        dangerScore: null,
-        dangerCategories: [],
-        dangerClassifiedAt: null,
-        dangerClassifiedAtMessageCount: null,
-      });
-      await repos.chats.resetModerationRefusalLedger(chatId);
       await postConciergeManualAnnouncement({ chatId, kind: 'set-moderated' });
       break;
     }

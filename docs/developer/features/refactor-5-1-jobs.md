@@ -100,7 +100,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
 | L075 (#1384) | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
 | L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
-| L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
+| L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 (#1663) |
 | L078 (#1378) | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
 | L079 (#1385) | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
 | L080 (#1386) | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
@@ -751,6 +751,27 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 
 ## 9. Outcome
 
+### S4.P6 — 2027-01-01
+
+L077 was reproduced, with the statement that moves the chat made to fail on a real database, and is fixed. Nothing was struck.
+
+Landed as `awaitsClassifierSwitch` (`lib/concierge/chat-override.ts`), `storedVerdict` (`classifier-switch.ts`) and a step at the start of the scheduled danger scan, before it chooses the chats to classify. A chat whose server stopped between the commit and the move is covered too. The tests are in `scheduled-danger-scan.test.ts` and `danger-verdict-applied-later.integration.test.ts`.
+
+Departures:
+
+- **"Not Moderated by the operator" is not a condition of its own.** A Moderated chat has no provenance, so the row cannot say it. What says it is the cleared verdict.
+- **`applyConciergeFlip` clears the verdict and the refusal ledger before it writes Moderated.** It cleared them after. A failure between the two would have left a Moderated chat with its old verdict, and the new step would have undone the operator's choice. If the verdict cannot be cleared now, the operator's request fails and the chat stays as it was.
+- **`maybeSwitchAfterClassification` asks `awaitsClassifierSwitch` of the chat it reads again**, and no longer only whether it is Moderated. So a verdict that the operator cleared after the scan, or the commit hook, had it in hand moves nothing.
+- **The announcement from a stored verdict names the categories and the overall score alone.** The row does not keep the categories' own scores, the threshold or the classifier. `threshold` and a category's `score` are optional in `ConciergeDangerDetails` for this.
+- **Each move takes a turn on the main connection.** The commit hook is kept out of other transactions by the apply chain, and the scan is not in it.
+
+What it does in each case: a check that failed stores no verdict, so a retried job applies one verdict once. The commit hook and the scan can both hold a verdict for a chat; the move is a compare-and-set, so one of them moves it and announces it. A move that fails is tried at every scan, at the cost of a few statements and no model call. With the summary classifier off, a waiting verdict stays where it is. Locked, Unmoderated by hand and a return to Moderated are left alone.
+
+Left:
+
+- **A check that is running when the operator returns the chat to Moderated.** Its verdict is stored when it ends, on a chat that is Moderated again, and moves it, as before this phase. Nothing on the row tells that verdict from one asked for afterwards. Ending the chat's unfinished `CHAT_DANGER_CLASSIFICATION` jobs at that flip would close it, since a job without its row applies nothing.
+- **`resetModerationRefusalLedger` logs a failure and goes on**, so a return to Moderated can still keep its old count, and the next refusal then moves the chat.
+
 ### S4.P22 — 2026-12-29
 
 L081 was reproduced and is fixed, and so is the candidate "a memory whose vector was refused is still marked embedded". Nothing was struck.
@@ -1155,3 +1176,4 @@ What the guard does to an ordinary request: a character that deletes or moves a 
 The other writes a turn sends to the parent were looked at and left. `keep_image` and the picture uploads always take a free name, so they replace nothing.
 
 **High items, and whether each could be split.** L058 and L059 close early as they are (P2, P3). L056 and L057 were split: P27 is the early refusal, and P17 the lasting change.
+- Left: #1665.

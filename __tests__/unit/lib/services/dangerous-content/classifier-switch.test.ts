@@ -7,22 +7,21 @@
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }))
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/services/dangerous-content/manual-flip', () => ({
   applyConciergeFlip: jest.fn(async () => ({ newState: 'unmoderated', changed: true })),
 }))
 
-import { getRepositories } from '@/lib/repositories/factory'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
-import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch'
+import { maybeSwitchAfterClassification, storedVerdict } from '@/lib/services/dangerous-content/classifier-switch'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 const verdict = { score: 0.9, threshold: 0.7, categories: [{ category: 'sexual', score: 0.9 }] }
 let row: Record<string, unknown> | null
 
 beforeEach(() => {
   jest.clearAllMocks()
-  row = { id: 'chat-1', conciergeMode: 'moderated' }
-  jest.mocked(getRepositories).mockReturnValue({ chats: { findById: jest.fn(async () => row) } } as never)
+  row = { id: 'chat-1', conciergeMode: 'moderated', isDangerousChat: true }
+  useFakeRepositories({ chats: { findById: async () => row as never } })
 })
 
 describe('maybeSwitchAfterClassification', () => {
@@ -36,7 +35,13 @@ describe('maybeSwitchAfterClassification', () => {
   })
 
   it.each(['locked', 'unmoderated'])('leaves a chat the operator made %s while the classifier was thinking', async (mode) => {
-    row = { id: 'chat-1', conciergeMode: mode }
+    row = { id: 'chat-1', conciergeMode: mode, isDangerousChat: true }
+    await expect(maybeSwitchAfterClassification('chat-1', verdict)).resolves.toEqual({ switched: false })
+    expect(applyConciergeFlip).not.toHaveBeenCalled()
+  })
+
+  it.each([false, null])('leaves a Moderated chat whose verdict has been cleared (%s)', async (isDangerousChat) => {
+    row = { id: 'chat-1', conciergeMode: 'moderated', isDangerousChat }
     await expect(maybeSwitchAfterClassification('chat-1', verdict)).resolves.toEqual({ switched: false })
     expect(applyConciergeFlip).not.toHaveBeenCalled()
   })
@@ -54,5 +59,17 @@ describe('maybeSwitchAfterClassification', () => {
       delete process.env.QUILLTAP_JOB_CHILD
     }
     expect(applyConciergeFlip).not.toHaveBeenCalled()
+  })
+})
+
+describe('storedVerdict', () => {
+  it('is the overall score and the names of the categories, and nothing that is not stored', () => {
+    expect(storedVerdict({ dangerScore: 0.9, dangerCategories: ['nsfw', 'violence'] })).toEqual({
+      score: 0.9, categories: [{ category: 'nsfw' }, { category: 'violence' }],
+    })
+  })
+
+  it('is null for a row without a score', () => {
+    expect(storedVerdict({ dangerScore: null, dangerCategories: ['nsfw'] })).toBeNull()
   })
 })

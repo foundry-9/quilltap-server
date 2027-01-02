@@ -431,7 +431,6 @@
     "__tests__/unit/lib/services/chat-message/regenerate-swipe.service.test.ts": { "cast": 1 },
     "__tests__/unit/lib/services/chat-message/seat-compression.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/services/chat-message/turn-chain-housekeeping.test.ts": { "cast": 1 },
-    "__tests__/unit/lib/services/dangerous-content/classifier-switch.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/services/dangerous-content/current-state.test.ts": { "byHand": 1, "cast": 1, "rejectedRead": 1 },
     "__tests__/unit/lib/services/dangerous-content/gatekeeper-parsing.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/services/dangerous-content/gatekeeper-regression.test.ts": { "byHand": 1, "cast": 7 },

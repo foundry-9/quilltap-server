@@ -8,6 +8,7 @@ import { useFakeRepositories, type FakeRepositories } from '../../helpers/fake-r
 import { enqueueChatDangerClassification, enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
+import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -306,6 +307,105 @@ describe('runScheduledDangerScan', () => {
     mockGetInstanceSettings.mockRejectedValue(new Error('Database error'));
 
     await expect(runScheduledDangerScan()).rejects.toThrow('Database error');
+  });
+});
+
+describe('a verdict that did not move its chat', () => {
+  const JUDGED = { isDangerousChat: true, dangerScore: 0.9, dangerCategories: ['violence'], dangerClassifiedAtMessageCount: 10 };
+  let chats: Map<string, Record<string, unknown>>;
+  const mode = (id: string) => chats.get(id)?.conciergeMode ?? 'moderated';
+
+  beforeEach(() => {
+    chats = new Map();
+    repositories.chats.findAll.mockImplementation(async () => [...chats.values()].map(c => ({ ...c })) as never);
+    repositories.chats.findById.mockImplementation(async id => (chats.has(id) ? { ...chats.get(id) } : null) as never);
+    repositories.chats.update.mockImplementation(async (id, patch) => Object.assign(chats.get(id)!, patch) as never);
+    repositories.chats.setConciergeMode.mockImplementation(async (id, columns, expected) => {
+      if (expected && mode(id) !== expected) return false;
+      Object.assign(chats.get(id)!, columns);
+      return true;
+    });
+    repositories.chats.resetModerationRefusalLedger.mockResolvedValue(undefined);
+    repositories.chats.addMessage.mockImplementation(async (_id, message) => message);
+  });
+  const put = (id: string, over: Record<string, unknown> = {}) => { chats.set(id, buildChat({ id, ...JUDGED, ...over })); };
+
+  it('moves the chat at the next scan, once, and does not classify it again', async () => {
+    put('chat-stuck');
+
+    const result = await runScheduledDangerScan();
+    await runScheduledDangerScan();
+
+    expect(chats.get('chat-stuck')).toMatchObject({
+      conciergeMode: 'unmoderated', conciergeModeSetBy: 'concierge', conciergeModeReason: 'classifier',
+    });
+    expect(repositories.chats.addMessage).toHaveBeenCalledTimes(1);
+    const [, line] = repositories.chats.addMessage.mock.calls[0] as unknown as [string, { systemKind: string; content: string; opaqueContent: string }];
+    expect(line.systemKind).toBe('danger');
+    // What is stored is told, and nothing that is not: no category has a score and no threshold is named.
+    for (const text of [line.content, line.opaqueContent]) {
+      expect(text).toContain('Violence or graphic content');
+      expect(text.match(/0\.90/g)).toHaveLength(1);
+      expect(text).not.toMatch(/threshold|undefined|NaN/);
+    }
+    expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+    expect(result.chatsEnqueued).toBe(0);
+  });
+
+  it('leaves a chat that the operator has set to Moderated, Locked or Unmoderated since', async () => {
+    for (const state of ['moderated', 'locked', 'unmoderated'] as const) {
+      put(state, { conciergeMode: state === 'unmoderated' ? 'moderated' : 'unmoderated', conciergeModeSetBy: 'concierge' });
+      await applyConciergeFlip(state, state, chats.get(state) as never);
+    }
+    repositories.chats.addMessage.mockClear();
+
+    await runScheduledDangerScan();
+
+    expect(['moderated', 'locked', 'unmoderated'].map(mode)).toEqual(['moderated', 'locked', 'unmoderated']);
+    expect(chats.get('unmoderated')?.conciergeModeSetBy).toBe('operator');
+    expect(repositories.chats.addMessage).not.toHaveBeenCalled();
+  });
+
+  it('goes by the chat as it is now when the operator returned it to Moderated after the scan had read it', async () => {
+    put('chat-returned', { conciergeMode: 'moderated' });
+    const read = [{ ...chats.get('chat-returned') }];
+    repositories.chats.findAll.mockImplementation(async () => {
+      Object.assign(chats.get('chat-returned')!, { conciergeMode: 'unmoderated' });
+      await applyConciergeFlip('chat-returned', 'moderated', chats.get('chat-returned') as never);
+      return read as never;
+    });
+
+    await runScheduledDangerScan();
+
+    expect(mode('chat-returned')).toBe('moderated');
+  });
+
+  it.each(['help', 'brahma'])('leaves a %s chat', async (chatType) => {
+    put('chat-exempt', { chatType });
+    await runScheduledDangerScan();
+    expect(mode('chat-exempt')).toBe('moderated');
+  });
+
+  it('moves nothing while the summary classifier is off', async () => {
+    mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID, { summaryClassification: false }) as never);
+    put('chat-stuck');
+    await runScheduledDangerScan();
+    expect(mode('chat-stuck')).toBe('moderated');
+  });
+
+  it('goes on with the other chats when one cannot be moved', async () => {
+    put('chat-fails');
+    put('chat-moves');
+    put('chat-new', { isDangerousChat: null });
+    const write = repositories.chats.setConciergeMode.getMockImplementation()!;
+    // As the real one does when its statement fails: it logs, and answers false.
+    repositories.chats.setConciergeMode.mockImplementation(async (id, ...rest) => id !== 'chat-fails' && write(id, ...rest));
+
+    await runScheduledDangerScan();
+
+    expect(['chat-fails', 'chat-moves'].map(mode)).toEqual(['moderated', 'unmoderated']);
+    expect(mockEnqueueDangerClassification).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueDangerClassification).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat-new' }), { lane: 'backfill' });
   });
 });
 

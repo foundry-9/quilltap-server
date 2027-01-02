@@ -9,7 +9,9 @@
  * here, in the parent, against the chat as it stands now: after the job
  * dispatcher commits the batch (`lib/background-jobs/host/job-dispatcher.ts`),
  * or straight away when the job ran in the parent. The same shape as the
- * refusal ledger's auto-switch.
+ * refusal ledger's auto-switch. A move that failed there is made by the next
+ * scheduled danger scan, from the verdict as it was stored
+ * (`lib/background-jobs/scheduled-danger-scan.ts`).
  *
  * @module services/dangerous-content/classifier-switch
  */
@@ -17,19 +19,34 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getRepositories } from '@/lib/repositories/factory'
+import type { ChatMetadata } from '@/lib/schemas/types'
 import type { ConciergeDangerDetails } from '@/lib/services/concierge-notifications/writer'
-import { getConciergeState, isClassifierOnDuty } from '@/lib/concierge/chat-override'
+import { awaitsClassifierSwitch, getConciergeState } from '@/lib/concierge/chat-override'
 import { applyConciergeFlip } from './manual-flip'
 import { isJobChild } from '@/lib/process/runtime'
 
 const logger = createServiceLogger('ConciergeClassifierSwitch')
 
 /**
- * Move a chat to Unmoderated on a dangerous verdict, if it is still Moderated.
+ * What a chat's row keeps of its verdict, for the announcement: the overall
+ * score and the names of the categories. Their own scores, the threshold of the
+ * time and the classifier's name are not stored, so none is given.
+ */
+export function storedVerdict(
+  chat: Pick<ChatMetadata, 'dangerScore' | 'dangerCategories'>,
+): ConciergeDangerDetails | null {
+  if (chat.dangerScore == null) return null
+  return { score: chat.dangerScore, categories: (chat.dangerCategories ?? []).map(category => ({ category })) }
+}
+
+/**
+ * Move a chat to Unmoderated on a dangerous verdict, if it is still Moderated
+ * and the verdict still stands.
  *
  * Parent process only. Re-reads the chat, so an operator's newer choice
- * (Locked, or Unmoderated by hand) is left alone, and `applyConciergeFlip`'s
- * compare-and-set closes the gap between that read and the write. Never throws.
+ * (Locked, Unmoderated by hand, or a return to Moderated, which clears the
+ * verdict) is left alone, and `applyConciergeFlip`'s compare-and-set closes the
+ * gap between that read and the write. Never throws.
  */
 export async function maybeSwitchAfterClassification(
   chatId: string,
@@ -46,10 +63,11 @@ export async function maybeSwitchAfterClassification(
       logger.debug('Classifier switch skipped: chat not found', { chatId })
       return { switched: false }
     }
-    if (!isClassifierOnDuty(chat)) {
-      logger.info('Classifier switch skipped: the chat is no longer Moderated', {
+    if (!awaitsClassifierSwitch(chat)) {
+      logger.info('Classifier switch skipped: the chat is no longer Moderated, or its verdict was cleared', {
         chatId,
         state: getConciergeState(chat),
+        isDangerousChat: chat.isDangerousChat ?? null,
       })
       return { switched: false }
     }

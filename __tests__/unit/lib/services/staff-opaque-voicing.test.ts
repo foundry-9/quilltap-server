@@ -614,6 +614,21 @@ describe('Concierge opaque builder', () => {
     expectNoPersonaNames(opaque)
   })
 
+  it('danger advisory from a stored verdict gives the names and the overall score alone', () => {
+    const details = { score: 0.9, categories: [{ category: 'nsfw' }, { category: 'violence' }] }
+    const named = 'Sexual/NSFW content and Violence or graphic content'
+
+    expect(buildDangerContent(details)).toContain(`${named} — together registering 0.90 when he read it.`)
+    const opaque = buildDangerOpaqueContent(details)
+    expect(opaque).toContain(`Categories noted: ${named}. Overall score 0.90.`)
+    expectNoPersonaNames(opaque)
+
+    for (const text of [buildDangerContent({ score: 0.9, categories: [] }), buildDangerOpaqueContent({ score: 0.9, categories: [] })]) {
+      expect(text).toContain('0.90')
+      expect(text).not.toMatch(/threshold|undefined|Categories/)
+    }
+  })
+
   it('crossing the threshold keeps the arithmetic phrasing, not the direct-verdict phrasing', () => {
     const details = {
       score: 0.92,

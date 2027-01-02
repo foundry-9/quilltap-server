@@ -21,10 +21,13 @@ import type { MessageEvent } from '@/lib/schemas/types';
 export interface ConciergeDangerDetails {
   /** Overall danger score (0-1) returned by the classifier. */
   score: number;
-  /** Threshold at which the classifier flips to "dangerous." */
-  threshold: number;
-  /** Per-category breakdown from the classifier. */
-  categories: Array<{ category: string; score: number; label?: string }>;
+  /**
+   * Threshold at which the classifier flips to "dangerous." Absent from a
+   * verdict read back from the chat's row, which does not keep it.
+   */
+  threshold?: number;
+  /** Per-category breakdown from the classifier. Names only when read back from the chat's row. */
+  categories: Array<{ category: string; score?: number; label?: string }>;
   /** 'moderation' for a dedicated moderation provider; 'llm' for the cheap-LLM fallback. */
   source?: 'moderation' | 'llm';
   /** Provider that performed the classification (e.g. 'OPENAI'). */
@@ -37,35 +40,28 @@ export interface ConciergeDangerAnnouncement {
 }
 
 interface RankedCategory {
-  category: string;
-  score: number;
+  score?: number;
   label: string;
 }
 
 function rankCategories(details: ConciergeDangerDetails): RankedCategory[] {
+  const { threshold } = details;
   const named: RankedCategory[] = details.categories.map(c => ({
-    category: c.category,
     score: c.score,
     label: CATEGORY_LABELS[c.category] || c.label || c.category,
   }));
 
-  const crossing = named.filter(c => c.score >= details.threshold);
-  const ranked = (crossing.length > 0 ? crossing : named)
+  const crossing = threshold === undefined ? [] : named.filter(c => (c.score ?? 0) >= threshold);
+  return (crossing.length > 0 ? crossing : named)
     .slice()
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     .slice(0, 3);
-  return ranked;
 }
 
 function formatCategoryPhrase(categories: RankedCategory[], scoreWord: string): string {
-  if (categories.length === 0) return '';
-  if (categories.length === 1) {
-    const c = categories[0];
-    return `${c.label} (${scoreWord} ${c.score.toFixed(2)})`;
-  }
-  const head = categories.slice(0, -1).map(c => `${c.label} (${scoreWord} ${c.score.toFixed(2)})`).join(', ');
-  const tail = categories[categories.length - 1];
-  return `${head} and ${tail.label} (${scoreWord} ${tail.score.toFixed(2)})`;
+  const phrases = categories.map(c => (c.score === undefined ? c.label : `${c.label} (${scoreWord} ${c.score.toFixed(2)})`));
+  if (phrases.length < 2) return phrases[0] ?? '';
+  return `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
 }
 
 /**
@@ -100,6 +96,12 @@ export function buildDangerContent(details?: ConciergeDangerDetails): string {
   const ranked = rankCategories(details);
   const phrase = formatCategoryPhrase(ranked, 'severity');
   const overall = details.score.toFixed(2);
+  if (details.threshold === undefined) {
+    const reading = phrase
+      ? `The matter upon his books: ${phrase} — together registering ${overall} when he read it.`
+      : `The matter upon his books registered ${overall} when he read it.`;
+    return `${opener} ${reading} ${closer}`;
+  }
   const threshold = details.threshold.toFixed(2);
   const assayer = formatAssayer(details);
 
@@ -138,6 +140,9 @@ export function buildDangerOpaqueContent(details?: ConciergeDangerDetails): stri
   const ranked = rankCategories(details);
   const triggers = formatCategoryPhrase(ranked, 'score');
   const overall = details.score.toFixed(2);
+  if (details.threshold === undefined) {
+    return `${opener} ${triggers ? `Categories noted: ${triggers}. ` : ''}Overall score ${overall}. ${closer}`;
+  }
   const threshold = details.threshold.toFixed(2);
   const providerVia = details.providerName
     ? `${details.providerName} (${details.source === 'moderation' ? 'moderation endpoint' : 'cheap-LLM fallback'})`

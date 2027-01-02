@@ -452,6 +452,7 @@ flowchart TD
         BG1 -->|No| BG2[Skip]
         BG1 -->|Yes| BG3[Find unclassified chats that are due<br/><i>a failing chat waits longer each time</i>]
         BG3 --> BG4["Enqueue CHAT_DANGER_CLASSIFICATION<br/>jobs for each"]
+        BG1 -->|Yes| BG5["Move chats judged dangerous and still Moderated<br/>to Unmoderated, from the stored verdict"]
     end
 ```
 

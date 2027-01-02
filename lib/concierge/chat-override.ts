@@ -29,6 +29,7 @@
  *     (or {@link conciergeStateUsesUncensoredRoute}, given a derived state)
  *   - "Paint danger styling in the UI?"        → {@link shouldShowDangerStyling}
  *   - "May the Concierge move this chat?"      → {@link isClassifierOnDuty}
+ *   - "Is a dangerous verdict still to be acted on?" → {@link awaitsClassifierSwitch}
  *   - "May a refusal be rerouted?"             → {@link mayFailOver}
  *     (or {@link conciergeStateMayFailOver}, given a derived state)
  */
@@ -133,6 +134,23 @@ export function shouldShowDangerStyling(chat: ChatLike | null | undefined): bool
  */
 export function isClassifierOnDuty(chat: ChatLike | null | undefined): boolean {
   return getConciergeState(chat) === 'moderated';
+}
+
+/**
+ * Was this chat judged dangerous and not moved for it? The verdict is stored
+ * first and the move to Unmoderated made after it, so a move that failed, or a
+ * server that stopped in between, leaves a chat like this. The classifier never
+ * reads it again, so the scheduled danger scan makes the move.
+ *
+ * An operator who returns a chat to Moderated is not overruled by this:
+ * `applyConciergeFlip` clears the verdict before it writes the state. This is
+ * the one place where the classifier's telemetry decides anything about a
+ * chat's state.
+ */
+export function awaitsClassifierSwitch(
+  chat: (ChatLike & { isDangerousChat?: boolean | null }) | null | undefined,
+): boolean {
+  return chat?.isDangerousChat === true && isClassifierOnDuty(chat);
 }
 
 /**

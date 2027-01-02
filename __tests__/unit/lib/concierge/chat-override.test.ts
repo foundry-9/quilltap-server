@@ -17,6 +17,7 @@ import {
   shouldUseUncensoredRoute,
   shouldShowDangerStyling,
   isClassifierOnDuty,
+  awaitsClassifierSwitch,
   mayFailOver,
   deriveConciergeModeFromLegacy,
   withConciergeModeFromLegacy,
@@ -94,6 +95,11 @@ describe.each(TABLE)('mode=$mode setBy=$setBy', (row) => {
   })
   it('answers isClassifierOnDuty', () => {
     expect(isClassifierOnDuty(chat)).toBe(row.classifierOnDuty)
+  })
+  it('answers awaitsClassifierSwitch: judged dangerous, and still the Concierge’s to move', () => {
+    expect(awaitsClassifierSwitch({ ...chat, isDangerousChat: true })).toBe(row.classifierOnDuty)
+    expect(awaitsClassifierSwitch({ ...chat, isDangerousChat: false })).toBe(false)
+    expect(awaitsClassifierSwitch(chat)).toBe(false)
   })
   it('answers mayFailOver and its state-only twin', () => {
     expect(mayFailOver(chat)).toBe(row.failOver)

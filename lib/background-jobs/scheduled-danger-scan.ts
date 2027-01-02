@@ -11,6 +11,11 @@
  * reads the setting afresh, so switching the classifier on takes effect at the
  * next run, not the next restart.
  *
+ * A chat that was judged dangerous and is still Moderated has a verdict nobody
+ * acted on, because its move failed or the server stopped first. The scan makes
+ * the move from the stored verdict ({@link applyWaitingVerdicts}) and asks no
+ * classifier. A move that fails again is tried at the next scan.
+ *
  * A chat whose check keeps failing is asked about less and less often
  * ({@link chatsToAskAbout}): a failed check stores nothing on the chat, so the
  * scan would otherwise queue it again every time, for ever. Only the scan holds
@@ -27,7 +32,9 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
-import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
+import { awaitsClassifierSwitch, isClassifierOnDuty } from '@/lib/concierge/chat-override';
+import { withConnectionTurn } from '@/lib/database/connection-turn';
+import { maybeSwitchAfterClassification, storedVerdict } from '@/lib/services/dangerous-content/classifier-switch';
 import { anchorProfileFor } from '@/lib/llm/chat-background-model';
 import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
@@ -204,6 +211,23 @@ async function chatsToAskAbout(chats: ChatMetadataBase[]): Promise<ChatMetadataB
 }
 
 /**
+ * Move the chats whose dangerous verdict was stored and not acted on. Each move
+ * takes a turn on the connection: the commit hook's own are kept out of another
+ * job's open transaction by the apply chain, which a scan is not in.
+ */
+async function applyWaitingVerdicts(chats: readonly ChatMetadataBase[]): Promise<void> {
+  const waiting = chats.filter(chat => !isModerationExemptChatType(chat.chatType) && awaitsClassifierSwitch(chat));
+  if (waiting.length === 0) return;
+  let moved = 0;
+  for (const chat of waiting) {
+    const { switched } = await withConnectionTurn('main', 'apply a stored danger verdict', () =>
+      maybeSwitchAfterClassification(chat.id, storedVerdict(chat)));
+    if (switched) moved++;
+  }
+  logger.info('Applied the danger verdicts that had not moved their chats', { waiting: waiting.length, moved });
+}
+
+/**
  * Enqueue classification (or the summary that chains into it) for each of the
  * user's chats that needs one.
  */
@@ -214,6 +238,8 @@ async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqu
   const chats = await repos.chats.findAll();
   const totalChats = chats.length;
   let chatsEnqueued = 0;
+
+  await applyWaitingVerdicts(chats);
 
   // Filter to chats needing classification:
   // 1. Never classified (isDangerousChat is null/undefined)
