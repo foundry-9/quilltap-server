@@ -10,7 +10,9 @@
  * Three ways of getting a file's text are left out on purpose, and do not call it: what
  * a person attaches, points at with `#` or opens in Document Mode, and what Quilltap
  * always gives a character whole (its `Core/` folder and its groups', an Atlas entry that
- * is always on, the files that are fields of a character or an item).
+ * is always on, the files that are fields of a character or an item). One line of Document
+ * Mode is marked all the same: the Librarian's note of a save, which quotes the file. It
+ * marks itself alone, so the save asks {@link isTextOfClosedFile} and not `noteFileText`.
  *
  * A search by meaning needs no call: `chunksToFind` keeps closed files out of its answer.
  * `closed-file-text.test.ts` in `__tests__/unit/architecture/` holds who calls it.
@@ -45,12 +47,12 @@ export interface GivenFile {
 export async function noteFileText(files: readonly GivenFile[], by: string): Promise<void> {
   if (files.length === 0 || !isWritingLines() || hasClosedFileText()) return;
   const asked = new Set<string>();
-  for (const { mountPointId, relativePath, text } of files) {
+  for (const file of files) {
+    const { mountPointId, relativePath, text } = file;
     const key = `${mountPointId ?? ''}\n${relativePath}`;
     const isNew = !asked.has(key);
     asked.add(key);
-    const closed = closesItself(relativePath, text)
-      || (isNew && (mountPointId ? await isClosed(mountPointId, relativePath, by) : typeof text !== 'string'));
+    const closed = isNew ? await isTextOfClosedFile(file, by) : closesItself(relativePath, text);
     if (!closed) continue;
     noteClosedFileText();
     logger.debug('Text of a file closed to embedding was given out; the lines written from here on are marked', {
@@ -59,6 +61,15 @@ export async function noteFileText(files: readonly GivenFile[], by: string): Pro
     return;
   }
   logger.debug('Text of files that are open to embedding was given out', { by, files: asked.size });
+}
+
+/**
+ * Whether a text is that of a file closed to embedding: by its own words, or by what is
+ * known of the file. Never throws: a file that cannot be asked about counts as closed.
+ */
+export async function isTextOfClosedFile({ mountPointId, relativePath, text }: GivenFile, by: string): Promise<boolean> {
+  return closesItself(relativePath, text)
+    || (mountPointId ? isClosed(mountPointId, relativePath, by) : typeof text !== 'string');
 }
 
 /** Text was given out of stores, and nobody can say of which files: that counts as closed. */

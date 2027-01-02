@@ -387,7 +387,8 @@ export const MessageEventSchema = z.object({
   isEstablishedFact: z.boolean().nullable().optional(),
   /**
    * The line was written after text of a file closed to embedding (`embed: false`)
-   * was read in the same turn: it is left out of embedded chat text and out of memory
+   * was read in the same turn, or is the Librarian's note of a save in Document Mode
+   * that quotes such a file: it is left out of embedded chat text and out of memory
    * extraction ({@link isLeftOutOfRoomText}). Set only as the line is written
    * (`lib/process/closed-file-text.ts`). NULL everywhere else, and on every line
    * from before the mark existed.

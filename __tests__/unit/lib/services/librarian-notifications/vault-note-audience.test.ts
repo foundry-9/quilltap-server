@@ -77,7 +77,7 @@ describe('a note about a character\'s vault', () => {
     ['folder deleted', () => writer.postLibrarianFolderDeletedAnnouncement({ ...inVault, folderPath: 'a', origin: byAda, hiddenFromCharacters: false })],
     ['refused edit', () => writer.postLibrarianEditRefusedAnnouncement({ chatId: 'chat', displayTitle: 'a', filePath: 'a', mountPoint: 'vault-ada' })],
     ['open', () => writer.postLibrarianOpenAnnouncement({ ...inVault, displayTitle: 'a', filePath: 'a', isNew: false, origin: { kind: 'opened-by-user' } })],
-    ['save', () => writer.postLibrarianSaveAnnouncement({ ...inVault, diffContent: 'I\'ve made changes to "a":' })],
+    ['save', () => writer.postLibrarianSaveAnnouncement({ ...inVault, diffContent: 'I\'ve made changes to "a":', quotesClosedFile: false })],
     ['rename', () => writer.postLibrarianRenameAnnouncement({ ...inVault, oldDisplayTitle: 'a', newDisplayTitle: 'b', oldFilePath: 'a', newFilePath: 'b' })],
   ])('has the same audience for every act: %s', async (_act, post) => {
     await post()

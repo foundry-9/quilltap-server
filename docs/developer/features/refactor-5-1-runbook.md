@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 238 of 555 rows have landed; the last is S4.P36 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 239 of 555 rows have landed; the last is S9.P34 (2027-01-02). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -853,7 +853,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P31 | A sync into a switched-off store is refused |  | B C |  | #1499 | 2026-12-31 |
 | S9.P32 | A switched-off store takes no write of any kind | S9.P31 | B ! |  | #1507 | 2026-12-31 |
 | S9.P33 | Switching a store off freezes it *(parts)* | S9.P32 | B W C ! | may not be deferred | #1512, #1527, #1529 | 2026-12-31 |
-| S9.P34 | A private fix | S9.P30 | B |  | private |  |
+| S9.P34 | A private fix | S9.P30 | B |  | private | 2027-01-02 |
 | S4.P36 | A chat returned to Moderated ends its unfinished danger checks | S4.P6 | B |  | #1665 (item 1) | 2027-01-01 |
 | S15.P22 | A missing mount index stops the start |  | B W ! |  | #1690 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
@@ -1179,3 +1179,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S12.P9 landed with no rework: the limit the owner ruled on. `toolRegistry.listPluginTools` is the one door to a plugin's `getToolDefinitions`, `getToolEffects` and `getToolHierarchy`, and a fence fails on a call beside it. A reply, a tool call's search for its owner and `GET /api/v1/tools` wait 30 seconds in all for the plugins, asked side by side; Stop ends the wait; one listing runs at a time for a plugin and its settings and is left running, and a late answer is kept for later replies. A plugin is listed whole or not at all. The card's notice is cleared only by a listing that comes in time. What it left is #1693; item 1 there (one plugin's settings can fail a turn's tools) is worth a row.
 - 2027-01-01 — S4.P36 landed with no rework: the owner's ruling on item 1 of #1665. When a person returns a chat to Moderated, `applyConciergeFlip` deletes that chat's unfinished danger checks (waiting, failed, paused, held and running) through `backgroundJobs.deleteUnfinishedOfChat`, then clears the verdict and the refusal ledger and writes the state, all in one turn on the main connection. A check that was running has no job row when it ends, so its whole batch is dropped. The jobs are deleted and not cancelled, because a running job cannot be cancelled and one marked dead would count as a failed check. The scan does not re-queue the chat at once. #1665 stays open for its other items; what this row left is #1694.
 - 2027-01-01 — The run is paused at the owner's word after S4.P36. S15.P22 (#1690), which the owner put ahead of the queue, is the first row of the next session and has not been started.
+- 2027-01-02 — The run is taken up again, one builder at a time at the owner's word. S9.P34 landed (a private fix; private findings: see `.claude/plans/`). A reader found that five of its tests could not fail, because each read the file before the edit under test; the read is taken out, and each now fails without the change.

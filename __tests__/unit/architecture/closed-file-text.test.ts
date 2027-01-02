@@ -1,13 +1,15 @@
 /**
  * A line written after a character was given text of a file closed to embedding is
- * marked, and a marked line is left out of embedded chat text and out of memory. Three
+ * marked, and a marked line is left out of embedded chat text and out of memory. Four
  * things hold that up, and each is fenced here:
  *
  * 1. whoever gives a character the text of a store's file names the file to
  *    `noteFileText` (`lib/mount-index/closed-file-text.ts`), every built-in tool included;
  * 2. whoever reads a chat's lines for an embedding, a memory or a model that sums them up
  *    leaves the marked ones out (`isLeftOutOfRoomText`, `drewOnClosedFile`);
- * 3. whoever runs tools or builds a prompt for lines of a chat does it inside
+ * 3. whoever has the Librarian post what a tool changed in a file names the file in the same function
+ *    (the note of a save in Document Mode has a required field for it);
+ * 4. whoever runs tools or builds a prompt for lines of a chat does it inside
  *    `whileWritingLines` (`lib/process/closed-file-text.ts`).
  *
  * A search by meaning is not here: closed files never reach its answer, which
@@ -158,7 +160,20 @@ defineFence({
   ],
 })
 
-// ─── 3. Who writes them ──────────────────────────────────────────────────────
+// ─── 3. The notes that quote a file ──────────────────────────────────────────
+
+defineFence({
+  name: 'the Librarian\'s note of a change posted without naming the file',
+  door: '`noteTextShown` (lib/tools/handlers/doc-edit/shared.ts), before the note is posted',
+  roots: ['lib', 'server'],
+  sees: ['lib/tools/handlers/doc-edit/text-handlers.ts', 'lib/tools/handlers/doc-edit/markdown-handlers.ts'],
+  find: withoutAsking(/\bpostLibrarianWriteAnnouncement\s*\(/g, NOTES),
+  allowed: {},
+  catches: [`export async function handleAppend(input: Input) { await writeDocument(at, text); await postLibrarianWriteAnnouncement({ chatId, change }) }`],
+  passes: [`export async function handleAppend(input: Input) { await noteTextShown(at, 'doc_append', text); await postLibrarianWriteAnnouncement({ chatId, change }) }`],
+})
+
+// ─── 4. Who writes them ──────────────────────────────────────────────────────
 
 defineFence({
   name: 'tools run, or a prompt built, outside the scope that marks the lines',

@@ -23,6 +23,7 @@ import { successResponse, badRequest, notFound, serverError, errorResponse, type
 import type { RequestContext } from '@/lib/api/middleware';
 import { readJsonBody } from '@/lib/api/request-body';
 import type { DocEditScope } from '@/lib/doc-edit';
+import { isTextOfClosedFile, type GivenFile } from '@/lib/mount-index/closed-file-text';
 import { resolveCastPool } from '@/lib/mount-index/reach';
 import {
   resolveOperatorDocPath,
@@ -35,7 +36,7 @@ import {
   type AccessibleStoreOption,
   type LibraryTarget,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, openDocumentRow, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, readDocument, openDocumentRow, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -568,6 +569,33 @@ async function closedEntryOfMissingFile(
   return resolution.ok && !(await documentExists(resolution.resolved)) ? entry : null;
 }
 
+/** What names the save to {@link isTextOfClosedFile}. */
+const SAVE = 'a save in Document Mode';
+
+/**
+ * The file a save is about to change, and whether it is closed to embedding as it stands:
+ * the note of the save quotes that text too, and after the save nothing tells. Closed
+ * when there is no file to ask about (it was deleted meanwhile, or the save makes a copy
+ * of another one), or when it cannot be read.
+ */
+async function fileBeforeSave(
+  chatId: string,
+  chatContext: DocumentAccessContext,
+  target: { filePath: string; scope: DocEditScope; mountPoint?: string },
+): Promise<{ wasClosed: true } | { wasClosed: false; file: GivenFile }> {
+  try {
+    const resolved = await resolveOperatorDocPath(chatContext, target);
+    const file = { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath };
+    const { content } = await readDocument(resolved);
+    return await isTextOfClosedFile({ ...file, text: content }, SAVE) ? { wasClosed: true } : { wasClosed: false, file };
+  } catch (error) {
+    logger.debug('The old text of a saved document cannot be asked about; it counts as closed to embedding', {
+      chatId, filePath: target.filePath, error: getErrorMessage(error),
+    });
+    return { wasClosed: true };
+  }
+}
+
 /**
  * Write file content from the document editor
  */
@@ -586,6 +614,7 @@ export async function handleWriteDocument(
 
   const target = { filePath: data.filePath, scope: data.scope as DocEditScope, mountPoint: data.mountPoint };
   const closedEntry = data.createOnly ? null : await closedEntryOfMissingFile(context, chatId, chatContext, target);
+  const before = data.diffContent ? await fileBeforeSave(chatId, chatContext, target) : null;
   const written = await writeDocumentResponse(
     chatContext,
     {
@@ -607,12 +636,13 @@ export async function handleWriteDocument(
     });
   }
 
-  const librarianMessage = data.diffContent
+  const librarianMessage = data.diffContent && before
     ? await postLibrarianSaveAnnouncement({
         chatId,
         diffContent: data.diffContent,
         scope: target.scope,
         mountPoint: target.mountPoint,
+        quotesClosedFile: before.wasClosed || await isTextOfClosedFile({ ...before.file, text: data.content }, SAVE),
         // Derive from the content just written — its frontmatter is the
         // authority, and a brand-new hidden file isn't indexed yet.
         hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath, written.diskRelativePath),

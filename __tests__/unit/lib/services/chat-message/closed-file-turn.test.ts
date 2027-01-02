@@ -45,6 +45,15 @@ describe('turnDrewOnClosedFile', () => {
     expect(turnDrewOnClosedFile(lines, { chatType: 'salon', participants: seats('llm', 'llm') })).toBe(false)
   })
 
+  it('the note of a save in Document Mode carries nothing over, and the note of a character\'s own change does', () => {
+    const note = (systemKind: string) => line(systemKind, 's0', { participantId: null, systemSender: 'librarian', systemKind, ...MARK })
+    const turn = (systemKind: string) => [user('u1'), line('a1', 's0'), note(systemKind)]
+    expect(turnDrewOnClosedFile(turn('saved'), withUser)).toBe(false)
+    expect(turnDrewOnClosedFile(turn('saved'), withUser, { id: 'a1' })).toBe(false)
+    expect(turnDrewOnClosedFile(turn('edited-by-character'), withUser)).toBe(true)
+    expect(turnDrewOnClosedFile([...turn('saved'), line('a2', 's0', MARK)], withUser)).toBe(true)
+  })
+
   it('for a line written again, the turn is the one it stands in', () => {
     const lines = [user('u1'), line('a1', 's0'), line('b1', 's1', MARK), user('u2'), line('a2', 's0')]
     expect(turnDrewOnClosedFile(lines, withUser, lines[1])).toBe(true)

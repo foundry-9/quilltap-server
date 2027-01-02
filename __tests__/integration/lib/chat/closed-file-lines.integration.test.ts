@@ -49,7 +49,8 @@ import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { executeImport } from '@/lib/import/quilltap-import-service';
-import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { formatAutosaveNotification } from '@/lib/doc-edit/unified-diff';
+import { deleteDatabaseDocument, moveDatabaseDocument, readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MessageEvent } from '@/lib/schemas/types';
@@ -57,6 +58,7 @@ import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orches
 import { conversationChunkEmbeddingText } from '@/lib/scriptorium/chunk-embedding-text';
 import { handleSendMessage } from '@/lib/services/chat-message/orchestrator.service';
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service';
+import { handleWriteDocument } from '@/server/routes/v1/chats/[id]/actions/documents';
 import { handleRunTool } from '@/server/routes/v1/chats/[id]/actions/run-tool';
 
 const SECRET = 'The brass key is under the third stair.';
@@ -212,6 +214,140 @@ describe('a turn in which a document tool gives out a file', () => {
     await send(chat.id, { content: 'Search for it.' });
     expect((await linesOf(chat.id)).find((m) => m.role === 'TOOL')?.content).toContain('third stair');
     expect(await marksOf(chat.id)).toMatchObject({ 'Found.': true, 'tool doc_grep': true });
+  });
+});
+
+describe('the note of a save in Document Mode', () => {
+  const MOVED = SECRET.replace('third', 'fourth');
+  const PLAIN = `# Keys\n\n${SECRET}\n`;
+  let desk: string;
+  const regenerate = async (chatId: string, content: string) => {
+    const allMessages = await linesOf(chatId);
+    return regenerateMessageAsSwipe({
+      repos: repos(), userId: SINGLE_USER_ID, chat: (await repos().chats.findById(chatId))!,
+      targetMessage: allMessages.find((m) => m.content === content)!, allMessages, memories: 'keep',
+    });
+  };
+  /** Save as the pane does: `from` is the text it last saved, and the note quotes what changed. */
+  const save = async (chatId: string, filePath: string, from: string, to: string, more: object = {}): Promise<MessageEvent> => {
+    const mtime = 'createOnly' in more ? undefined : (await readDatabaseDocument(desk, filePath).catch(() => null))?.mtime;
+    const response = await handleWriteDocument(new Request('http://localhost/', {
+      method: 'POST',
+      body: JSON.stringify({
+        filePath, scope: 'document_store', mountPoint: desk, content: to, mtime, diffContent: formatAutosaveNotification(from, to, filePath), ...more,
+      }),
+    }), chatId, { user: { id: SINGLE_USER_ID, name: 'Operator' }, repos: repos() } as never);
+    expect(response.status).toBe(200);
+    const note = (await linesOf(chatId)).findLast((m) => m.systemSender === 'librarian')!;
+    expect([note.systemKind, note.targetParticipantIds ?? null]).toEqual(['saved', null]);
+    return note;
+  };
+
+  beforeAll(async () => {
+    desk = (await repos().docMountPoints.create({
+      name: 'The Writing Desk', basePath: '', mountType: 'database', storeType: 'documents', includePatterns: [], excludePatterns: [], enabled: true,
+      lastScannedAt: null, scanStatus: 'idle', lastScanError: null, conversionStatus: 'idle', conversionError: null, fileCount: 0, chunkCount: 0, totalSizeBytes: 0,
+    } as never)).id;
+    await repos().projectDocMountLinks.link(projectId, desk);
+  });
+
+  it.each([
+    ['a file that is closed', CLOSED, CLOSED.replace('third', 'fourth'), true],
+    ['a file that the save opens', CLOSED, PLAIN, true],
+    ['a file that the save closes', PLAIN, CLOSED, true],
+    ['a file that is open', PLAIN, PLAIN.replace('third', 'fourth'), false],
+  ])('%s', async (_name, from, to, marked) => {
+    const chat = await chatOf([seat(ada.id)]);
+    await writeDatabaseDocument(desk, 'keys.md', from);
+    const note = await save(chat.id, 'keys.md', from, to);
+    expect(note.content).toContain('stair');
+    expect(note.drewOnClosedFile === true).toBe(marked);
+  });
+
+  it('a file whose record alone closes it, when the save opens it', async () => {
+    const chat = await chatOf([seat(ada.id)]);
+    await writeDatabaseDocument(desk, 'renamed.md', CLOSED);
+    await moveDatabaseDocument(desk, 'renamed.md', 'renamed.txt');
+    expect((await save(chat.id, 'renamed.txt', CLOSED, PLAIN)).drewOnClosedFile).toBe(true);
+  });
+
+  it('a file whose record cannot be read counts as closed', async () => {
+    const chat = await chatOf([seat(ada.id)]);
+    await writeDatabaseDocument(desk, 'odd.md', PLAIN);
+    getRawMountIndexDatabase()!.prepare("UPDATE doc_mount_file_links SET allowEmbed = 'maybe' WHERE mountPointId = ? AND relativePath = 'odd.md'").run(desk);
+    expect((await save(chat.id, 'odd.md', PLAIN, `${PLAIN}More.\n`)).drewOnClosedFile).toBe(true);
+  });
+
+  it('a file that is no longer there, or a copy under a new name, counts as closed: its old text cannot be asked about', async () => {
+    const chat = await chatOf([seat(ada.id)]);
+    await writeDatabaseDocument(desk, 'gone.md', CLOSED);
+    await deleteDatabaseDocument(desk, 'gone.md');
+    expect((await save(chat.id, 'gone.md', CLOSED, PLAIN)).drewOnClosedFile).toBe(true);
+    expect((await save(chat.id, 'copy.md', CLOSED, PLAIN, { createOnly: true })).drewOnClosedFile).toBe(true);
+  });
+
+  it('is not in the text that is embedded, and stays in the stored chunk', async () => {
+    const chat = await chatOf([seat(ada.id)]);
+    answers = [{ text: 'Good day.' }];
+    await send(chat.id, { content: 'Hello.' });
+    await writeDatabaseDocument(desk, 'chunked.md', CLOSED);
+    await save(chat.id, 'chunked.md', CLOSED, CLOSED.replace(SECRET, MOVED));
+    await handleConversationRender({ id: crypto.randomUUID(), payload: { chatId: chat.id } } as never);
+    const chunks = await repos().conversationChunks.findByChatId(chat.id);
+    expect(chunks.map((c) => c.content).join('\n')).toContain('fourth stair');
+    for (const chunk of chunks) expect((await conversationChunkEmbeddingText(chunk)).text).not.toMatch(/(third|fourth) stair/);
+  });
+
+  it('does not mark the replies after it, new or written again', async () => {
+    const chat = await chatOf([seat(ada.id)]);
+    answers = [{ text: 'Good day.' }];
+    await send(chat.id, { content: 'Hello.' });
+    await writeDatabaseDocument(desk, 'after.md', CLOSED);
+    expect((await save(chat.id, 'after.md', CLOSED, CLOSED.replace(SECRET, MOVED))).drewOnClosedFile).toBe(true);
+    answers = [{ text: 'I see it moved.' }, { text: 'So it moved.' }];
+    await send(chat.id, { continueMode: true });
+    await regenerate(chat.id, 'I see it moved.');
+    expect(await marksOf(chat.id)).toEqual({ 'Hello.': false, 'Good day.': false, 'I see it moved.': false, 'So it moved.': false });
+  });
+
+  it.each([
+    ['read', { name: 'doc_read_file', arguments: { path: 'both.md' } }],
+    ['edit', { name: 'doc_str_replace', arguments: { path: 'both.md', find: 'fourth', replace: 'fifth' } }],
+  ])('a character\'s own %s of the file still marks the replies after it, new or written again', async (_act, call) => {
+    const chat = await chatOf([seat(ada.id)]);
+    answers = [{ text: 'Good day.' }];
+    await send(chat.id, { content: 'Hello.' });
+    await writeDatabaseDocument(desk, 'both.md', CLOSED);
+    await save(chat.id, 'both.md', CLOSED, CLOSED.replace(SECRET, MOVED));
+    answers = [{ text: '', calls: [{ ...call, arguments: { mount_point: 'The Writing Desk', ...call.arguments } }] }, { text: 'I looked.' }];
+    await send(chat.id, { continueMode: true });
+    answers = [{ text: 'And again.' }, { text: 'Once more.' }];
+    await send(chat.id, { continueMode: true });
+    await regenerate(chat.id, 'And again.');
+    expect(await marksOf(chat.id)).toMatchObject({ 'Good day.': false, 'I looked.': true, 'And again.': true, 'Once more.': true });
+  });
+});
+
+describe('the Librarian\'s note of a character\'s own change', () => {
+  it.each([
+    ['doc_write_file, a new file', { name: 'doc_write_file', arguments: { content: CLOSED } }, false],
+    ['doc_write_file, over a file', { name: 'doc_write_file', arguments: { content: `# Keys\n\n${SECRET}\n` } }, true],
+    ['doc_str_replace', { name: 'doc_str_replace', arguments: { find: 'embed: false', replace: 'embed: true' } }, true],
+    ['doc_insert_text', { name: 'doc_insert_text', arguments: { content: 'Mind the cat.', position: { at: 'end' } } }, true],
+    ['doc_update_frontmatter', { name: 'doc_update_frontmatter', arguments: { updates: { embed: true } } }, true],
+    ['doc_update_heading', { name: 'doc_update_heading', arguments: { heading: 'Keys', content: 'Under the fourth stair.' } }, true],
+  ])('%s: marked', async (_name, call, exists) => {
+    const chat = await chatOf([seat(ada.id)]);
+    const file = `Knowledge/${crypto.randomUUID()}.md`;
+    if (exists) await writeDatabaseDocument(ada.characterDocumentMountPointId!, file, CLOSED);
+    answers = [
+      { text: '', calls: [{ ...call, arguments: { mount_point: 'self', path: file, ...call.arguments } }] },
+      { text: 'Done.' },
+    ];
+    await send(chat.id, { content: 'Go on.' });
+    const note = (await linesOf(chat.id)).find((m) => m.systemSender === 'librarian');
+    expect(note?.systemKind).toBe(exists ? 'edited-by-character' : 'created-by-character');
+    expect(note?.drewOnClosedFile).toBe(true);
   });
 });
 

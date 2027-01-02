@@ -393,14 +393,16 @@ The tool's result and every line written after it in the same turn are marked, i
 - is not made into memories, so the character will not remember what it said about the document (it can read the document again)
 - is left out of the chat's running summary and its automatic title
 
+When you save a document in Document Mode, the Librarian posts a message that shows what you changed. If the document is marked `embed: false`, before the save or after it, that message is marked in the same way. The same goes for a document that was deleted before you saved it, and for a copy you keep after a conflict, because Quilltap cannot check the old text. This marks only the Librarian's message. The characters' replies after it are not marked, so a reply that repeats the changed text can still be found by meaning and made into memories.
+
 The line itself stays in the chat as usual. You and the characters still see it, and you can still find it by its words.
 
 Some text is not covered:
 
-- A document that you attach to a message, name with `#` or open in Document Mode does not mark the lines.
+- A document that you attach to a message, name with `#` or open in Document Mode does not mark the lines, apart from the Librarian's message about a save.
 - Neither do documents that Quilltap always gives to a character, such as the files in its `Core` folder, those of its groups, and Atlas entries that are always on.
 - Later turns are not marked, even if a character repeats there what it read before.
-- Lines written before you updated to version 5.1 are not marked, because Quilltap has no record of what was read for them.
+- Lines written before you updated to version 5.1 are not marked, because Quilltap has no record of what was read for them. The same goes for the Librarian's messages about saves you made before then.
 
 ## Keeping a store in step with a folder
 

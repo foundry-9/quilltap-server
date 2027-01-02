@@ -41,6 +41,8 @@ import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import type { MessageEvent } from '@/lib/schemas/types';
+import { noteClosedFileText, whileWritingLines } from '@/lib/process/closed-file-text';
+import { SAVE_NOTE_KIND } from './save-note';
 import { vaultNoteAudience } from './vault-audience';
 
 // ---------------------------------------------------------------------------
@@ -148,6 +150,12 @@ export interface LibrarianSaveAnnouncement {
   /** Where the document is. The note does not print it; it decides who is told. */
   scope: 'project' | 'document_store' | 'general';
   mountPoint?: string | null;
+  /**
+   * Whether the document is closed to embedding (`isTextOfClosedFile`), as it was before
+   * the save or as it is now: the diff quotes both. The note is then marked. Required, so
+   * that whoever posts a diff has to ask.
+   */
+  quotesClosedFile: boolean;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -446,7 +454,14 @@ export async function postLibrarianSaveAnnouncement(
   }
   const content = buildSaveContent(params.diffContent);
   const opaqueContent = buildSaveOpaqueContent(params.diffContent);
-  return postLibrarianMessage(params.chatId, content, opaqueContent, 'saved', [], null, null, storesOf(params));
+  logger.debug('[LibrarianNotification] Posting the note of a save', {
+    context: 'librarian-notifications', chatId: params.chatId, marked: params.quotesClosedFile,
+  });
+  // A scope of its own: the mark is for this one line.
+  return whileWritingLines(() => {
+    if (params.quotesClosedFile) noteClosedFileText();
+    return postLibrarianMessage(params.chatId, content, opaqueContent, SAVE_NOTE_KIND, [], null, null, storesOf(params));
+  });
 }
 
 export async function postLibrarianRenameAnnouncement(

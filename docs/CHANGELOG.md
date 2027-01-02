@@ -16,6 +16,7 @@
 
 #### Fixes
 
+- The Librarian's message about a save in Document Mode follows the document's `embed: false` setting, as the lines after a character's own read or edit of the document do. The characters' replies after such a message are treated as usual.
 - When a background task has waited a minute for the server to do something for it, such as saving a file, the log now has a warning that names the request, and another with the whole wait when the answer comes. Before, a task that was stuck this way left no trace in the log.
 - A tool plugin that is slow or stuck while it lists its tools no longer holds up every reply. A reply, a tool call and a chat's tool list now wait at most 30 seconds for the plugins' lists, **Stop** ends the wait, and Quilltap goes on without the tools of a plugin that has not answered. Its card in Settings > Plugins says so. A list that arrives late is used for later replies, so a slow MCP server may lack its tools in the first reply and has them afterwards. Before, one such plugin could hold every reply with tools, and calls to other plugins' tools, for good. (#1685)
 - Setting a chat back to Moderated now also ends that chat's own danger checks, waiting or running. Before, a check that was still running stored its verdict when it ended and moved the chat to Unmoderated again. A later reply or summary can still lead to a new check. (#1665)

@@ -1224,3 +1224,5 @@ Left:
 - A custom tool's effect that fails for another reason than a store that takes no write is only logged.
 - An item that could not be looked for, because a store could not be read, stays carried or worn though it may never have been made. Nothing looks again; the note says only that something was not saved.
 - `quilltap db --write` asks nothing.
+
+2027-01-02 — S9.P34: A private fix landed (private findings: see .claude/plans/).

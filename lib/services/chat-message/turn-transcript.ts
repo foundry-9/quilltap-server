@@ -18,6 +18,7 @@ import { isAllLLMChat } from '@/lib/chat/turn-manager'
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { frameEstablishedFact, isEstablishedFact } from '@/lib/chat/established-fact'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
+import { isSaveNote } from '@/lib/services/librarian-notifications/save-note'
 import { filterMessagesByHistoryAccess, filterWhisperMessages } from '@/lib/chat/context/message-attribution'
 
 /**
@@ -172,6 +173,9 @@ export function isReadByExtraction(m: MessageEvent): boolean {
  * Where nobody opens one, every reply is a turn of its own and none carries over: an
  * autonomous room, and a chat of model-played characters in which no user has spoken.
  *
+ * The Librarian's note of a save in Document Mode ({@link isSaveNote}) can be marked and
+ * carries nothing over: it is the person's act, and no character read the file.
+ *
  * `regenerated` is the line being written again: the turn is then the one it stands in,
  * the lines after it included, and for a turn of one reply its earlier versions.
  */
@@ -188,7 +192,7 @@ export function turnDrewOnClosedFile(
   const from = regenerated ? lines.findIndex(m => m.id === regenerated.id) : lines.length
   const start = lines.slice(0, from === -1 ? lines.length : from).findLastIndex(opensTurn) + 1
   const next = regenerated ? lines.findIndex((m, i) => i >= start && opensTurn(m)) : -1
-  return lines.slice(start, next === -1 ? lines.length : next).some(drewOnClosedFile)
+  return lines.slice(start, next === -1 ? lines.length : next).some(m => drewOnClosedFile(m) && !isSaveNote(m))
 }
 
 /** The character seat a line was said from, or null. */
